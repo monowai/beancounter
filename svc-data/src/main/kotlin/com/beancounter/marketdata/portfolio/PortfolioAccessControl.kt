@@ -2,6 +2,8 @@ package com.beancounter.marketdata.portfolio
 
 import com.beancounter.auth.model.AuthConstants
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareAccessLevel
 import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.registration.SystemUserService
@@ -12,7 +14,7 @@ import org.springframework.stereotype.Service
  *
  * A portfolio is viewable by the SYSTEM account, its owner, or any user
  * holding an ACTIVE [com.beancounter.common.model.PortfolioShare] over it.
- * Write paths remain owner-scoped via the owning services.
+ * Writes that honour the share level use [canWrite].
  */
 @Service
 class PortfolioAccessControl(
@@ -28,11 +30,27 @@ class PortfolioAccessControl(
     fun isViewable(
         systemUser: SystemUser,
         portfolio: Portfolio
+    ): Boolean = allows(systemUser, portfolio) { true }
+
+    /**
+     * Whether the caller may change [portfolio]'s transactions: SYSTEM, the owner, or an
+     * ACTIVE share with [ShareAccessLevel.FULL]. A VIEW share can read but not write.
+     */
+    fun canWrite(portfolio: Portfolio): Boolean =
+        allows(systemUserService.getOrThrow(), portfolio) { it.accessLevel == ShareAccessLevel.FULL }
+
+    /** SYSTEM and the owner always; otherwise an ACTIVE share that also meets [shareAllows]. */
+    private fun allows(
+        systemUser: SystemUser,
+        portfolio: Portfolio,
+        shareAllows: (PortfolioShare) -> Boolean
     ): Boolean {
         if (systemUser.id == AuthConstants.SYSTEM || portfolio.owner.id == systemUser.id) {
             return true
         }
-        val share = portfolioShareRepository.findByPortfolioAndSharedWith(portfolio, systemUser)
-        return share.isPresent && share.get().status == ShareStatus.ACTIVE
+        return portfolioShareRepository
+            .findByPortfolioAndSharedWith(portfolio, systemUser)
+            .filter { it.status == ShareStatus.ACTIVE && shareAllows(it) }
+            .isPresent
     }
 }

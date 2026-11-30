@@ -1,0 +1,185 @@
+package com.beancounter.marketdata.payslip
+
+import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
+import com.beancounter.common.model.TrnType
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+
+/**
+ * The legs of one payslip, built here for every manual payslip and its amends. svc-retire
+ * `PayslipCalculator` builds the same legs for recurring payslips. Every leg carries callerRef
+ * `PAYSLIP / <batch> / <payDate>-<leg>`:
+ *  1. INCOME the gross salary into cash.
+ *  2. DEDUCTION the employee CPF contribution from cash (CPF asset, employee > 0).
+ *  3. DEDUCTION the tax from cash (tax > 0; `tax` carries the amount).
+ *  4. ADD the bucket total to the CPF asset, no cash impact, with `subAccounts` (CPF asset, buckets).
+ * Money is rounded half-up to 2 dp.
+ */
+object PayslipLegs {
+    const val PROVIDER = "PAYSLIP"
+    const val SALARY = 1
+    const val EMPLOYEE_CPF = 2
+    const val TAX = 3
+    const val CPF_CREDIT = 4
+
+    fun build(
+        batch: String,
+        payDate: LocalDate,
+        request: PayslipRequest,
+        currency: String
+    ): List<TrnInput> {
+        val legs = Legs(batch, payDate, request, currency)
+        val cpfAssetId = request.cpfAssetId
+        return buildList {
+            add(legs.cash(SALARY, TrnType.INCOME, money(request.grossSalary), "Salary"))
+            if (cpfAssetId != null && request.employeeContribution.signum() > 0) {
+                add(
+                    legs.cash(
+                        EMPLOYEE_CPF,
+                        TrnType.DEDUCTION,
+                        money(request.employeeContribution),
+                        "Employee CPF contribution"
+                    )
+                )
+            }
+            if (request.tax.signum() > 0) {
+                add(legs.cash(TAX, TrnType.DEDUCTION, money(request.tax), "Tax"))
+            }
+            if (cpfAssetId != null && request.buckets.isNotEmpty()) {
+                add(legs.cpfCredit(cpfAssetId))
+            }
+        }
+    }
+
+    fun callerId(
+        payDate: LocalDate,
+        leg: Int
+    ) = "$payDate-$leg"
+
+    /** The pay date prefix of a payslip callerId (`yyyy-MM-dd-N`), or null when it has none. */
+    fun payDate(callerId: String): LocalDate? =
+        runCatching { LocalDate.parse(callerId.substringBeforeLast('-')) }.getOrNull()
+
+    private fun leg(trn: Trn): Int? =
+        trn.callerRef
+            ?.callerId
+            ?.substringAfterLast('-')
+            ?.toIntOrNull()
+
+    /**
+     * The payslip [legs] describe, or null when they hold no salary leg. Amounts are read
+     * unsigned from each leg's trade amount.
+     */
+    fun toPayslip(
+        batch: String,
+        payDate: LocalDate,
+        legs: Collection<Trn>
+    ): Payslip? {
+        val byLeg = legs.associateBy { leg(it) }
+        val salary = byLeg[SALARY] ?: return null
+        val gross = amount(byLeg[SALARY])
+        val employee = amount(byLeg[EMPLOYEE_CPF])
+        val tax = amount(byLeg[TAX])
+        val cpf = byLeg[CPF_CREDIT]
+        return Payslip(
+            batch = batch,
+            payDate = payDate,
+            portfolioId = salary.portfolio.id,
+            portfolioCode = salary.portfolio.code,
+            tradeDate = salary.tradeDate,
+            cashAssetId = salary.asset.id,
+            cashAssetName = salary.asset.name ?: salary.asset.code,
+            currency = salary.tradeCurrency.code,
+            grossSalary = gross,
+            tax = tax,
+            employeeContribution = employee,
+            cpfAssetId = cpf?.asset?.id,
+            cpfContribution = amount(cpf),
+            buckets = cpf?.subAccounts.orEmpty(),
+            netPay = gross - employee - tax,
+            trnIds = legs.map { it.id }
+        )
+    }
+
+    private fun amount(trn: Trn?): BigDecimal = money(trn?.tradeAmount?.abs() ?: BigDecimal.ZERO)
+
+    private fun money(amount: BigDecimal): BigDecimal = amount.setScale(2, RoundingMode.HALF_UP)
+
+    private class Legs(
+        private val batch: String,
+        private val payDate: LocalDate,
+        private val request: PayslipRequest,
+        private val currency: String
+    ) {
+        /**
+         * Cash legs follow the cash convention: price 1, the amount in quantity. INCOME credits
+         * cash, a DEDUCTION debits it; the tax leg also carries the amount as `tax`.
+         */
+        fun cash(
+            leg: Int,
+            type: TrnType,
+            amount: BigDecimal,
+            comments: String
+        ) = TrnInput(
+            callerRef = callerRef(leg),
+            assetId = request.cashAssetId,
+            cashAssetId = request.cashAssetId,
+            trnType = type,
+            quantity = amount,
+            price = BigDecimal.ONE,
+            tradeCurrency = currency,
+            cashCurrency = currency,
+            tradeAmount = amount,
+            cashAmount = if (type == TrnType.INCOME) amount else amount.negate(),
+            tradeDate = request.tradeDate,
+            fees = BigDecimal.ZERO,
+            tax = if (leg == TAX) amount else BigDecimal.ZERO,
+            status = TrnStatus.SETTLED,
+            comments = comments
+        )
+
+        /** ADD has no cash impact: no cash asset, cash amount 0, settlement currency nominal. */
+        fun cpfCredit(cpfAssetId: String): TrnInput {
+            val subAccounts = request.buckets.mapValues { money(it.value) }
+            val total = money(subAccounts.values.fold(BigDecimal.ZERO, BigDecimal::add))
+            return TrnInput(
+                callerRef = callerRef(CPF_CREDIT),
+                assetId = cpfAssetId,
+                trnType = TrnType.ADD,
+                quantity = total,
+                price = BigDecimal.ONE,
+                tradeCurrency = currency,
+                cashCurrency = currency,
+                tradeAmount = total,
+                cashAmount = BigDecimal.ZERO,
+                tradeDate = request.tradeDate,
+                fees = BigDecimal.ZERO,
+                tax = BigDecimal.ZERO,
+                status = TrnStatus.SETTLED,
+                comments = "CPF contribution",
+                subAccounts = subAccounts
+            )
+        }
+
+        private fun callerRef(leg: Int) = CallerRef(PROVIDER, batch, callerId(payDate, leg))
+    }
+}
+
+/** A payslip's identity: its batch and the pay date prefix of its callerId. */
+data class PayslipKey(
+    val batch: String,
+    val payDate: LocalDate
+) {
+    companion object {
+        /** The key of a payslip leg, or null when its callerId has no pay date prefix. */
+        fun of(trn: Trn): PayslipKey? {
+            val callerRef = trn.callerRef ?: return null
+            val payDate = PayslipLegs.payDate(callerRef.callerId) ?: return null
+            return PayslipKey(callerRef.batch, payDate)
+        }
+    }
+}

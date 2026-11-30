@@ -237,6 +237,7 @@ class TrnController(
             description = "Transaction request containing portfolio and transaction data"
         ) @RequestBody trnRequest: TrnRequest
     ): TrnResponse {
+        TrnService.refusePayslipLegs(trnRequest)
         val result = trnService.saveWithResult(trnRequest.portfolioId, trnRequest)
         return TrnResponse(result.trns, result.warnings)
     }

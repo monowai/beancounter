@@ -459,6 +459,25 @@ interface TrnRepository :
     ): List<Trn>
 
     /**
+     * Every transaction under [provider] in the given portfolios. Payslip history reads its
+     * legs (provider PAYSLIP) with this.
+     */
+    @Query(
+        "select t from Trn t " +
+            "join fetch t.asset " +
+            "join fetch t.tradeCurrency " +
+            "join fetch t.portfolio " +
+            "left join fetch t.cashAsset " +
+            "left join fetch t.cashCurrency " +
+            "where t.callerRef.provider = :provider " +
+            "and t.portfolio.id in :portfolioIds"
+    )
+    fun findByCallerRefProviderAndPortfolioIdIn(
+        @Param("provider") provider: String,
+        @Param("portfolioIds") portfolioIds: Collection<String>
+    ): List<Trn>
+
+    /**
      * The trade an auto-settle leg settles: the trade whose callerId the leg carries
      * as its batch. The reverse of [findByCallerRefProviderAndCallerRefBatch]. Not
      * owner-scoped, as the leg may sit in another owner's funding portfolio; callers

@@ -4,10 +4,12 @@ import com.beancounter.common.contracts.TrnDeleteResponse
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.contracts.TrnSaveResult
+import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.marketdata.payslip.PayslipLegs
 import com.beancounter.marketdata.portfolio.PortfolioAccessControl
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.analysis.TrnAnalysisService
@@ -121,6 +123,7 @@ class TrnService(
             // rather than a silent empty success.
             throw NotFoundException("Transaction not found: $trnId")
         }
+        refusePayslipLeg(parent)
         val siblings = trnChangeEffects.cashLegs(parent).map { it.id }
         trnRepository.delete(parent)
         trnChangeEffects.invalidate(parent.portfolio.id, parent.tradeDate)
@@ -140,7 +143,11 @@ class TrnService(
         portfolio: Portfolio,
         trnId: String,
         trnInput: TrnInput
-    ): TrnResponse = patch(portfolio, trnFinder.getPortfolioTrn(trnId).iterator().next(), trnInput)
+    ): TrnResponse {
+        val existing = trnFinder.getPortfolioTrn(trnId).iterator().next()
+        refusePayslipLeg(existing)
+        return patch(portfolio, existing, trnInput)
+    }
 
     /**
      * Update [existing] from [trnInput]. It runs no access check: the caller must have found
@@ -164,5 +171,21 @@ class TrnService(
         // PROPOSED must revert its legs to PROPOSED too (not orphan them settled).
         val warnings = trnChangeEffects.afterChange(portfolio.id, listOf(trn))
         return TrnResponse(arrayListOf(trn), warnings)
+    }
+
+    companion object {
+        const val PAYSLIP_LEG = "This transaction is part of a payslip; amend or delete the payslip instead"
+
+        /** A payslip leg changes only with its payslip (PayslipService), never on its own. */
+        fun refusePayslipLeg(trn: Trn) {
+            if (trn.callerRef?.provider == PayslipLegs.PROVIDER) throw BusinessException(PAYSLIP_LEG)
+        }
+
+        /** Payslip legs are recorded through /payslips, never posted as plain transactions. */
+        fun refusePayslipLegs(trnRequest: TrnRequest) {
+            if (trnRequest.data.any { it.callerRef.provider == PayslipLegs.PROVIDER }) {
+                throw BusinessException(PAYSLIP_LEG)
+            }
+        }
     }
 }

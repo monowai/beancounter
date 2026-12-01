@@ -8,6 +8,7 @@ import com.beancounter.common.utils.BcJson
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.classification.AssetFundamentalsRepository
 import com.beancounter.marketdata.classification.ClassificationService
+import com.beancounter.marketdata.markets.UsMarkets
 import com.beancounter.marketdata.providers.sec.SecFundamentalsParser
 import com.beancounter.marketdata.providers.sec.SecProxy
 import com.beancounter.marketdata.providers.sec.SecThrottledException
@@ -51,7 +52,7 @@ class SecClassificationEnricher(
     private val log = LoggerFactory.getLogger(SecClassificationEnricher::class.java)
 
     override fun canEnrich(asset: Asset): Boolean =
-        isEquity(asset) && asset.market.code.uppercase() in SEC_MARKETS && isListed(asset)
+        isEquity(asset) && UsMarkets.contains(asset.market.code) && isListed(asset)
 
     /**
      * The first lookup after a cold start downloads the SEC index, which can be throttled or
@@ -198,8 +199,4 @@ class SecClassificationEnricher(
         asset: Asset,
         reason: String
     ) = log.warn("No classification data from SEC for {}:{} - {}", asset.market.code, asset.code, reason)
-
-    companion object {
-        val SEC_MARKETS = setOf("US", "NASDAQ", "NYSE", "AMEX")
-    }
 }

@@ -6,6 +6,7 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.markets.MarketService
+import com.beancounter.marketdata.markets.UsMarkets
 import com.beancounter.marketdata.providers.MdFactory
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.SystemUserService
@@ -210,7 +211,7 @@ class AssetSearchService(
                 // so surface those before LON/ASX/etc duplicates. Stable sort keeps
                 // intra-group ordering from the DB-then-fan-out merge.
                 .sortedBy {
-                    if ((it.market ?: "").uppercase() in US_MARKETS) 0 else 1
+                    if (UsMarkets.contains(it.market ?: "")) 0 else 1
                 }
         return AssetSearchResponse(merged)
     }
@@ -238,7 +239,7 @@ class AssetSearchService(
             if (market != null) {
                 assets.filter { it.marketCode.equals(market, ignoreCase = true) }
             } else {
-                assets.sortedBy { if (it.marketCode.uppercase() in US_MARKETS) 0 else 1 }
+                assets.sortedBy { if (UsMarkets.contains(it.marketCode)) 0 else 1 }
             }
         return scoped.take(LOCAL_SEARCH_LIMIT).map { toLocalSearchResult(it) }
     }
@@ -269,9 +270,6 @@ class AssetSearchService(
 
         /** The shortest keyword type-ahead searches for. */
         const val TYPE_AHEAD_MIN_LENGTH = 2
-
-        // Markets that float to the top of header-bar fan-out results.
-        private val US_MARKETS = setOf("US", "NYSE", "NASDAQ", "AMEX")
     }
 
     private fun toSearchResult(asset: Asset): AssetSearchResult {

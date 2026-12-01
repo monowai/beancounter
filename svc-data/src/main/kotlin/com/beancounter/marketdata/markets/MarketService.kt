@@ -132,13 +132,13 @@ class MarketService
          * Resolve [input] to the canonical market the rest of the system
          * persists against. Most callers want this rather than the raw
          * [getMarket] result, because the inactive US aggregator markets
-         * (NASDAQ, NYSE, AMEX, ARCA) all collapse to the single active
+         * (NASDAQ, NYSE, AMEX; ARCA is an alias of US) all collapse to the single active
          * `US` market for asset persistence — otherwise GOOG@NASDAQ and
          * GOOG@US become two distinct rows.
          */
         fun canonical(input: String): Market {
             val resolved = getMarket(input)
-            return if (resolved.code in US_AGGREGATOR_CODES) {
+            return if (UsMarkets.contains(resolved.code)) {
                 getMarket(US_MARKET_CODE)
             } else {
                 resolved
@@ -147,6 +147,5 @@ class MarketService
 
         companion object {
             private const val US_MARKET_CODE = "US"
-            private val US_AGGREGATOR_CODES = setOf("NASDAQ", "NYSE", "AMEX", "ARCA")
         }
     }

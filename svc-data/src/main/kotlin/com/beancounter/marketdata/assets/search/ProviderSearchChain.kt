@@ -151,10 +151,17 @@ class ProviderSearchChain(
                     AssetSearchResponse::class.java
                 )
 
-            // Add market info to results
-            AssetSearchResponse(
-                response.data.map { it.copy(market = market ?: it.region) }
-            )
+            // Alpha searches globally: a US-scoped search keeps only US listings, so no foreign
+            // listing is labelled with the market the user asked for.
+            val hits =
+                if (market != null && alphaConfig.isNullMarket(market)) {
+                    response.data.filter { it.region == US_REGION }
+                } else {
+                    response.data
+                }
+            // The market is the BC code the user asked for. Alpha's region names a country, not a
+            // BC market, so it stays in `region` and an unscoped hit carries no market.
+            AssetSearchResponse(hits.map { it.copy(market = market) })
         } catch (
             @Suppress("TooGenericExceptionCaught")
             e: Exception
@@ -167,5 +174,8 @@ class ProviderSearchChain(
     internal companion object {
         /** Search-result type when a provider does not name one. */
         const val EQUITY = "Equity"
+
+        /** AlphaVantage's region for US listings. */
+        const val US_REGION = "United States"
     }
 }

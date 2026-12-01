@@ -42,7 +42,7 @@ class AlphaSearchDeserializer : ValueDeserializer<AssetSearchResponse>() {
                         symbol,
                         name,
                         type,
-                        null,
+                        row["4. region"],
                         row["8. currency"]
                     )
                 results.add(searchResult)

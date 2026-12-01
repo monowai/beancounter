@@ -98,13 +98,10 @@ class AlphaConfig(
         }
     }
 
-    val nullMarket = "NASDAQ|NYSE|AMEX|US"
+    /** US market codes AlphaVantage prices without a symbol suffix. */
+    private val nullMarkets = setOf("NASDAQ", "NYSE", "AMEX", "US")
 
-    fun isNullMarket(marketCode: String) =
-        nullMarket.contains(
-            marketCode,
-            true
-        )
+    fun isNullMarket(marketCode: String) = marketCode.uppercase() in nullMarkets
 
     /**
      * Resolves the Date to use when querying the market.

@@ -10,6 +10,12 @@ class AlphaConfigTest {
     private val alphaConfig = AlphaConfig()
 
     @Test
+    fun `should treat only whole US market codes as the null market`() {
+        assertThat(listOf("NASDAQ", "nyse", "AMEX", "US").all { alphaConfig.isNullMarket(it) }).isTrue()
+        assertThat(listOf("SE", "AS", "Q|N", "").none { alphaConfig.isNullMarket(it) }).isTrue()
+    }
+
+    @Test
     fun `getPriceCode returns priceSymbol verbatim when set`() {
         val asset =
             Asset(

@@ -6,6 +6,7 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.PreviousClosePriceDate
+import com.beancounter.marketdata.markets.UsMarkets
 import com.beancounter.marketdata.news.alpha.NewsProperties
 import com.beancounter.marketdata.providers.DataProviderConfig
 import org.springframework.beans.factory.annotation.Value
@@ -98,10 +99,8 @@ class AlphaConfig(
         }
     }
 
-    /** US market codes AlphaVantage prices without a symbol suffix. */
-    private val nullMarkets = setOf("NASDAQ", "NYSE", "AMEX", "US")
-
-    fun isNullMarket(marketCode: String) = marketCode.uppercase() in nullMarkets
+    /** AlphaVantage prices US listings without a symbol suffix. */
+    fun isNullMarket(marketCode: String) = UsMarkets.contains(marketCode)
 
     /**
      * Resolves the Date to use when querying the market.

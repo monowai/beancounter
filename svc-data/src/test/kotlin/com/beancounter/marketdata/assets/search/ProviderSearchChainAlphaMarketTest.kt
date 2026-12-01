@@ -57,14 +57,14 @@ class ProviderSearchChainAlphaMarketTest {
     }
 
     @Test
-    fun `should carry each hit's region from AlphaVantage`() {
+    fun `should carry each hit's region but no market when the search is unscoped`() {
         val results = chain.search("ABC", null).data
 
         assertThat(results)
-            .extracting("symbol", "region")
+            .extracting("symbol", "region", "market")
             .containsExactly(
-                tuple("ABCX", "United States"),
-                tuple("ABC.LON", "United Kingdom")
+                tuple("ABCX", "United States", null),
+                tuple("ABC.LON", "United Kingdom", null)
             )
     }
 }

@@ -159,7 +159,9 @@ class ProviderSearchChain(
                 } else {
                     response.data
                 }
-            AssetSearchResponse(hits.map { it.copy(market = market ?: it.region) })
+            // The market is the BC code the user asked for. Alpha's region names a country, not a
+            // BC market, so it stays in `region` and an unscoped hit carries no market.
+            AssetSearchResponse(hits.map { it.copy(market = market) })
         } catch (
             @Suppress("TooGenericExceptionCaught")
             e: Exception

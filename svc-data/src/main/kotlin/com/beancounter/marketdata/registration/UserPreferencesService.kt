@@ -3,6 +3,7 @@ package com.beancounter.marketdata.registration
 import com.beancounter.common.contracts.UserPreferencesRequest
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.UserPreferences
+import com.beancounter.marketdata.markets.MarketService
 import jakarta.transaction.Transactional
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
@@ -13,7 +14,8 @@ import org.springframework.stereotype.Service
 @Service
 @Transactional
 class UserPreferencesService(
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val marketService: MarketService
 ) {
     /**
      * Get or create preferences for the given user.
@@ -59,6 +61,17 @@ class UserPreferencesService(
         request.enableTwr?.let { preferences.enableTwr = it }
         request.milestoneMode?.let { preferences.milestoneMode = it }
         request.autoSettle?.let { preferences.autoSettle = it }
+        request.defaultMarket?.let { preferences.defaultMarket = knownMarket(it) }
+    }
+
+    /**
+     * The canonical code of a market the system knows, so the UI never opens on a
+     * market that does not resolve. An unknown code is a bad request.
+     */
+    private fun knownMarket(code: String): String {
+        val trimmed = code.trim()
+        require(marketService.getMarketOrNull(trimmed) != null) { "Unknown market: $trimmed" }
+        return marketService.canonical(trimmed).code
     }
 
     private fun applyPersonal(

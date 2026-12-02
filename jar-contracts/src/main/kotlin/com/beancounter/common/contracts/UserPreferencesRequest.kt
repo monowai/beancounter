@@ -20,6 +20,7 @@ data class UserPreferencesRequest(
     val enableTwr: Boolean? = null,
     val milestoneMode: MilestoneMode? = null,
     val autoSettle: Boolean? = null,
+    val defaultMarket: String? = null,
     val yearOfBirth: Int? = null,
     val monthOfBirth: Int? = null,
     val targetIndependenceAge: Int? = null,

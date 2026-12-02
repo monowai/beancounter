@@ -8,6 +8,7 @@ import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.ValueInPreference
 import com.beancounter.marketdata.SpringMvcDbTest
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.oauth2.jwt.JwtDecoder
@@ -352,6 +353,26 @@ class UserPreferencesServiceTest {
 
         // Re-read from the store: guards against the field without its column.
         assertThat(userPreferencesService.getOrCreate(user).defaultMarket).isEqualTo("ASX")
+    }
+
+    @Test
+    fun `should store the canonical code of a known market given in any case`() {
+        val user = createAndAuthenticateUser("prefs-test-market-case@email.com")
+
+        val updated = userPreferencesService.update(user, UserPreferencesRequest(defaultMarket = " asx "))
+
+        assertThat(updated.defaultMarket).isEqualTo("ASX")
+    }
+
+    @Test
+    fun `should reject an unknown default market and keep the stored one`() {
+        val user = createAndAuthenticateUser("prefs-test-market-unknown@email.com")
+
+        assertThatThrownBy {
+            userPreferencesService.update(user, UserPreferencesRequest(defaultMarket = "NOT-A-MARKET"))
+        }.isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(userPreferencesService.getOrCreate(user).defaultMarket).isEqualTo("US")
     }
 
     private fun createAndAuthenticateUser(email: String): SystemUser {

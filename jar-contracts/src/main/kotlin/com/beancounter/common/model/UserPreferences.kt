@@ -42,6 +42,9 @@ data class UserPreferences(
     var milestoneMode: MilestoneMode = MilestoneMode.ACTIVE,
     @Column(name = "auto_settle")
     var autoSettle: Boolean = true,
+    // The market a new trade or asset search opens on, by market code.
+    @Column(name = "default_market")
+    var defaultMarket: String = "US",
     // Profile demographics. svc-data is the master record — onboarding writes
     // these directly here (PATCH /api/me), and svc-retire reads them as the
     // user's account-wide default when its own per-plan profile has no

@@ -340,6 +340,20 @@ class UserPreferencesServiceTest {
         assertThat(reread.defaultPayslipCashAssetId).isEqualTo("asset-456")
     }
 
+    @Test
+    fun `should default market to US and persist a chosen market on subsequent reads`() {
+        val user = createAndAuthenticateUser("prefs-test-market@email.com")
+
+        assertThat(userPreferencesService.getOrCreate(user).defaultMarket).isEqualTo("US")
+
+        val updated = userPreferencesService.update(user, UserPreferencesRequest(defaultMarket = "ASX"))
+        assertThat(updated.defaultMarket).isEqualTo("ASX")
+        assertThat(updated.defaultHoldingsView).isEqualTo(defaultView)
+
+        // Re-read from the store: guards against the field without its column.
+        assertThat(userPreferencesService.getOrCreate(user).defaultMarket).isEqualTo("ASX")
+    }
+
     private fun createAndAuthenticateUser(email: String): SystemUser {
         val user = SystemUser(email = email, auth0 = "auth0-$email")
         authUtilService.authenticate(user, AuthUtilService.AuthProvider.AUTH0)

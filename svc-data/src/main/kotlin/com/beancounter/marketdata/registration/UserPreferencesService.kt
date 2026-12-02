@@ -59,6 +59,7 @@ class UserPreferencesService(
         request.enableTwr?.let { preferences.enableTwr = it }
         request.milestoneMode?.let { preferences.milestoneMode = it }
         request.autoSettle?.let { preferences.autoSettle = it }
+        request.defaultMarket?.let { preferences.defaultMarket = it }
     }
 
     private fun applyPersonal(

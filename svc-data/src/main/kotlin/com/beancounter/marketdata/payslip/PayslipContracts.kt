@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.payslip
 
 import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.CpfSource
 import com.beancounter.common.utils.DateUtils
 import com.fasterxml.jackson.annotation.JsonFormat
 import java.math.BigDecimal
@@ -27,8 +28,9 @@ data class RecurringPayslipResponse(
 
 /**
  * POST /payslips and PUT /payslips/{batch}/{payDate} body: one payslip, recorded as up to four
- * legs in the cash asset's currency. [employeeContribution] and [buckets] apply only with a
- * [cpfAssetId].
+ * legs in the cash asset's currency. [employeeContribution], [buckets] and [cpfSource] apply only
+ * with a [cpfAssetId]. Only a caller that sends CALCULATED (svc-retire) is recorded as calculated;
+ * an absent [cpfSource] is recorded as KEYED.
  */
 data class PayslipRequest(
     val portfolioId: String,
@@ -39,13 +41,14 @@ data class PayslipRequest(
     val tax: BigDecimal = BigDecimal.ZERO,
     val cpfAssetId: String? = null,
     val employeeContribution: BigDecimal = BigDecimal.ZERO,
-    val buckets: Map<String, BigDecimal> = emptyMap()
+    val buckets: Map<String, BigDecimal> = emptyMap(),
+    val cpfSource: CpfSource? = null
 )
 
 /**
  * One payslip, derived from its stored legs. Keyed by [batch] and [payDate]; [payDate] stays put
  * when an amend moves [tradeDate]. [netPay] is what reached cash: gross less the employee
- * contribution and tax.
+ * contribution and tax. [cpfSource] is NONE when the payslip carries no CPF.
  */
 data class Payslip(
     val batch: String,
@@ -65,7 +68,8 @@ data class Payslip(
     val cpfContribution: BigDecimal,
     val buckets: Map<String, BigDecimal>,
     val netPay: BigDecimal,
-    val trnIds: List<String>
+    val trnIds: List<String>,
+    val cpfSource: CpfSource
 )
 
 data class PayslipResponse(

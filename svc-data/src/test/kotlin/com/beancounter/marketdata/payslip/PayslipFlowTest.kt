@@ -8,6 +8,7 @@ import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.TrnStatus
@@ -322,6 +323,47 @@ class PayslipFlowTest {
         assertThat(trns.map { it.callerRef?.provider }.toSet()).containsExactly("PAYSLIP")
         assertThat(trns.map { it.trnType }).containsExactlyInAnyOrder(TrnType.INCOME, TrnType.DEDUCTION)
         assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 2, 28))
+    }
+
+    @Test
+    fun `should record the CPF legs of a recurring payslip as calculated`() {
+        val payee = Payee("pf-cpf-calculated")
+        val cpf = payee.cpf()
+        val row = payee.schedule(LocalDate.of(2026, 4, 25))
+        val salaryAndTax = legs(row, payee)
+
+        fun cpfLeg(
+            number: Int,
+            assetId: String,
+            trnType: TrnType,
+            cashAmount: String
+        ) = salaryAndTax.trns.first().copy(
+            callerRef = CallerRef("PAYSLIP", row.id, "${row.nextPayDate}-$number"),
+            assetId = assetId,
+            cashAssetId = payee.cash.id.takeIf { trnType == TrnType.DEDUCTION },
+            trnType = trnType,
+            cashAmount = BigDecimal(cashAmount),
+            subAccounts = mapOf("OA" to BigDecimal("1000")).takeIf { trnType == TrnType.ADD }
+        )
+
+        payslipRecorder.record(
+            salaryAndTax.copy(
+                trns =
+                    salaryAndTax.trns +
+                        cpfLeg(2, payee.cash.id, TrnType.DEDUCTION, "-1000") +
+                        cpfLeg(4, cpf.id, TrnType.ADD, "0")
+            )
+        )
+
+        assertThat(payee.trns().associate { it.callerRef?.callerId to it.cpfSource })
+            .containsExactlyInAnyOrderEntriesOf(
+                mapOf(
+                    "2026-04-25-1" to null,
+                    "2026-04-25-2" to CpfSource.CALCULATED,
+                    "2026-04-25-3" to null,
+                    "2026-04-25-4" to CpfSource.CALCULATED
+                )
+            )
     }
 
     @Test

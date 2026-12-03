@@ -128,18 +128,20 @@ class PayslipControllerTest {
             employee: String = "2000",
             buckets: Map<String, String> = mapOf("OA" to "2300", "SA" to "600", "MA" to "800"),
             portfolioId: String = portfolio.id,
-            cpfAssetId: String? = cpf.id
+            cpfAssetId: String? = cpf.id,
+            cpfSource: String? = null
         ): Map<String, Any?> =
-            mapOf(
-                "portfolioId" to portfolioId,
-                "cashAssetId" to cash.id,
-                "tradeDate" to tradeDate,
-                "grossSalary" to gross.toBigDecimal(),
-                "tax" to tax.toBigDecimal(),
-                "cpfAssetId" to cpfAssetId,
-                "employeeContribution" to employee.toBigDecimal(),
-                "buckets" to buckets.mapValues { it.value.toBigDecimal() }
-            )
+            listOfNotNull(cpfSource?.let { "cpfSource" to it }).toMap() +
+                mapOf(
+                    "portfolioId" to portfolioId,
+                    "cashAssetId" to cash.id,
+                    "tradeDate" to tradeDate,
+                    "grossSalary" to gross.toBigDecimal(),
+                    "tax" to tax.toBigDecimal(),
+                    "cpfAssetId" to cpfAssetId,
+                    "employeeContribution" to employee.toBigDecimal(),
+                    "buckets" to buckets.mapValues { it.value.toBigDecimal() }
+                )
 
         fun trns(portfolioId: String = portfolio.id): List<Trn> =
             trnRepository.findByPortfolioId(portfolioId, LocalDate.of(2100, 1, 1), TrnStatus.SETTLED).toList()
@@ -230,6 +232,48 @@ class PayslipControllerTest {
         assertThat(created.path("netPay").decimalValue()).isEqualByComparingTo("10000")
         assertThat(created.path("cpfAssetId").isNull).isTrue()
         assertThat(created.path("cpfContribution").decimalValue()).isEqualByComparingTo("0")
+        assertThat(created.path("cpfSource").asString()).isEqualTo("NONE")
+    }
+
+    @Test
+    fun `should record the CPF as keyed when the request does not say how it was set`() {
+        val payee = Payee("ps-cpf-keyed")
+
+        val created = create(payee)
+
+        assertThat(created.path("cpfSource").asString()).isEqualTo("KEYED")
+        assertThat(list(payee).single().path("cpfSource").asString()).isEqualTo("KEYED")
+    }
+
+    @Test
+    fun `should record the CPF as calculated only when the caller says so and keep it through an amend`() {
+        val payee = Payee("ps-cpf-calculated")
+
+        val created = create(payee, payee.body(cpfSource = "CALCULATED"))
+
+        assertThat(created.path("cpfSource").asString()).isEqualTo("CALCULATED")
+        assertThat(call(get(path(created)), payee.token).path("data").path("cpfSource").asString())
+            .isEqualTo("CALCULATED")
+
+        val keyed = call(put(path(created)), payee.token, body = payee.body(cpfSource = "KEYED")).path("data")
+        assertThat(keyed.path("cpfSource").asString()).isEqualTo("KEYED")
+
+        val withoutCpf =
+            call(
+                put(path(created)),
+                payee.token,
+                body = payee.body(employee = "0", buckets = emptyMap(), cpfAssetId = null, cpfSource = "CALCULATED")
+            ).path("data")
+        assertThat(withoutCpf.path("cpfSource").asString()).isEqualTo("NONE")
+    }
+
+    @Test
+    fun `should read a payslip recorded before the CPF source was stored as keyed`() {
+        val payee = Payee("ps-cpf-legacy")
+        create(payee, payee.body(cpfSource = "CALCULATED"))
+        trnRepository.saveAll(payee.trns().onEach { it.cpfSource = null })
+
+        assertThat(list(payee).single().path("cpfSource").asString()).isEqualTo("KEYED")
     }
 
     @Test

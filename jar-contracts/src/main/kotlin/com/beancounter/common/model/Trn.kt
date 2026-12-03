@@ -113,6 +113,10 @@ data class Trn(
     var modelId: String? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     var subAccounts: Map<String, BigDecimal>? = null,
+    // A payslip's CPF legs only: whether its CPF was calculated or keyed. Null elsewhere.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cpf_source", length = 16)
+    var cpfSource: CpfSource? = null,
     // Read-time only (never persisted). For POLICY/contribution BALANCE
     // snapshots (CPF, pension), the contribution recognised SINCE the prior
     // snapshot. svc-data derives it from PrivateAssetConfig at query time;

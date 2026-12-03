@@ -3,6 +3,7 @@ package com.beancounter.marketdata.payslip
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.portfolio.PortfolioRepository
@@ -16,7 +17,8 @@ import org.springframework.stereotype.Service
  * Records the transactions svc-retire calculated for a due payslip, then moves the recurring
  * payslip on to its next pay date, in one transaction. A message for a stopped payslip, for a
  * pay date other than the next one, for another portfolio or whose first leg has no complete
- * callerRef is dropped. When the legs are already recorded (callerRef of the first leg) they
+ * callerRef is dropped. svc-retire calculated the CPF, so its legs are recorded as CALCULATED.
+ * When the legs are already recorded (callerRef of the first leg) they
  * are not saved again, but the row still advances.
  */
 @Service
@@ -66,7 +68,10 @@ class PayslipRecorder(
                 log.info("Recurring payslip {}: {} already recorded", payslip.id, payslip.nextPayDate)
                 emptyList()
             } else {
-                trnService.save(portfolio, TrnRequest(portfolio.id, trns))
+                trnService.save(
+                    portfolio,
+                    TrnRequest(portfolio.id, PayslipLegs.withCpfSource(trns, CpfSource.CALCULATED))
+                )
             }
         recurringPayslipRepository.save(
             payslip.copy(nextPayDate = PayDates.next(payslip.nextPayDate, payslip.dayOfMonth))

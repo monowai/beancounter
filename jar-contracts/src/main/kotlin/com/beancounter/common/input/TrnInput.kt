@@ -1,6 +1,7 @@
 package com.beancounter.common.input
 
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
@@ -57,5 +58,7 @@ data class TrnInput(
     val cashAmount: BigDecimal = BigDecimal.ZERO,
     val brokerId: String? = null,
     val modelId: String? = null,
-    val subAccounts: Map<String, BigDecimal>? = null
+    val subAccounts: Map<String, BigDecimal>? = null,
+    // A payslip's CPF legs only. See Trn.cpfSource.
+    val cpfSource: CpfSource? = null
 )

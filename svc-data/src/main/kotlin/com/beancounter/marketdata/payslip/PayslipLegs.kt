@@ -2,6 +2,7 @@ package com.beancounter.marketdata.payslip
 
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
@@ -17,7 +18,8 @@ import java.time.LocalDate
  *  2. DEDUCTION the employee CPF contribution from cash (CPF asset, employee > 0).
  *  3. DEDUCTION the tax from cash (tax > 0; `tax` carries the amount).
  *  4. ADD the bucket total to the CPF asset, no cash impact, with `subAccounts` (CPF asset, buckets).
- * Money is rounded half-up to 2 dp.
+ * Money is rounded half-up to 2 dp. The CPF legs (2 and 4) carry `cpfSource`: CALCULATED only
+ * when the caller says so, otherwise KEYED. A CPF leg without one predates the field: KEYED.
  */
 object PayslipLegs {
     const val PROVIDER = "PAYSLIP"
@@ -34,26 +36,35 @@ object PayslipLegs {
     ): List<TrnInput> {
         val legs = Legs(batch, payDate, request, currency)
         val cpfAssetId = request.cpfAssetId
-        return buildList {
-            add(legs.cash(SALARY, TrnType.INCOME, money(request.grossSalary), "Salary"))
-            if (cpfAssetId != null && request.employeeContribution.signum() > 0) {
-                add(
-                    legs.cash(
-                        EMPLOYEE_CPF,
-                        TrnType.DEDUCTION,
-                        money(request.employeeContribution),
-                        "Employee CPF contribution"
+        val legList =
+            buildList {
+                add(legs.cash(SALARY, TrnType.INCOME, money(request.grossSalary), "Salary"))
+                if (cpfAssetId != null && request.employeeContribution.signum() > 0) {
+                    add(
+                        legs.cash(
+                            EMPLOYEE_CPF,
+                            TrnType.DEDUCTION,
+                            money(request.employeeContribution),
+                            "Employee CPF contribution"
+                        )
                     )
-                )
+                }
+                if (request.tax.signum() > 0) {
+                    add(legs.cash(TAX, TrnType.DEDUCTION, money(request.tax), "Tax"))
+                }
+                if (cpfAssetId != null && request.buckets.isNotEmpty()) {
+                    add(legs.cpfCredit(cpfAssetId))
+                }
             }
-            if (request.tax.signum() > 0) {
-                add(legs.cash(TAX, TrnType.DEDUCTION, money(request.tax), "Tax"))
-            }
-            if (cpfAssetId != null && request.buckets.isNotEmpty()) {
-                add(legs.cpfCredit(cpfAssetId))
-            }
-        }
+        val cpfSource = if (request.cpfSource == CpfSource.CALCULATED) CpfSource.CALCULATED else CpfSource.KEYED
+        return withCpfSource(legList, cpfSource)
     }
+
+    /** [trns] with their CPF legs marked as [cpfSource]: a recurring payslip's are calculated. */
+    fun withCpfSource(
+        trns: List<TrnInput>,
+        cpfSource: CpfSource
+    ): List<TrnInput> = trns.map { if (leg(it.callerRef.callerId) in CPF_LEGS) it.copy(cpfSource = cpfSource) else it }
 
     fun callerId(
         payDate: LocalDate,
@@ -64,11 +75,11 @@ object PayslipLegs {
     fun payDate(callerId: String): LocalDate? =
         runCatching { LocalDate.parse(callerId.substringBeforeLast('-')) }.getOrNull()
 
-    private fun leg(trn: Trn): Int? =
-        trn.callerRef
-            ?.callerId
-            ?.substringAfterLast('-')
-            ?.toIntOrNull()
+    private val CPF_LEGS = setOf(EMPLOYEE_CPF, CPF_CREDIT)
+
+    private fun leg(callerId: String): Int? = callerId.substringAfterLast('-').toIntOrNull()
+
+    private fun leg(trn: Trn): Int? = trn.callerRef?.let { leg(it.callerId) }
 
     /**
      * The payslip [legs] describe, or null when they hold no salary leg. Amounts are read
@@ -85,6 +96,7 @@ object PayslipLegs {
         val employee = amount(byLeg[EMPLOYEE_CPF])
         val tax = amount(byLeg[TAX])
         val cpf = byLeg[CPF_CREDIT]
+        val cpfLeg = cpf ?: byLeg[EMPLOYEE_CPF]
         return Payslip(
             batch = batch,
             payDate = payDate,
@@ -101,7 +113,8 @@ object PayslipLegs {
             cpfContribution = amount(cpf),
             buckets = cpf?.subAccounts.orEmpty(),
             netPay = gross - employee - tax,
-            trnIds = legs.map { it.id }
+            trnIds = legs.map { it.id },
+            cpfSource = cpfLeg?.let { it.cpfSource ?: CpfSource.KEYED } ?: CpfSource.NONE
         )
     }
 

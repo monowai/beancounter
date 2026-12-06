@@ -33,15 +33,16 @@ class TradeCalculator(
 
     /**
      * The caller's trade amount when set. Otherwise proceeds (a sale, a dividend) are
-     * net of tax and fees, and anything else costs both on top.
+     * net of tax and fees, and a purchase costs both on top. Any other type costs its
+     * fees on top and leaves its tax out: tax is not part of a cash movement's amount.
      */
     fun amount(trnInput: TrnInput): BigDecimal {
         if (numberUtils.isSet(trnInput.tradeAmount)) return trnInput.tradeAmount
         val costs = trnInput.fees.add(trnInput.tax)
-        return if (TrnType.isProceeds(trnInput.trnType)) {
-            amount(trnInput.quantity, trnInput.price).subtract(costs)
-        } else {
-            amount(trnInput.quantity, trnInput.price, costs)
+        return when {
+            TrnType.isProceeds(trnInput.trnType) -> amount(trnInput.quantity, trnInput.price).subtract(costs)
+            trnInput.trnType == TrnType.BUY -> amount(trnInput.quantity, trnInput.price, costs)
+            else -> amount(trnInput.quantity, trnInput.price, trnInput.fees)
         }
     }
 

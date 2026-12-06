@@ -120,4 +120,19 @@ internal class TradeCalculatorTest {
     fun `a purchase without a trade amount costs its tax and fees on top`() {
         assertThat(tradeCalculator.amount(untotalled(TrnType.BUY, "10", "20"))).isEqualByComparingTo("205")
     }
+
+    @Test
+    fun `income without a trade amount is not grossed up by its tax`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.INCOME, "100", "1"))).isEqualByComparingTo("103")
+    }
+
+    @Test
+    fun `a deposit without a trade amount is not grossed up by its tax`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.DEPOSIT, "100", "1"))).isEqualByComparingTo("103")
+    }
+
+    @Test
+    fun `a withdrawal without a trade amount carries only its fees`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.WITHDRAWAL, "100", "1"))).isEqualByComparingTo("103")
+    }
 }

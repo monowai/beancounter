@@ -10,7 +10,6 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
@@ -22,10 +21,11 @@ import java.time.ZoneOffset
 class EconomicCalendarServiceTest {
     private val fetcher = mock<FredSeriesFetcher>()
     private val gateway = mock<KalshiGateway>()
+    private val now = OffsetDateTime.of(2026, 11, 10, 12, 0, 0, 0, ZoneOffset.UTC)
     private val dateUtils =
         mock<DateUtils>().also {
-            whenever(it.date).thenReturn(LocalDate.of(2026, 11, 10))
-            whenever(it.zoneId).thenReturn(ZoneId.of("UTC"))
+            whenever(it.date).thenReturn(now.toLocalDate())
+            whenever(it.offsetNow(DateUtils.TODAY)).thenReturn(now)
         }
     private val service = EconomicCalendarService(fetcher, gateway, dateUtils)
 
@@ -229,9 +229,9 @@ class EconomicCalendarServiceTest {
     fun `picks the nearest open event whose release is still in the future`() {
         stubFred()
         noKalshiEvents()
-        val past = OffsetDateTime.now().minusHours(2)
-        val next = OffsetDateTime.now().plusDays(30)
-        val later = OffsetDateTime.now().plusDays(60)
+        val past = now.minusHours(2)
+        val next = now.plusDays(30)
+        val later = now.plusDays(60)
         whenever(gateway.getEvents("KXCPIYOY")).thenReturn(
             KalshiEventsResponse(
                 listOf(

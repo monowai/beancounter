@@ -1,6 +1,7 @@
 package com.beancounter.common.utils
 
 import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.TrnType
 import org.springframework.context.annotation.Import
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -31,15 +32,18 @@ class TradeCalculator(
     }
 
     /**
-     * Default algorithm
+     * The caller's trade amount when set. Otherwise proceeds (a sale, a dividend) are
+     * net of tax and fees, and a purchase costs both on top. Any other type costs its
+     * fees on top and leaves its tax out: tax is not part of a cash movement's amount.
      */
     fun amount(trnInput: TrnInput): BigDecimal {
         if (numberUtils.isSet(trnInput.tradeAmount)) return trnInput.tradeAmount
-        return amount(
-            trnInput.quantity,
-            trnInput.price,
-            trnInput.fees
-        )
+        val costs = trnInput.fees.add(trnInput.tax)
+        return when {
+            TrnType.isProceeds(trnInput.trnType) -> amount(trnInput.quantity, trnInput.price).subtract(costs)
+            trnInput.trnType == TrnType.BUY -> amount(trnInput.quantity, trnInput.price, costs)
+            else -> amount(trnInput.quantity, trnInput.price, trnInput.fees)
+        }
     }
 
     fun cashFxRate(

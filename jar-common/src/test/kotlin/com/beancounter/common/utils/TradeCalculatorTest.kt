@@ -92,4 +92,47 @@ internal class TradeCalculatorTest {
             )
         assertThat(tradeCalculator.amount(trnInput)).isEqualTo(amount)
     }
+
+    private fun untotalled(
+        trnType: TrnType,
+        quantity: String,
+        price: String
+    ) = TrnInput(
+        trnType = trnType,
+        assetId = ANY,
+        quantity = BigDecimal(quantity),
+        price = BigDecimal(price),
+        tax = BigDecimal("2"),
+        fees = BigDecimal("3")
+    )
+
+    @Test
+    fun `a dividend without a trade amount is net of its tax and fees`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.DIVI, "100", "0.50"))).isEqualByComparingTo("45")
+    }
+
+    @Test
+    fun `a sale without a trade amount is net of its tax and fees`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.SELL, "-10", "20"))).isEqualByComparingTo("195")
+    }
+
+    @Test
+    fun `a purchase without a trade amount costs its tax and fees on top`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.BUY, "10", "20"))).isEqualByComparingTo("205")
+    }
+
+    @Test
+    fun `income without a trade amount is not grossed up by its tax`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.INCOME, "100", "1"))).isEqualByComparingTo("103")
+    }
+
+    @Test
+    fun `a deposit without a trade amount is not grossed up by its tax`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.DEPOSIT, "100", "1"))).isEqualByComparingTo("103")
+    }
+
+    @Test
+    fun `a withdrawal without a trade amount carries only its fees`() {
+        assertThat(tradeCalculator.amount(untotalled(TrnType.WITHDRAWAL, "100", "1"))).isEqualByComparingTo("103")
+    }
 }

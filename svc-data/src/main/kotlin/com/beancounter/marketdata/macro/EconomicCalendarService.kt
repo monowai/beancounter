@@ -37,7 +37,7 @@ class EconomicCalendarService(
 ) {
     @Cacheable(CACHE_NAME)
     fun getCalendar(): EconomicCalendarResponse {
-        val now = OffsetDateTime.now(dateUtils.zoneId)
+        val now = dateUtils.offsetNow(DateUtils.TODAY)
         return EconomicCalendarResponse(
             asOf = dateUtils.date,
             country = COUNTRY,

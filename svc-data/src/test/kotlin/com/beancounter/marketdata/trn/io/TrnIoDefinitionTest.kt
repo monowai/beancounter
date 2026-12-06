@@ -49,6 +49,7 @@ class TrnIoDefinitionTest {
                 price = BigDecimal("150.50"),
                 tradeAmount = BigDecimal("1505.00"),
                 fees = BigDecimal("9.99"),
+                tax = BigDecimal("1.25"),
                 tradeDate = LocalDate.of(2024, 6, 15),
                 callerRef = CallerRef("BC", "BATCH1", "TRN001"),
                 comments = "Test purchase",
@@ -68,6 +69,7 @@ class TrnIoDefinitionTest {
         assertThat(row[TrnIoDefinition.Columns.Price.ordinal]).isEqualTo("150.50")
         assertThat(row[TrnIoDefinition.Columns.TradeAmount.ordinal]).isEqualTo("1505.00")
         assertThat(row[TrnIoDefinition.Columns.Fees.ordinal]).isEqualTo("9.99")
+        assertThat(row[TrnIoDefinition.Columns.Tax.ordinal]).isEqualTo("1.25")
         assertThat(row[TrnIoDefinition.Columns.Comments.ordinal]).isEqualTo("Test purchase")
         assertThat(row[TrnIoDefinition.Columns.Status.ordinal]).isEqualTo("SETTLED")
     }

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -423,6 +424,25 @@ class BcRowAdapterTest {
         val result = bcRowAdapter.transform(trustedTrnImportRequest(buyRow(tradeDate.toString())))
 
         assertThat(result.costDate).isNull()
+    }
+
+    @Test
+    fun `reads the tax from its trailing column`() {
+        val tradeDate = LocalDate.now(DateUtils().zoneId).minusDays(1)
+        val row = buyRow(tradeDate.toString()) + listOf("SETTLED", "", "", "", "7.50")
+
+        val result = bcRowAdapter.transform(trustedTrnImportRequest(row))
+
+        assertThat(result.tax).isEqualByComparingTo(BigDecimal("7.50"))
+    }
+
+    @Test
+    fun `a row without the tax column has no tax`() {
+        val tradeDate = LocalDate.now(DateUtils().zoneId).minusDays(1)
+
+        val result = bcRowAdapter.transform(trustedTrnImportRequest(buyRow(tradeDate.toString())))
+
+        assertThat(result.tax).isEqualByComparingTo(BigDecimal.ZERO)
     }
 
     private fun buyRow(tradeDate: String): List<String> =

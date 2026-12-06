@@ -92,4 +92,46 @@ internal class TradeCalculatorTest {
             )
         assertThat(tradeCalculator.amount(trnInput)).isEqualTo(amount)
     }
+
+    @Test
+    fun `a dividend without a trade amount is net of its tax and fees`() {
+        val trnInput =
+            TrnInput(
+                trnType = TrnType.DIVI,
+                assetId = ANY,
+                quantity = BigDecimal("100"),
+                price = BigDecimal("0.50"),
+                tax = BigDecimal("7.50"),
+                fees = BigDecimal("1.00")
+            )
+        assertThat(tradeCalculator.amount(trnInput)).isEqualByComparingTo(BigDecimal("41.50"))
+    }
+
+    @Test
+    fun `a sale without a trade amount is net of its tax and fees`() {
+        val trnInput =
+            TrnInput(
+                trnType = TrnType.SELL,
+                assetId = ANY,
+                quantity = BigDecimal("-10"),
+                price = BigDecimal("20"),
+                tax = BigDecimal("2"),
+                fees = BigDecimal("3")
+            )
+        assertThat(tradeCalculator.amount(trnInput)).isEqualByComparingTo(BigDecimal("195"))
+    }
+
+    @Test
+    fun `a purchase without a trade amount costs its tax and fees on top`() {
+        val trnInput =
+            TrnInput(
+                trnType = TrnType.BUY,
+                assetId = ANY,
+                quantity = BigDecimal("10"),
+                price = BigDecimal("20"),
+                tax = BigDecimal("2"),
+                fees = BigDecimal("3")
+            )
+        assertThat(tradeCalculator.amount(trnInput)).isEqualByComparingTo(BigDecimal("205"))
+    }
 }

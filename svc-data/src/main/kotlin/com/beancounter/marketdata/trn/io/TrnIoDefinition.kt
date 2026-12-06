@@ -39,7 +39,8 @@ class TrnIoDefinition(
         Status,
         Broker,
         SubAccounts,
-        CostDate
+        CostDate,
+        Tax
     }
 
     fun headers(): Array<String> =
@@ -84,6 +85,7 @@ class TrnIoDefinition(
                 Columns.SubAccounts.ordinal,
                 trn.subAccounts?.let { objectMapper.writeValueAsString(it) }
             ),
-            Pair(Columns.CostDate.ordinal, trn.costDate?.toString())
+            Pair(Columns.CostDate.ordinal, trn.costDate?.toString()),
+            Pair(Columns.Tax.ordinal, trn.tax.toString())
         )
 }

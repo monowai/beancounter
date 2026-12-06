@@ -140,6 +140,8 @@ class BcRowAdapter(
             cashCurrency = cashCurrency,
             cashAssetId = cashAssetId,
             fees = fees,
+            // An optional trailing column: rows written before it existed carry no tax.
+            tax = MathUtils.nullSafe(MathUtils.parse(row.getOrNull(Columns.Tax.ordinal))),
             price = price,
             comments = row[Columns.Comments.ordinal],
             status = status,

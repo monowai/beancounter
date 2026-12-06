@@ -14,8 +14,6 @@ import java.math.BigDecimal
 class TradeCalculator(
     val numberUtils: NumberUtils
 ) {
-    private val proceeds = setOf(TrnType.SELL, TrnType.DIVI)
-
     fun amount(
         quantity: BigDecimal,
         price: BigDecimal,
@@ -39,9 +37,12 @@ class TradeCalculator(
      */
     fun amount(trnInput: TrnInput): BigDecimal {
         if (numberUtils.isSet(trnInput.tradeAmount)) return trnInput.tradeAmount
-        val gross = MathUtils.multiplyAbs(trnInput.quantity, trnInput.price)
         val costs = trnInput.fees.add(trnInput.tax)
-        return if (trnInput.trnType in proceeds) gross.subtract(costs) else gross.add(costs)
+        return if (TrnType.isProceeds(trnInput.trnType)) {
+            amount(trnInput.quantity, trnInput.price).subtract(costs)
+        } else {
+            amount(trnInput.quantity, trnInput.price, costs)
+        }
     }
 
     fun cashFxRate(

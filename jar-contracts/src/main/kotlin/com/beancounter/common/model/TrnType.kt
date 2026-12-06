@@ -84,6 +84,10 @@ enum class TrnType {
         @JvmStatic
         fun isCashDebited(trnType: TrnType): Boolean = debitsCash.contains(trnType)
 
+        /** Proceeds of a holding: net of their tax and fees, where a purchase costs both on top. */
+        @JvmStatic
+        fun isProceeds(trnType: TrnType): Boolean = trnType == SELL || trnType == DIVI
+
         /**
          * Determines if a transaction type builds/enters a position.
          * Used to detect true position re-entry after a sell-out, vs just receiving

@@ -93,45 +93,31 @@ internal class TradeCalculatorTest {
         assertThat(tradeCalculator.amount(trnInput)).isEqualTo(amount)
     }
 
+    private fun untotalled(
+        trnType: TrnType,
+        quantity: String,
+        price: String
+    ) = TrnInput(
+        trnType = trnType,
+        assetId = ANY,
+        quantity = BigDecimal(quantity),
+        price = BigDecimal(price),
+        tax = BigDecimal("2"),
+        fees = BigDecimal("3")
+    )
+
     @Test
     fun `a dividend without a trade amount is net of its tax and fees`() {
-        val trnInput =
-            TrnInput(
-                trnType = TrnType.DIVI,
-                assetId = ANY,
-                quantity = BigDecimal("100"),
-                price = BigDecimal("0.50"),
-                tax = BigDecimal("7.50"),
-                fees = BigDecimal("1.00")
-            )
-        assertThat(tradeCalculator.amount(trnInput)).isEqualByComparingTo(BigDecimal("41.50"))
+        assertThat(tradeCalculator.amount(untotalled(TrnType.DIVI, "100", "0.50"))).isEqualByComparingTo("45")
     }
 
     @Test
     fun `a sale without a trade amount is net of its tax and fees`() {
-        val trnInput =
-            TrnInput(
-                trnType = TrnType.SELL,
-                assetId = ANY,
-                quantity = BigDecimal("-10"),
-                price = BigDecimal("20"),
-                tax = BigDecimal("2"),
-                fees = BigDecimal("3")
-            )
-        assertThat(tradeCalculator.amount(trnInput)).isEqualByComparingTo(BigDecimal("195"))
+        assertThat(tradeCalculator.amount(untotalled(TrnType.SELL, "-10", "20"))).isEqualByComparingTo("195")
     }
 
     @Test
     fun `a purchase without a trade amount costs its tax and fees on top`() {
-        val trnInput =
-            TrnInput(
-                trnType = TrnType.BUY,
-                assetId = ANY,
-                quantity = BigDecimal("10"),
-                price = BigDecimal("20"),
-                tax = BigDecimal("2"),
-                fees = BigDecimal("3")
-            )
-        assertThat(tradeCalculator.amount(trnInput)).isEqualByComparingTo(BigDecimal("205"))
+        assertThat(tradeCalculator.amount(untotalled(TrnType.BUY, "10", "20"))).isEqualByComparingTo("205")
     }
 }

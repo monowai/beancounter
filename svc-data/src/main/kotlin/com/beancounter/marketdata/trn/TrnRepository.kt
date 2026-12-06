@@ -478,6 +478,22 @@ interface TrnRepository :
     ): List<Trn>
 
     /**
+     * True when [ownerId] holds a transaction under [provider] whose callerId starts with
+     * [callerIdPrefix], in any of their portfolios. A payslip's legs carry `<payDate>-N`.
+     */
+    @Query(
+        "select count(t) > 0 from Trn t " +
+            "where t.callerRef.provider = :provider " +
+            "and t.portfolio.owner.id = :ownerId " +
+            "and t.callerRef.callerId like :callerIdPrefix"
+    )
+    fun existsByProviderOwnerAndCallerIdPrefix(
+        @Param("provider") provider: String,
+        @Param("ownerId") ownerId: String,
+        @Param("callerIdPrefix") callerIdPrefix: String
+    ): Boolean
+
+    /**
      * The trade an auto-settle leg settles: the trade whose callerId the leg carries
      * as its batch. The reverse of [findByCallerRefProviderAndCallerRefBatch]. Not
      * owner-scoped, as the leg may sit in another owner's funding portfolio; callers

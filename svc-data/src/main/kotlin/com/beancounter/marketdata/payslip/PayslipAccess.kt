@@ -9,6 +9,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.portfolio.PortfolioAccessControl
 import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -22,8 +23,13 @@ class PayslipAccess(
     private val trnRepository: TrnRepository,
     private val portfolioRepository: PortfolioRepository,
     private val accessControl: PortfolioAccessControl,
-    private val assetFinder: AssetFinder
+    private val assetFinder: AssetFinder,
+    private val payslipCalendar: PayslipCalendar,
+    private val portfolioService: PortfolioService
 ) {
+    /** The caller's portfolios, inactive ones included: payslips are listed from these. */
+    fun viewablePortfolioIds(): List<String> = portfolioService.portfolios(includeInactive = true).map { it.id }
+
     /** Not found when there are no legs or the caller cannot view all of their portfolios. */
     fun viewableLegs(key: PayslipKey): List<Trn> {
         val legs =
@@ -57,6 +63,16 @@ class PayslipAccess(
             throw ForbiddenException("You cannot change portfolio ${portfolio.code}")
         }
         return portfolio
+    }
+
+    /** Throws [BusinessException] (400) when the portfolio's owner already has a payslip for [payDate]. */
+    fun requireNewPayDate(
+        portfolio: Portfolio,
+        payDate: LocalDate
+    ) {
+        if (payslipCalendar.recorded(portfolio.owner.id, payDate)) {
+            throw BusinessException("A payslip for $payDate is already recorded")
+        }
     }
 
     /**

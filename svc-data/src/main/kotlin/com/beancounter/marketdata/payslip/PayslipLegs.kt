@@ -69,7 +69,10 @@ object PayslipLegs {
     fun callerId(
         payDate: LocalDate,
         leg: Int
-    ) = "$payDate-$leg"
+    ) = "${callerIdPrefix(payDate)}$leg"
+
+    /** What every leg's callerId on [payDate] starts with. */
+    fun callerIdPrefix(payDate: LocalDate) = "$payDate-"
 
     /** The pay date prefix of a payslip callerId (`yyyy-MM-dd-N`), or null when it has none. */
     fun payDate(callerId: String): LocalDate? =

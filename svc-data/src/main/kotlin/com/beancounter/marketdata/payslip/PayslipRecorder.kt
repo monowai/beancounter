@@ -8,7 +8,6 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.trn.TrnService
-import com.beancounter.marketdata.trn.io.TrnImportService
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -18,8 +17,9 @@ import org.springframework.stereotype.Service
  * payslip on to its next pay date, in one transaction. A message for a stopped payslip, for a
  * pay date other than the next one, for another portfolio or whose first leg has no complete
  * callerRef is dropped. svc-retire calculated the CPF, so its legs are recorded as CALCULATED.
- * When the legs are already recorded (callerRef of the first leg) they
- * are not saved again, but the row still advances.
+ * When the owner already has a payslip for the pay date, recorded by this row or entered by
+ * hand, nothing is saved, but the row still advances: to the next pay date the owner has no
+ * payslip for.
  */
 @Service
 @Transactional
@@ -27,7 +27,7 @@ class PayslipRecorder(
     private val recurringPayslipRepository: RecurringPayslipRepository,
     private val portfolioRepository: PortfolioRepository,
     private val trnService: TrnService,
-    private val trnImportService: TrnImportService
+    private val payslipCalendar: PayslipCalendar
 ) {
     /** Returns the transactions saved; empty when the message was dropped or already recorded. */
     fun record(payslipTrns: PayslipTrns): Collection<Trn> {
@@ -64,7 +64,7 @@ class PayslipRecorder(
         trns: List<TrnInput>
     ): Collection<Trn> {
         val saved =
-            if (trnImportService.recorded(portfolio, trns.first().callerRef) != null) {
+            if (payslipCalendar.recorded(payslip.ownerId, payslip.nextPayDate)) {
                 log.info("Recurring payslip {}: {} already recorded", payslip.id, payslip.nextPayDate)
                 emptyList()
             } else {
@@ -74,7 +74,14 @@ class PayslipRecorder(
                 )
             }
         recurringPayslipRepository.save(
-            payslip.copy(nextPayDate = PayDates.next(payslip.nextPayDate, payslip.dayOfMonth))
+            payslip.copy(
+                nextPayDate =
+                    payslipCalendar.nextOpen(
+                        payslip.ownerId,
+                        payslip.dayOfMonth,
+                        PayDates.next(payslip.nextPayDate, payslip.dayOfMonth)
+                    )
+            )
         )
         return saved
     }

@@ -8,17 +8,15 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * PUT /payslips/recurring body. [nextPayDate] is the next payslip to post; it falls on
- * [dayOfMonth], or on the month's last day when the month is shorter.
+ * PUT /payslips/recurring body: paid on [dayOfMonth], or on the month's last day when the
+ * month is shorter. The next pay date is worked out, never sent.
  */
 data class RecurringPayslipRequest(
     val portfolioId: String,
     val cashAssetId: String,
     val grossSalary: BigDecimal,
     val tax: BigDecimal = BigDecimal.ZERO,
-    val dayOfMonth: Int,
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = DateUtils.FORMAT)
-    val nextPayDate: LocalDate
+    val dayOfMonth: Int
 )
 
 /** The caller's recurring payslip; [data] is null when there is none. */

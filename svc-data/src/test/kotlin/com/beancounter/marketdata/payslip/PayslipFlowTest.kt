@@ -397,6 +397,36 @@ class PayslipFlowTest {
     }
 
     @Test
+    fun `should not record a second payslip for a pay date the owner already has`() {
+        val payee = Payee("pf-manual-first")
+        val row = payee.schedule(LocalDate.of(2026, 7, 25))
+        payslipRecorder.record(legs(row, payee, batch = "entered-by-hand"))
+        recurringPayslipRepository.save(
+            recurringPayslipRepository.findById(row.id).orElseThrow().copy(nextPayDate = row.nextPayDate)
+        )
+
+        payslipRecorder.record(legs(row, payee))
+
+        assertThat(payee.trns()).hasSize(2)
+        assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 8, 25))
+    }
+
+    @Test
+    fun `should move on past a later pay date the owner already has`() {
+        val payee = Payee("pf-skip-recorded")
+        val row = payee.schedule(LocalDate.of(2026, 8, 25))
+        payslipRecorder.record(legs(row, payee, batch = "entered-by-hand"))
+        recurringPayslipRepository.save(
+            recurringPayslipRepository.findById(row.id).orElseThrow().copy(nextPayDate = LocalDate.of(2026, 7, 25))
+        )
+
+        payslipRecorder.record(legs(row, payee, payDate = LocalDate.of(2026, 7, 25)))
+
+        assertThat(payee.trns()).hasSize(4)
+        assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 9, 25))
+    }
+
+    @Test
     fun `should drop the transactions of a payslip that was stopped`() {
         val payee = Payee("pf-stopped")
         val row = payee.schedule(LocalDate.of(2026, 7, 1))

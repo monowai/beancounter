@@ -13,12 +13,6 @@ object PayDates {
     /** Valid days of month for a pay day. */
     val DAYS = 1..LONGEST_MONTH_DAYS
 
-    /** True when [date] is the pay date for [dayOfMonth] in its month. */
-    fun fallsOn(
-        date: LocalDate,
-        dayOfMonth: Int
-    ): Boolean = date.dayOfMonth == minOf(dayOfMonth, date.lengthOfMonth())
-
     /** The pay date in the month after [payDate], on [dayOfMonth] clamped to that month's length. */
     fun next(
         payDate: LocalDate,
@@ -26,5 +20,14 @@ object PayDates {
     ): LocalDate {
         val month = YearMonth.from(payDate).plusMonths(1)
         return month.atDay(minOf(dayOfMonth, month.lengthOfMonth()))
+    }
+
+    /** The first pay date on [dayOfMonth] on or after [date]: this month's, else next month's. */
+    fun onOrAfter(
+        date: LocalDate,
+        dayOfMonth: Int
+    ): LocalDate {
+        val thisMonth = YearMonth.from(date).atDay(minOf(dayOfMonth, date.lengthOfMonth()))
+        return if (thisMonth < date) next(thisMonth, dayOfMonth) else thisMonth
     }
 }

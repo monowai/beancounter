@@ -34,4 +34,20 @@ class PayDatesTest {
     fun `should roll December into January of the next year`() {
         assertThat(PayDates.next(LocalDate.of(2026, 12, 31), 31)).isEqualTo(LocalDate.of(2027, 1, 31))
     }
+
+    @Test
+    fun `should take this month's pay date on or after today`() {
+        assertThat(PayDates.onOrAfter(LocalDate.of(2026, 12, 6), 25)).isEqualTo(LocalDate.of(2026, 12, 25))
+        assertThat(PayDates.onOrAfter(LocalDate.of(2026, 12, 25), 25)).isEqualTo(LocalDate.of(2026, 12, 25))
+    }
+
+    @Test
+    fun `should take next month's pay date once this month's has passed`() {
+        assertThat(PayDates.onOrAfter(LocalDate.of(2026, 12, 26), 25)).isEqualTo(LocalDate.of(2027, 1, 25))
+    }
+
+    @Test
+    fun `should clamp the pay date on or after today to a shorter month`() {
+        assertThat(PayDates.onOrAfter(LocalDate.of(2027, 2, 10), 31)).isEqualTo(LocalDate.of(2027, 2, 28))
+    }
 }

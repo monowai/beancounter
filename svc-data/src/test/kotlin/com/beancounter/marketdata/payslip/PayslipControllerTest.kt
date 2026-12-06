@@ -15,6 +15,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.SGD
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
@@ -93,6 +94,9 @@ class PayslipControllerTest {
 
     @Autowired
     private lateinit var trnService: TrnService
+
+    @Autowired
+    private lateinit var dateUtils: DateUtils
 
     @BeforeEach
     fun configure() {
@@ -455,7 +459,90 @@ class PayslipControllerTest {
         assertThat(list(payee).single().path("grossSalary").decimalValue()).isEqualByComparingTo("9500")
     }
 
+    /** The owner's repeat on [PAY_DAY]; the next pay date is the server's to work out. */
+    private fun repeat(payee: Payee): JsonNode =
+        call(
+            put(RECURRING),
+            payee.token,
+            body =
+                mapOf(
+                    "portfolioId" to payee.portfolio.id,
+                    "cashAssetId" to payee.cash.id,
+                    "grossSalary" to BigDecimal("10000"),
+                    "tax" to BigDecimal("500"),
+                    "dayOfMonth" to PAY_DAY
+                )
+        ).path("data")
+
+    private fun nextRepeat(payee: Payee): LocalDate =
+        LocalDate.parse(call(get(RECURRING), payee.token).path("data").path("nextPayDate").asString())
+
+    private val nextPayDay: LocalDate get() = PayDates.onOrAfter(dateUtils.date, PAY_DAY)
+
+    @Test
+    fun `should refuse a second payslip for a pay date the owner already has`() {
+        val payee = Payee("ps-twice")
+        create(payee)
+
+        call(post(ROOT), payee.token, status().isBadRequest, payee.body())
+        call(post(ROOT), payee.token, status().isBadRequest, payee.body(portfolioId = payee.second().id))
+
+        assertThat(list(payee)).hasSize(1)
+    }
+
+    @Test
+    fun `should schedule the repeat on the next pay date from today`() {
+        val payee = Payee("ps-repeat-today")
+
+        assertThat(LocalDate.parse(repeat(payee).path("nextPayDate").asString())).isEqualTo(nextPayDay)
+    }
+
+    @Test
+    fun `should schedule the repeat past a pay date already recorded`() {
+        val payee = Payee("ps-repeat-recorded")
+        create(payee, payee.body(tradeDate = nextPayDay.toString()))
+
+        repeat(payee)
+
+        assertThat(nextRepeat(payee)).isEqualTo(PayDates.next(nextPayDay, PAY_DAY))
+    }
+
+    @Test
+    fun `should roll the repeat on when a payslip is recorded for its next pay date`() {
+        val payee = Payee("ps-repeat-roll")
+        repeat(payee)
+
+        create(payee, payee.body(tradeDate = nextPayDay.toString()))
+
+        assertThat(nextRepeat(payee)).isEqualTo(PayDates.next(nextPayDay, PAY_DAY))
+    }
+
+    @Test
+    fun `should bring the repeat back to a pay date whose payslip was deleted`() {
+        val payee = Payee("ps-repeat-back")
+        val created = create(payee, payee.body(tradeDate = nextPayDay.toString()))
+        repeat(payee)
+
+        call(delete(path(created)), payee.token)
+
+        assertThat(nextRepeat(payee)).isEqualTo(nextPayDay)
+    }
+
+    @Test
+    fun `should not bring the repeat back to a past pay date when its payslip is deleted`() {
+        val payee = Payee("ps-repeat-past")
+        val past = PayDates.next(nextPayDay.minusMonths(2), PAY_DAY)
+        val created = create(payee, payee.body(tradeDate = past.toString()))
+        repeat(payee)
+
+        call(delete(path(created)), payee.token)
+
+        assertThat(nextRepeat(payee)).isEqualTo(nextPayDay)
+    }
+
     companion object {
         private const val ROOT = "/payslips"
+        private const val RECURRING = "/payslips/recurring"
+        private const val PAY_DAY = 25
     }
 }

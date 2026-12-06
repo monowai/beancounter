@@ -5,7 +5,6 @@ import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.utils.KeyGenUtils
-import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
@@ -18,7 +17,8 @@ import java.time.LocalDate
  * Payslips as one unit: the legs sharing callerRef `PAYSLIP / <batch> / <payDate>-N`. Access
  * and request checks are in [PayslipAccess]. Amend replaces every leg in one transaction and
  * keeps the batch and pay date; delete removes them. Both invalidate each affected portfolio
- * from its earliest affected trade date.
+ * from its earliest affected trade date. An owner has one payslip per pay date; creating or
+ * deleting one moves their recurring payslip to the next pay date they have none for.
  */
 @Service
 @Transactional
@@ -26,15 +26,15 @@ class PayslipService(
     private val trnRepository: TrnRepository,
     private val trnService: TrnService,
     private val trnChangeEffects: TrnChangeEffects,
-    private val portfolioService: PortfolioService,
     private val payslipAccess: PayslipAccess,
+    private val recurringPayslipService: RecurringPayslipService,
     private val entityManager: EntityManager
 ) {
     private val keyGenUtils = KeyGenUtils()
 
     /** The payslips in the caller's portfolios, newest trade date first. */
     fun list(): List<Payslip> {
-        val portfolioIds = portfolioService.portfolios(includeInactive = true).map { it.id }
+        val portfolioIds = payslipAccess.viewablePortfolioIds()
         if (portfolioIds.isEmpty()) return emptyList()
         return trnRepository
             .findByCallerRefProviderAndPortfolioIdIn(PayslipLegs.PROVIDER, portfolioIds)
@@ -45,11 +45,17 @@ class PayslipService(
 
     fun find(key: PayslipKey): Payslip = payslip(key, payslipAccess.viewableLegs(key))
 
-    /** Records a new payslip under a new batch; its pay date is the trade date. */
+    /**
+     * Records a new payslip under a new batch; its pay date is the trade date. Refused
+     * (400) when the portfolio's owner already has a payslip for that date.
+     */
     fun create(request: PayslipRequest): Payslip {
         val portfolio = payslipAccess.writablePortfolio(request.portfolioId)
+        payslipAccess.requireNewPayDate(portfolio, request.tradeDate)
         val key = PayslipKey(keyGenUtils.id, request.tradeDate)
-        return payslip(key, save(portfolio, key, request, payslipAccess.currency(portfolio, request)))
+        val created = payslip(key, save(portfolio, key, request, payslipAccess.currency(portfolio, request)))
+        recurringPayslipService.resync(portfolio.owner.id)
+        return created
     }
 
     /**
@@ -79,6 +85,11 @@ class PayslipService(
         val legs = payslipAccess.writableLegs(key)
         trnRepository.deleteAll(legs)
         invalidate(legs) { _, _ -> true }
+        recurringPayslipService.resync(
+            legs
+                .first()
+                .portfolio.owner.id
+        )
         return legs.map { it.id }
     }
 

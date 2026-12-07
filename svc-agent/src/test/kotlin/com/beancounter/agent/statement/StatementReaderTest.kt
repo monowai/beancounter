@@ -127,6 +127,19 @@ class StatementReaderTest {
     }
 
     @Test
+    fun `should key each line by its merchant`() {
+        val line =
+            replying(card("""{"date":"05 JAN","description":"TRANSIT 953257275","amount":"2.50"}"""))
+                .read(text)
+                .cards
+                .single()
+                .lines
+                .single()
+
+        assertThat(line.merchantKey).isEqualTo("TRANSIT")
+    }
+
+    @Test
     fun `should read a reply wrapped in a code fence`() {
         val proposal = replying("```json\n" + card() + "\n```").read(text)
 

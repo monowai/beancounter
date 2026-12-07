@@ -27,6 +27,7 @@ private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byt
 /** Who may have a statement read, what is accepted, and when a read counts against the weekly quota. */
 class StatementControllerTest {
     private val reads = mutableListOf<StatementDocument>()
+    private var classified = 0
     private var reply = """{"issuer":"Example Bank","cards":[{"cardNumber":"1234","lines":[]}]}"""
     private var modelFailure: RuntimeException? = null
     private val quota =
@@ -51,6 +52,10 @@ class StatementControllerTest {
                 modelFailure?.let { throw it }
                 reply
             },
+            StatementClassifier { _, _ ->
+                classified++
+                """{"merchants":[{"key":"CORNER CAFE","merchant":"Corner Cafe","category":"Food"}]}"""
+            },
             ReadGate(authorizer, TurnMetering(authorizer, owner, quota), quota, owner)
         )
 
@@ -64,6 +69,8 @@ class StatementControllerTest {
 
     private fun upload(bytes: ByteArray = PNG) = MockMultipartFile("file", "statement", "application/pdf", bytes)
 
+    private val food = listOf(SpendCategory("Food"))
+
     private fun refusal(action: () -> Unit): HttpStatus {
         var status: HttpStatus? = null
         assertThatThrownBy(action).isInstanceOfSatisfying(ResponseStatusException::class.java) {
@@ -76,7 +83,7 @@ class StatementControllerTest {
     fun `should read a metered caller's statement and count one turn`() {
         authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
 
-        val proposal = controller.read(upload())
+        val proposal = controller.read(file = upload())
 
         assertThat(proposal.issuer).isEqualTo("Example Bank")
         assertThat(proposal.cards.single().lastFour).isEqualTo("1234")
@@ -85,13 +92,33 @@ class StatementControllerTest {
     }
 
     @Test
+    fun `should put the lines in the caller's categories within the one turn`() {
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
+        reply =
+            """{"cards":[{"lines":[{"date":"02 JAN","description":"CORNER CAFE","amount":"4.50"}]}]}"""
+
+        val line =
+            controller
+                .read(file = upload(), categories = food)
+                .cards
+                .single()
+                .lines
+                .single()
+
+        assertThat(line.merchant).isEqualTo("Corner Cafe")
+        assertThat(line.category).isEqualTo("Food")
+        assertThat(classified).isEqualTo(1)
+        assertThat(quota.spent).containsExactly(OWNER)
+    }
+
+    @Test
     fun `should refuse a caller without an agent scope, or out of turns, before reading anything`() {
         authenticateAs(AuthConstants.SCOPE_USER)
-        assertThatThrownBy { controller.read(upload()) }.isInstanceOf(AccessDeniedException::class.java)
+        assertThatThrownBy { controller.read(file = upload()) }.isInstanceOf(AccessDeniedException::class.java)
 
         authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
         quota.left = 0
-        assertThat(refusal { controller.read(upload()) }).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+        assertThat(refusal { controller.read(file = upload()) }).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
 
         assertThat(reads).isEmpty()
     }
@@ -100,10 +127,10 @@ class StatementControllerTest {
     fun `should refuse a file that is empty, too large or neither a PDF nor an image`() {
         authenticateAs(AuthConstants.SCOPE_AI)
 
-        assertThat(refusal { controller.read(upload(ByteArray(0))) }).isEqualTo(HttpStatus.BAD_REQUEST)
-        assertThat(refusal { controller.read(upload("PK\u0003\u0004".toByteArray())) })
+        assertThat(refusal { controller.read(file = upload(ByteArray(0))) }).isEqualTo(HttpStatus.BAD_REQUEST)
+        assertThat(refusal { controller.read(file = upload("PK\u0003\u0004".toByteArray())) })
             .isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
-        assertThat(refusal { controller.read(upload(ByteArray(ReadGate.MAX_BYTES + 1))) })
+        assertThat(refusal { controller.read(file = upload(ByteArray(ReadGate.MAX_BYTES + 1))) })
             .isEqualTo(HttpStatus.CONTENT_TOO_LARGE)
         assertThat(reads).isEmpty()
     }
@@ -112,14 +139,14 @@ class StatementControllerTest {
     fun `should not count a statement that could not be read or was not answered`() {
         authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
 
-        assertThat(refusal { controller.read(upload("%PDF-1.7 broken".toByteArray())) })
+        assertThat(refusal { controller.read(file = upload("%PDF-1.7 broken".toByteArray())) })
             .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
 
         reply = "no idea"
-        assertThat(refusal { controller.read(upload()) }).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
+        assertThat(refusal { controller.read(file = upload()) }).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
 
         modelFailure = VisionUnavailableException("down")
-        assertThat(refusal { controller.read(upload()) }).isEqualTo(HttpStatus.BAD_GATEWAY)
+        assertThat(refusal { controller.read(file = upload()) }).isEqualTo(HttpStatus.BAD_GATEWAY)
 
         assertThat(quota.spent).isEmpty()
     }

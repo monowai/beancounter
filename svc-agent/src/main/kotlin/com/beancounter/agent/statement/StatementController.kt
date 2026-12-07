@@ -15,15 +15,18 @@ import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.server.ResponseStatusException
 
 /**
- * Reads an uploaded credit card statement, a PDF or an image of a page, into a proposal.
- * It writes nothing: the caller checks the lines against the printed totals and its user
- * confirms them. Who may, and when it counts, is the [ReadGate]'s to say.
+ * Reads an uploaded credit card statement, a PDF or an image of a page, into a proposal,
+ * and puts its lines in the caller's [SpendCategory]s when the request names them (a JSON
+ * part `categories`), all in one turn. It writes nothing: the caller checks the lines against
+ * the printed totals and its user confirms them. Who may, and when it counts, is the
+ * [ReadGate]'s to say.
  */
 @RestController
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 @RequestMapping("/agent/statement")
 class StatementController(
     private val reader: StatementReader,
+    private val classifier: StatementClassifier,
     private val gate: ReadGate
 ) {
     @ExceptionHandler(ReadRefusal::class)
@@ -31,7 +34,8 @@ class StatementController(
 
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun read(
-        @RequestPart("file") file: MultipartFile
+        @RequestPart("file") file: MultipartFile,
+        @RequestPart("categories", required = false) categories: List<SpendCategory>? = null
     ): StatementProposal =
         gate.read("statement", file) { bytes ->
             try {
@@ -41,7 +45,7 @@ class StatementController(
                             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                             "Upload the statement as a PDF, or an image of a page"
                         )
-                reader.read(document)
+                classifier.classify(reader.read(document), categories.orEmpty())
             } catch (e: UnreadableStatementException) {
                 throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.message, e)
             }

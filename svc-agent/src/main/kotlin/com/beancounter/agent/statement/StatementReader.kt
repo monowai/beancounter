@@ -79,6 +79,7 @@ class StatementReader(
             date = line.date?.let { dateOf(it.trim(), statementDate) },
             printedDate = line.date,
             description = line.description.trim(),
+            merchantKey = MerchantKey.of(line.description),
             amount = amount?.abs(),
             credit =
                 line.credit || negative ||

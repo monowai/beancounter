@@ -44,6 +44,10 @@ data class StatementCard(
  * @property credit true for money back to the card, such as a refund
  * @property foreignCurrency ISO code of a charge made in another currency
  * @property foreignAmount the charge in [foreignCurrency], before conversion
+ * @property merchantKey [description] without references, phone numbers or country ([MerchantKey])
+ * @property merchant the business's usual name, when the model knew it
+ * @property category the caller's category this spending belongs in, as the model suggests; null
+ * when it could not tell or no category was given
  */
 data class StatementLine(
     val date: LocalDate? = null,
@@ -52,5 +56,8 @@ data class StatementLine(
     val amount: BigDecimal? = null,
     val credit: Boolean = false,
     val foreignCurrency: String? = null,
-    val foreignAmount: BigDecimal? = null
+    val foreignAmount: BigDecimal? = null,
+    val merchantKey: String = "",
+    val merchant: String? = null,
+    val category: String? = null
 )

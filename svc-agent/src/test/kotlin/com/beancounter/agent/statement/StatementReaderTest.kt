@@ -214,6 +214,12 @@ class StatementReaderTest {
     }
 
     @Test
+    fun `should read a reply fenced on one line, or with no closing fence`() {
+        assertThat(replying("```json" + card(shop) + "```").read(text).currency).isEqualTo("SGD")
+        assertThat(replying("```json\n" + card(shop)).read(text).currency).isEqualTo("SGD")
+    }
+
+    @Test
     fun `should refuse a statement in which no transaction was found`() {
         assertThatThrownBy { replying("""{"issuer":"Example Bank","currency":"SGD","cards":[]}""").read(text) }
             .isInstanceOf(UnreadableStatementException::class.java)

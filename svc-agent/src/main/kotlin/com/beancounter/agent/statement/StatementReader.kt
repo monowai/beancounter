@@ -3,7 +3,11 @@ package com.beancounter.agent.statement
 import com.beancounter.agent.vision.PrintedNumber
 import com.beancounter.agent.vision.UnreadableRead
 import com.beancounter.agent.vision.withoutCodeFence
+import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.BcJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import tools.jackson.core.JacksonException
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -13,7 +17,7 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.format.DateTimeParseException
 import java.util.Locale
 
-/** A model that answers an instruction about a card statement with text. */
+/** A model that answers an instruction about one page of a card statement with text. */
 fun interface StatementModel {
     /**
      * @throws com.beancounter.agent.screenshot.VisionUnavailableException when the model cannot
@@ -21,7 +25,7 @@ fun interface StatementModel {
      */
     fun read(
         instruction: String,
-        document: StatementDocument
+        page: StatementPage
     ): String
 }
 
@@ -40,14 +44,19 @@ class UnreadableStatementException(
 class StatementReader(
     private val model: StatementModel
 ) {
-    /** @throws UnreadableStatementException when the model's reply is not a statement */
+    /**
+     * Each page read on its own, all at once, and joined in page order: a card that runs onto
+     * the next page goes on there without its header, and is joined to the card before it.
+     *
+     * @throws UnreadableStatementException when the model's reply to a page is not a statement
+     */
     fun read(document: StatementDocument): StatementProposal {
         val reply =
-            try {
-                BcJson.objectMapper.readValue(withoutCodeFence(model.read(INSTRUCTION, document)), Reply::class.java)
-            } catch (e: JacksonException) {
-                throw UnreadableStatementException("The statement could not be read as card transactions", e)
-            }
+            joined(
+                runBlockingTraced(Dispatchers.IO) {
+                    document.pages.map { page -> async { replyTo(page) } }.awaitAll()
+                }
+            )
         return StatementProposal(
             issuer = reply.issuer?.trim()?.ifEmpty { null },
             statementDate = reply.statementDate,
@@ -56,6 +65,32 @@ class StatementReader(
             cards = reply.cards.map { card(it, reply.statementDate) }
         )
     }
+
+    private fun replyTo(page: StatementPage): Reply =
+        try {
+            BcJson.objectMapper.readValue(withoutCodeFence(model.read(INSTRUCTION, page)), Reply::class.java)
+        } catch (e: JacksonException) {
+            throw UnreadableStatementException("The statement could not be read as card transactions", e)
+        }
+
+    /** The pages' replies as one: the first value each page gives, and each card's lines in order. */
+    private fun joined(pages: List<Reply>) =
+        Reply(
+            issuer = pages.firstNotNullOfOrNull { it.issuer },
+            statementDate = pages.firstNotNullOfOrNull { it.statementDate },
+            paymentDueDate = pages.firstNotNullOfOrNull { it.paymentDueDate },
+            currency = pages.firstNotNullOfOrNull { it.currency },
+            cards =
+                pages.flatMap { it.cards }.fold(emptyList()) { cards, card ->
+                    val last = cards.lastOrNull()
+                    if (last != null && (card.cardNumber == null || card.cardNumber == last.cardNumber)) {
+                        cards.dropLast(1) +
+                            last.copy(subTotal = card.subTotal ?: last.subTotal, lines = last.lines + card.lines)
+                    } else {
+                        cards + card
+                    }
+                }
+        )
 
     private fun card(
         card: CardReply,
@@ -152,15 +187,17 @@ class StatementReader(
 
         val INSTRUCTION =
             """
-            You read one credit card statement. It may hold several cards. Reply with JSON only, in this shape:
+            You read one page of a credit card statement. It may hold several cards. Reply with JSON only, in this shape:
             {"issuer": string | null, "statementDate": "YYYY-MM-DD" | null, "paymentDueDate": "YYYY-MM-DD" | null,
              "currency": string | null,
              "cards": [{"cardNumber": string | null, "subTotal": string | null,
                         "lines": [{"date": string, "description": string, "amount": string, "credit": boolean,
                                    "foreignCurrency": string | null, "foreignAmount": string | null}]}]}
             issuer is the bank's name. currency is the ISO 4217 code of the amounts charged, for example "SGD" for S$.
-            One card for each card account on the statement, in the order shown. cardNumber is the card number as printed.
-            subTotal is the printed total of that card's new transactions, not its balance or the amount due.
+            One card for each card account on the page, in the order shown. cardNumber is the card number as printed.
+            A page may start with transactions that carry on a card from an earlier page, before any card heading: give them as a card with no cardNumber.
+            subTotal is the printed total of that card's new transactions, not its balance or the amount due; leave it out when the page does not print it.
+            A page with no transactions gives no cards.
             One line for each new transaction of the card, in the order shown: purchases, refunds, fees and interest.
             Never a line for the previous balance, a payment to the card, an autopay, a sub-total or a total.
             date is the transaction date exactly as printed, for example "15 OCT". description is the merchant text as printed on that line, on one line.

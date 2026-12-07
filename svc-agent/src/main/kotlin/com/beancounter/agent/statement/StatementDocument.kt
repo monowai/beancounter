@@ -12,22 +12,29 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import javax.imageio.ImageIO
 
-/**
- * An uploaded card statement in the form the model reads it: the text of a PDF that
- * has a text layer, which is exact and cheap, or images of its pages for a scan or a
- * photo. Held in memory for one read and never stored.
- */
-sealed interface StatementDocument {
-    /** The statement's text, page after page, laid out as printed. */
+/** One page of a statement as the model reads it: its text, or an image of it. */
+sealed interface StatementPage {
+    /** The page's text, laid out as printed. */
     class Text(
         val text: String
-    ) : StatementDocument
+    ) : StatementPage
 
-    /** One image a page. */
-    class Pages(
-        val pages: List<Screenshot>
-    ) : StatementDocument
+    /** An image of the page, for a scan or a photo. */
+    class Image(
+        val image: Screenshot
+    ) : StatementPage
+}
 
+/**
+ * An uploaded card statement as the pages the model reads, one at a time: the text of each
+ * page of a PDF that has a text layer, which is exact and cheap, or images of its pages for a
+ * scan or a photo. Of a PDF with text, only the first page (where the statement date is
+ * printed) and the pages that print a transaction are kept: the points tables, terms and
+ * offers a bank adds are never sent. Held in memory for one read and never stored.
+ */
+class StatementDocument(
+    val pages: List<StatementPage>
+) {
     companion object {
         /** A statement longer than this is refused rather than read. */
         const val MAX_PAGES = 12
@@ -36,6 +43,10 @@ sealed interface StatementDocument {
         private const val MIN_TEXT = 20
         private const val SCAN_DPI = 150f
         private val PDF = "%PDF-".toByteArray(Charsets.ISO_8859_1)
+
+        /** A line that starts with a date (15 OCT, 15/10, 2026-10-15) and prints an amount with cents. */
+        private val TRANSACTION =
+            Regex("""(?m)^\s*(\d{1,2}[ /.-](\p{L}{3}|\d{1,2})|\d{4}-\d{2}-\d{2})\b.*\d\.\d{2}\b""")
 
         /**
          * [bytes] as a statement the model can read, known by the bytes and not by a declared
@@ -46,7 +57,10 @@ sealed interface StatementDocument {
          */
         fun of(bytes: ByteArray): StatementDocument? {
             if (bytes.size >= PDF.size && PDF.indices.all { bytes[it] == PDF[it] }) return pdf(bytes)
-            return ImageFormat.of(bytes)?.let { Pages(listOf(Screenshot(bytes, it.mediaType))) }
+            return ImageFormat
+                .of(
+                    bytes
+                )?.let { StatementDocument(listOf(StatementPage.Image(Screenshot(bytes, it.mediaType)))) }
         }
 
         private fun pdf(bytes: ByteArray): StatementDocument =
@@ -55,8 +69,12 @@ sealed interface StatementDocument {
                     if (document.numberOfPages > MAX_PAGES) {
                         throw UnreadableStatementException("The statement has more than $MAX_PAGES pages")
                     }
-                    val text = PDFTextStripper().apply { sortByPosition = true }.getText(document)
-                    if (text.count(Char::isLetterOrDigit) >= MIN_TEXT) Text(text) else Pages(rendered(document))
+                    val texts = texts(document)
+                    if (texts.sumOf { it.count(Char::isLetterOrDigit) } >= MIN_TEXT) {
+                        StatementDocument(read(texts).map(StatementPage::Text))
+                    } else {
+                        StatementDocument(rendered(document))
+                    }
                 }
             } catch (e: InvalidPasswordException) {
                 throw UnreadableStatementException("The statement is password protected", e)
@@ -64,12 +82,27 @@ sealed interface StatementDocument {
                 throw UnreadableStatementException("The statement is not a readable PDF", e)
             }
 
-        private fun rendered(document: PDDocument): List<Screenshot> {
+        private fun texts(document: PDDocument): List<String> {
+            val stripper = PDFTextStripper().apply { sortByPosition = true }
+            return (1..document.numberOfPages).map { page ->
+                stripper.startPage = page
+                stripper.endPage = page
+                stripper.getText(document)
+            }
+        }
+
+        /** The first page and every page that prints a transaction; every page when none seems to. */
+        private fun read(texts: List<String>): List<String> {
+            if (texts.none(TRANSACTION::containsMatchIn)) return texts
+            return texts.filterIndexed { page, text -> page == 0 || TRANSACTION.containsMatchIn(text) }
+        }
+
+        private fun rendered(document: PDDocument): List<StatementPage> {
             val renderer = PDFRenderer(document)
             return (0 until document.numberOfPages).map { page ->
                 val out = ByteArrayOutputStream()
                 ImageIO.write(renderer.renderImageWithDPI(page, SCAN_DPI, ImageType.RGB), "jpg", out)
-                Screenshot(out.toByteArray(), ImageFormat.JPEG.mediaType)
+                StatementPage.Image(Screenshot(out.toByteArray(), ImageFormat.JPEG.mediaType))
             }
         }
     }

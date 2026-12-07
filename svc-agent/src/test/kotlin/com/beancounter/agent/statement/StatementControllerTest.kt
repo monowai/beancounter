@@ -26,7 +26,7 @@ private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byt
 
 /** Who may have a statement read, what is accepted, and when a read counts against the weekly quota. */
 class StatementControllerTest {
-    private val reads = mutableListOf<StatementDocument>()
+    private val reads = mutableListOf<StatementPage>()
     private var classified = 0
     private var reply = """{"issuer":"Example Bank","cards":[{"cardNumber":"1234","lines":[]}]}"""
     private var modelFailure: RuntimeException? = null
@@ -87,7 +87,7 @@ class StatementControllerTest {
 
         assertThat(proposal.issuer).isEqualTo("Example Bank")
         assertThat(proposal.cards.single().lastFour).isEqualTo("1234")
-        assertThat(reads.single()).isInstanceOf(StatementDocument.Pages::class.java)
+        assertThat(reads.single()).isInstanceOf(StatementPage.Image::class.java)
         assertThat(quota.spent).containsExactly(OWNER)
     }
 

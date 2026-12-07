@@ -28,7 +28,7 @@ class StatementClassifierTest {
 
     private fun replying(reply: String) =
         StatementClassifier { instruction, document ->
-            asked += instruction to (document as StatementDocument.Text).text
+            asked += instruction to (document as StatementPage.Text).text
             reply
         }
 

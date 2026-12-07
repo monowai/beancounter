@@ -39,10 +39,10 @@ class LiveStatementEvaluation {
             model = System.getenv("AI_MODEL_VISION") ?: "deepseek-flash"
         )
     private val model =
-        StatementModel { instruction, document ->
-            when (document) {
-                is StatementDocument.Text -> vision.ask(instruction, document.text)
-                is StatementDocument.Pages -> vision.ask(instruction, document.pages)
+        StatementModel { instruction, page ->
+            when (page) {
+                is StatementPage.Text -> vision.ask(instruction, page.text)
+                is StatementPage.Image -> vision.ask(instruction, listOf(page.image))
             }
         }
 
@@ -64,6 +64,7 @@ class LiveStatementEvaluation {
     fun `should read a real statement whose lines add up to each card's printed total`() {
         val document = checkNotNull(StatementDocument.of(Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))))
 
+        println("Pages read: ${document.pages.size}")
         val proposal = StatementClassifier(model).classify(StatementReader(model).read(document), categories)
 
         System.getenv("STATEMENT_REPORT")?.let {

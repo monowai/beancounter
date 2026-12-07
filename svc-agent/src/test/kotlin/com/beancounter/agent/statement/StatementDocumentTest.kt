@@ -47,44 +47,50 @@ class StatementDocumentTest {
     }
 
     @Test
-    fun `should read a statement with a text layer as its text`() {
+    fun `should read the first page, and each page with transactions, as its own text`() {
         val document =
             StatementDocument.of(
-                pdf(listOf("STATEMENT DATE 15 Jan 2027", "02 JAN  SHOP A  12.50"))
+                pdf(
+                    listOf(
+                        "CREDIT CARDS STATEMENT OF ACCOUNT",
+                        "02 JAN SHOP A 12.50",
+                        "REWARD POINTS 4119 0 0 0",
+                        "03 JAN SHOP B 7.25"
+                    )
+                )
             )
 
-        assertThat(document).isInstanceOfSatisfying(StatementDocument.Text::class.java) {
-            assertThat(it.text).contains("STATEMENT DATE 15 Jan 2027", "02 JAN  SHOP A  12.50")
-        }
+        assertThat(document?.pages?.map { (it as StatementPage.Text).text.trim() })
+            .containsExactly("CREDIT CARDS STATEMENT OF ACCOUNT", "02 JAN SHOP A 12.50", "03 JAN SHOP B 7.25")
+    }
+
+    @Test
+    fun `should keep every page when none prints a transaction`() {
+        val document =
+            StatementDocument.of(
+                pdf(listOf("STATEMENT OF ACCOUNT FOR JANUARY", "NOTHING HERE TO READ AT ALL"))
+            )
+
+        assertThat(document?.pages).hasSize(2)
     }
 
     @Test
     fun `should render a scanned statement, one image a page`() {
-        val document = StatementDocument.of(pdf(listOf(null, null)))
+        val pages = checkNotNull(StatementDocument.of(pdf(listOf(null, null)))).pages
 
-        assertThat(document).isInstanceOfSatisfying(StatementDocument.Pages::class.java) { pages ->
-            assertThat(pages.pages).hasSize(2)
-            assertThat(pages.pages.map { it.mediaType }).containsOnly("image/jpeg")
-            assertThat(
-                ImageIO.read(
-                    pages.pages
-                        .first()
-                        .bytes
-                        .inputStream()
-                )
-            ).isNotNull
-        }
+        assertThat(pages).hasSize(2).allMatch { it is StatementPage.Image }
+        val image = (pages.first() as StatementPage.Image).image
+        assertThat(image.mediaType).isEqualTo("image/jpeg")
+        assertThat(ImageIO.read(image.bytes.inputStream())).isNotNull
     }
 
     @Test
     fun `should take an image as one page`() {
         val png = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2)
 
-        val document = StatementDocument.of(png)
+        val page = checkNotNull(StatementDocument.of(png)).pages.single()
 
-        assertThat(document).isInstanceOfSatisfying(StatementDocument.Pages::class.java) {
-            assertThat(it.pages.single().bytes).isEqualTo(png)
-        }
+        assertThat((page as StatementPage.Image).image.bytes).isEqualTo(png)
     }
 
     @Test

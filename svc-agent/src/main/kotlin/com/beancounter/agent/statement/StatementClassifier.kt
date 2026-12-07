@@ -65,7 +65,7 @@ class StatementClassifier(
         return try {
             BcJson.objectMapper
                 .readValue(
-                    withoutCodeFence(model.read(INSTRUCTION, StatementDocument.Text(question))),
+                    withoutCodeFence(model.read(INSTRUCTION, StatementPage.Text(question))),
                     Reply::class.java
                 ).merchants
         } catch (e: JacksonException) {

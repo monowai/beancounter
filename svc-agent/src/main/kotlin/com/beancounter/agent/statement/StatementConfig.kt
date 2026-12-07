@@ -7,18 +7,18 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
 /**
- * Reads and classifies statements with the vision model the screenshot reader uses: a text
- * layer as text, a scan as page images.
+ * Reads and classifies statements with the vision model the screenshot reader uses: a page
+ * with text as text, a scanned page as its image.
  */
 @Configuration
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 class StatementConfig {
     @Bean
     fun statementModel(vision: DeepSeekVision): StatementModel =
-        StatementModel { instruction, document ->
-            when (document) {
-                is StatementDocument.Text -> vision.ask(instruction, document.text)
-                is StatementDocument.Pages -> vision.ask(instruction, document.pages)
+        StatementModel { instruction, page ->
+            when (page) {
+                is StatementPage.Text -> vision.ask(instruction, page.text)
+                is StatementPage.Image -> vision.ask(instruction, listOf(page.image))
             }
         }
 

@@ -7,7 +7,8 @@ import java.time.LocalDate
 
 /** What the reader makes of the model's reply. No test here calls a model. */
 class StatementReaderTest {
-    private val text = StatementDocument.Text("statement text")
+    private val page = StatementPage.Text("statement text")
+    private val text = StatementDocument(listOf(page))
 
     private fun replying(reply: String) = StatementReader { _, _ -> reply }
 
@@ -17,19 +18,55 @@ class StatementReaderTest {
 
     @Test
     fun `should hand the model the document and an instruction of its own`() {
-        val seen = mutableListOf<Pair<String, StatementDocument>>()
+        val seen = mutableListOf<Pair<String, StatementPage>>()
         val reader =
-            StatementReader { instruction, document ->
-                seen += instruction to document
+            StatementReader { instruction, page ->
+                seen += instruction to page
                 """{"cards":[]}"""
             }
 
         reader.read(text)
 
-        assertThat(seen.single().second).isSameAs(text)
+        assertThat(seen.single().second).isSameAs(page)
         assertThat(
             seen.single().first
         ).contains("statementDate", "subTotal", "foreignAmount", "credit", "leave out a field")
+    }
+
+    @Test
+    fun `should read each page on its own and join a card that runs onto the next page`() {
+        val first = StatementPage.Text("page one")
+        val second = StatementPage.Text("page two")
+        val reader =
+            StatementReader { _, page ->
+                if (page === first) {
+                    """{"issuer":"Example Bank","statementDate":"2027-01-15","currency":"SGD","cards":[
+                       {"cardNumber":"4000 1111 2222 3333","lines":[{"date":"28 DEC","description":"SHOP A","amount":"10.00"}]}]}"""
+                } else {
+                    """{"cards":[{"cardNumber":null,"subTotal":"30.00",
+                       "lines":[{"date":"02 JAN","description":"SHOP B","amount":"20.00"}]},
+                      {"cardNumber":"4000 1111 2222 4444","subTotal":"5.00",
+                       "lines":[{"date":"03 JAN","description":"SHOP C","amount":"5.00"}]}]}"""
+                }
+            }
+
+        val proposal = reader.read(StatementDocument(listOf(first, second)))
+
+        assertThat(proposal.issuer).isEqualTo("Example Bank")
+        assertThat(proposal.cards.map { it.lastFour }).containsExactly("3333", "4444")
+        assertThat(proposal.cards.first().subTotal).isEqualByComparingTo("30.00")
+        assertThat(
+            proposal.cards
+                .first()
+                .lines
+                .map { it.description }
+        ).containsExactly("SHOP A", "SHOP B")
+        assertThat(
+            proposal.cards
+                .first()
+                .lines
+                .map { it.date }
+        ).containsExactly(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 2))
     }
 
     @Test

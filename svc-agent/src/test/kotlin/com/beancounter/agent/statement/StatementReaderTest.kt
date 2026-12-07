@@ -12,6 +12,8 @@ class StatementReaderTest {
 
     private fun replying(reply: String) = StatementReader { _, _ -> reply }
 
+    private val shop = """{"date":"02 JAN","description":"SHOP","amount":"1.00"}"""
+
     private fun card(vararg lines: String) =
         """{"statementDate":"2027-01-15","currency":"SGD","cards":[{"cardNumber":"4000 1234 5678 9012",
            "subTotal":"1,234.50","lines":[${lines.joinToString(",")}]}]}"""
@@ -22,7 +24,7 @@ class StatementReaderTest {
         val reader =
             StatementReader { instruction, page ->
                 seen += instruction to page
-                """{"cards":[]}"""
+                card(shop)
             }
 
         reader.read(text)
@@ -115,11 +117,11 @@ class StatementReaderTest {
 
     @Test
     fun `should keep only the last four digits of a card number`() {
-        val proposal = replying(card()).read(text)
+        val proposal = replying(card(shop)).read(text)
 
         assertThat(proposal.cards.single().lastFour).isEqualTo("9012")
         assertThat(
-            replying("""{"cards":[{"cardNumber":"xxxx-xxxx-xxxx-77","lines":[]}]}""")
+            replying("""{"cards":[{"cardNumber":"xxxx-xxxx-xxxx-77","lines":[$shop]}]}""")
                 .read(text)
                 .cards
                 .single()
@@ -142,7 +144,7 @@ class StatementReaderTest {
         assertThat(lines.map { it.amount?.toPlainString() }).containsExactly("1679.60", "25.00", "5.00", "5.00")
         assertThat(lines.map { it.credit }).containsExactly(false, true, true, true)
         assertThat(
-            replying(card())
+            replying(card(shop))
                 .read(text)
                 .cards
                 .single()
@@ -180,9 +182,58 @@ class StatementReaderTest {
 
     @Test
     fun `should read a reply wrapped in a code fence`() {
-        val proposal = replying("```json\n" + card() + "\n```").read(text)
+        val proposal = replying("```json\n" + card(shop) + "\n```").read(text)
 
         assertThat(proposal.currency).isEqualTo("SGD")
+    }
+
+    @Test
+    fun `should refuse a statement in which no transaction was found`() {
+        assertThatThrownBy { replying("""{"issuer":"Example Bank","currency":"SGD","cards":[]}""").read(text) }
+            .isInstanceOf(UnreadableStatementException::class.java)
+            .hasMessageContaining("No card transactions")
+        assertThatThrownBy { replying(card()).read(text) }.isInstanceOf(UnreadableStatementException::class.java)
+    }
+
+    @Test
+    fun `should refuse a bank account statement, even when a later page looks like a card's`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            StatementReader { _, page ->
+                if (page === first) """{"account":"bank","cards":[]}""" else card(shop)
+            }
+
+        assertThatThrownBy { reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))) }
+            .isInstanceOf(UnreadableStatementException::class.java)
+            .hasMessageContaining("bank account")
+    }
+
+    @Test
+    fun `should date a line at the top of a page by the last date heading of the page before`() {
+        val first = StatementPage.Text("page one")
+        val second = StatementPage.Text("page two")
+        val reader =
+            StatementReader { _, page ->
+                if (page === first) {
+                    """{"statementDate":"2027-01-15","lastDate":"6 Jan 2027","cards":[{"lines":[
+                       {"date":"7 Jan 2027","description":"SHOP A","amount":"10.00"}]}]}"""
+                } else {
+                    """{"lastDate":"3 Jan 2027","cards":[{"lines":[
+                       {"description":"SHOP B","amount":"20.00"},
+                       {"date":"3 Jan 2027","description":"SHOP C","amount":"5.00"}]}]}"""
+                }
+            }
+
+        val lines =
+            reader
+                .read(StatementDocument(listOf(first, second)))
+                .cards
+                .single()
+                .lines
+
+        assertThat(lines.map { it.date })
+            .containsExactly(LocalDate.of(2027, 1, 7), LocalDate.of(2027, 1, 6), LocalDate.of(2027, 1, 3))
+        assertThat(lines[1].printedDate).isEqualTo("6 Jan 2027")
     }
 
     @Test

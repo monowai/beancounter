@@ -28,7 +28,9 @@ private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byt
 class StatementControllerTest {
     private val reads = mutableListOf<StatementPage>()
     private var classified = 0
-    private var reply = """{"issuer":"Example Bank","cards":[{"cardNumber":"1234","lines":[]}]}"""
+    private var reply =
+        """{"issuer":"Example Bank","cards":[{"cardNumber":"1234",
+           "lines":[{"date":"02 JAN","description":"SHOP","amount":"1.00"}]}]}"""
     private var modelFailure: RuntimeException? = null
     private val quota =
         object : TurnQuota {

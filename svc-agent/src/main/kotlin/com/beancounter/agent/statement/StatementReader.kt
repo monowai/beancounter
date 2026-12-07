@@ -53,10 +53,18 @@ class StatementReader(
     fun read(document: StatementDocument): StatementProposal {
         val reply =
             joined(
-                runBlockingTraced(Dispatchers.IO) {
-                    document.pages.map { page -> async { replyTo(page) } }.awaitAll()
-                }
+                dated(
+                    runBlockingTraced(Dispatchers.IO) {
+                        document.pages.map { page -> async { replyTo(page) } }.awaitAll()
+                    }
+                )
             )
+        if (reply.account == BANK_ACCOUNT) {
+            throw UnreadableStatementException("This is a bank account statement: only card statements are read")
+        }
+        if (reply.cards.none { it.lines.isNotEmpty() }) {
+            throw UnreadableStatementException("No card transactions were found in the statement")
+        }
         return StatementProposal(
             issuer = reply.issuer?.trim()?.ifEmpty { null },
             statementDate = reply.statementDate,
@@ -73,9 +81,35 @@ class StatementReader(
             throw UnreadableStatementException("The statement could not be read as card transactions", e)
         }
 
+    /**
+     * Each line with no date dated by the date heading above it: the last date heading of the
+     * page before, for a line at the top of a page, or the date of the line before it.
+     */
+    private fun dated(pages: List<Reply>): List<Reply> {
+        var heading: String? = null
+        return pages.map { page ->
+            val cards =
+                page.cards.map { card ->
+                    card.copy(
+                        lines =
+                            card.lines.map { line ->
+                                if (line.date.isNullOrBlank()) {
+                                    line.copy(date = heading)
+                                } else {
+                                    line.also { heading = it.date }
+                                }
+                            }
+                    )
+                }
+            heading = page.lastDate ?: heading
+            page.copy(cards = cards)
+        }
+    }
+
     /** The pages' replies as one: the first value each page gives, and each card's lines in order. */
     private fun joined(pages: List<Reply>) =
         Reply(
+            account = pages.firstNotNullOfOrNull { it.account },
             issuer = pages.firstNotNullOfOrNull { it.issuer },
             statementDate = pages.firstNotNullOfOrNull { it.statementDate },
             paymentDueDate = pages.firstNotNullOfOrNull { it.paymentDueDate },
@@ -154,10 +188,12 @@ class StatementReader(
         }
 
     private data class Reply(
+        val account: String? = null,
         val issuer: String? = null,
         val statementDate: LocalDate? = null,
         val paymentDueDate: LocalDate? = null,
         val currency: String? = null,
+        val lastDate: String? = null,
         val cards: List<CardReply> = emptyList()
     )
 
@@ -179,6 +215,7 @@ class StatementReader(
     companion object {
         private const val LAST_FOUR = 4
         private const val CREDIT_MARK = "CR"
+        private const val BANK_ACCOUNT = "bank"
         private val DAY_MONTH: DateTimeFormatter = printed("d MMM")
         private val DAY_MONTH_YEAR: DateTimeFormatter = printed("d MMM uuuu")
 
@@ -188,11 +225,12 @@ class StatementReader(
         val INSTRUCTION =
             """
             You read one page of a credit card statement. It may hold several cards. Reply with JSON only, in this shape:
-            {"issuer": string | null, "statementDate": "YYYY-MM-DD" | null, "paymentDueDate": "YYYY-MM-DD" | null,
-             "currency": string | null,
+            {"account": "card" | "bank" | null, "issuer": string | null, "statementDate": "YYYY-MM-DD" | null, "paymentDueDate": "YYYY-MM-DD" | null,
+             "currency": string | null, "lastDate": string | null,
              "cards": [{"cardNumber": string | null, "subTotal": string | null,
                         "lines": [{"date": string, "description": string, "amount": string, "credit": boolean,
                                    "foreignCurrency": string | null, "foreignAmount": string | null}]}]}
+            account is "card" when the page is from a credit card statement, "bank" when it is from a bank account (a current, savings or deposit account), and null when the page does not show which.
             issuer is the bank's name. currency is the ISO 4217 code of the amounts charged, for example "SGD" for S$.
             One card for each card account on the page, in the order shown. cardNumber is the card number as printed.
             A page may start with transactions that carry on a card from an earlier page, before any card heading: give them as a card with no cardNumber.
@@ -200,7 +238,8 @@ class StatementReader(
             A page with no transactions gives no cards.
             One line for each new transaction of the card, in the order shown: purchases, refunds, fees and interest.
             Never a line for the previous balance, a payment to the card, an autopay, a sub-total or a total.
-            date is the transaction date exactly as printed, for example "15 OCT". description is the merchant text as printed on that line, on one line.
+            date is the transaction date exactly as printed, for example "15 OCT". Where lines are grouped under a date heading, a line's date is its heading's date.
+            lastDate is the last date heading printed on the page, as printed, even when no transaction follows it on this page. A line at the top of the page, before any date heading, has no date. description is the merchant text as printed on that line, on one line.
             amount is the amount charged in the statement's currency, as printed. credit is true when it is printed as a credit, for example with "CR".
             A charge made in another currency prints that currency and amount under it: foreignCurrency is its ISO 4217 code, for example "USD" for "U. S. DOLLAR", and foreignAmount the amount in it.
             Leave out the card holder's name, address and anything else that is not asked for.

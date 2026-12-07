@@ -1,5 +1,7 @@
 package com.beancounter.agent.screenshot
 
+import com.beancounter.agent.vision.DeepSeekVision
+import com.beancounter.agent.vision.Screenshot
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource

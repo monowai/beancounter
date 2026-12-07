@@ -1,7 +1,8 @@
 package com.beancounter.agent.statement
 
-import com.beancounter.agent.screenshot.PrintedNumber
-import com.beancounter.agent.screenshot.withoutCodeFence
+import com.beancounter.agent.vision.PrintedNumber
+import com.beancounter.agent.vision.UnreadableRead
+import com.beancounter.agent.vision.withoutCodeFence
 import com.beancounter.common.utils.BcJson
 import tools.jackson.core.JacksonException
 import java.math.BigDecimal
@@ -28,7 +29,7 @@ fun interface StatementModel {
 class UnreadableStatementException(
     message: String,
     cause: Throwable? = null
-) : RuntimeException(message, cause)
+) : UnreadableRead(message, cause)
 
 /**
  * Turns a card statement into a [StatementProposal]. The model copies what is printed;
@@ -74,23 +75,24 @@ class StatementReader(
         statementDate: LocalDate?
     ): StatementLine {
         val amount = line.amount?.let(PrintedNumber::parse)
-        val negative = amount != null && amount.signum() < 0
         return StatementLine(
             date = line.date?.let { dateOf(it.trim(), statementDate) },
             printedDate = line.date,
             description = line.description.trim(),
             merchantKey = MerchantKey.of(line.description),
             amount = amount?.abs(),
-            credit =
-                line.credit || negative ||
-                    line.amount
-                        .orEmpty()
-                        .trim()
-                        .endsWith(CREDIT_MARK, ignoreCase = true),
+            credit = line.credit || isCredit(line.amount, amount),
             foreignCurrency = line.foreignCurrency?.uppercase(),
             foreignAmount = line.foreignAmount?.let(PrintedNumber::parse)
         )
     }
+
+    /** A credit printed as such: with a minus sign, or marked `CR`. */
+    private fun isCredit(
+        printed: String?,
+        amount: BigDecimal?
+    ): Boolean =
+        amount != null && (amount.signum() < 0 || printed.orEmpty().trim().endsWith(CREDIT_MARK, ignoreCase = true))
 
     /**
      * [printed] as a whole date: as it is when it carries its year, else in [statementDate]'s
@@ -165,7 +167,8 @@ class StatementReader(
             amount is the amount charged in the statement's currency, as printed. credit is true when it is printed as a credit, for example with "CR".
             A charge made in another currency prints that currency and amount under it: foreignCurrency is its ISO 4217 code, for example "USD" for "U. S. DOLLAR", and foreignAmount the amount in it.
             Leave out the card holder's name, address and anything else that is not asked for.
-            Give every number as a string, copied exactly as printed. Never calculate, round or guess a number. Use null for anything the statement does not show.
+            Give every number as a string, copied exactly as printed. Never calculate, round or guess a number.
+            Keep the reply short: leave out a field the statement does not show, and leave out credit when it is false.
             """.trimIndent()
     }
 }

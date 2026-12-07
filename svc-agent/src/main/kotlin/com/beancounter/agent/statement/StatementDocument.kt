@@ -1,7 +1,7 @@
 package com.beancounter.agent.statement
 
-import com.beancounter.agent.screenshot.ImageFormat
-import com.beancounter.agent.screenshot.Screenshot
+import com.beancounter.agent.vision.ImageFormat
+import com.beancounter.agent.vision.Screenshot
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
@@ -68,8 +68,8 @@ sealed interface StatementDocument {
             val renderer = PDFRenderer(document)
             return (0 until document.numberOfPages).map { page ->
                 val out = ByteArrayOutputStream()
-                ImageIO.write(renderer.renderImageWithDPI(page, SCAN_DPI, ImageType.RGB), "png", out)
-                Screenshot(out.toByteArray(), ImageFormat.PNG.mediaType)
+                ImageIO.write(renderer.renderImageWithDPI(page, SCAN_DPI, ImageType.RGB), "jpg", out)
+                Screenshot(out.toByteArray(), ImageFormat.JPEG.mediaType)
             }
         }
     }

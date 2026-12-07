@@ -6,8 +6,8 @@ package com.beancounter.agent.statement
  * a rule set for it holds next time.
  */
 object MerchantKey {
-    /** A token with this many digits is a reference or a phone number, not part of a name. */
-    private const val REFERENCE_DIGITS = 4
+    /** A token with this many digits is a reference, a phone number or a branch, not part of a name. */
+    private const val REFERENCE_DIGITS = 3
     private val WHITESPACE = Regex("\\s+")
 
     /** Two letters ending the description: the country the charge was made in. */
@@ -19,7 +19,7 @@ object MerchantKey {
                 .uppercase()
                 .replace('*', ' ')
                 .split(WHITESPACE)
-                .filter { it.isNotEmpty() && it.count(Char::isDigit) < REFERENCE_DIGITS }
+                .filter { it.any(Char::isLetterOrDigit) && it.count(Char::isDigit) < REFERENCE_DIGITS }
         val named = if (tokens.size > 1 && COUNTRY.matches(tokens.last())) tokens.dropLast(1) else tokens
         return named.joinToString(" ")
     }

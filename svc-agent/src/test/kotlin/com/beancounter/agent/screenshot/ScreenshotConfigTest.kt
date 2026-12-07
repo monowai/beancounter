@@ -2,6 +2,8 @@ package com.beancounter.agent.screenshot
 
 import com.beancounter.agent.AgentModelTiers
 import com.beancounter.agent.DeepSeekConnection
+import com.beancounter.agent.vision.Screenshot
+import com.beancounter.agent.vision.VisionConfig
 import com.beancounter.common.utils.BcJson
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
@@ -40,11 +42,9 @@ class ScreenshotConfigTest {
                 maxTokens = 4096
             )
         val reader =
-            ScreenshotConfig().let { config ->
-                config.screenshotReader(
-                    config.deepSeekVision(connection, AgentModelTiers(fast = "chat-model", vision = "vision-model"))
-                )
-            }
+            ScreenshotConfig().screenshotReader(
+                VisionConfig().deepSeekVision(connection, AgentModelTiers(fast = "chat-model", vision = "vision-model"))
+            )
 
         reader.read(Screenshot(byteArrayOf(1, 2, 3), "image/png"))
 

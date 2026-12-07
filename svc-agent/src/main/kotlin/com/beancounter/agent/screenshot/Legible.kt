@@ -1,5 +1,7 @@
 package com.beancounter.agent.screenshot
 
+import com.beancounter.agent.vision.ImageFormat
+import com.beancounter.agent.vision.Screenshot
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream

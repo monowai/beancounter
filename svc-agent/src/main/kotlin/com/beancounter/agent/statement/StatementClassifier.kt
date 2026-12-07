@@ -1,6 +1,6 @@
 package com.beancounter.agent.statement
 
-import com.beancounter.agent.screenshot.withoutCodeFence
+import com.beancounter.agent.vision.withoutCodeFence
 import com.beancounter.common.utils.BcJson
 import org.slf4j.LoggerFactory
 import tools.jackson.core.JacksonException
@@ -38,23 +38,17 @@ class StatementClassifier(
         if (categories.isEmpty() || printed.isEmpty()) return proposal
         val answers = ask(categories, printed).associateBy { it.key }
         val byName = categories.associateBy { it.name.lowercase() }
-        return proposal.copy(
-            cards =
-                proposal.cards.map { card ->
-                    card.copy(
-                        lines =
-                            card.lines.map { line ->
-                                answers[line.merchantKey]?.let { answer ->
-                                    line.copy(
-                                        merchant = answer.merchant?.trim()?.ifEmpty { null },
-                                        category = answer.category?.let { byName[it.trim().lowercase()]?.name }
-                                    )
-                                } ?: line
-                            }
-                    )
-                }
-        )
+        return proposal.mapLines { line -> answers[line.merchantKey]?.let { placed(line, it, byName) } ?: line }
     }
+
+    private fun placed(
+        line: StatementLine,
+        answer: Answer,
+        byName: Map<String, SpendCategory>
+    ) = line.copy(
+        merchant = answer.merchant?.trim()?.ifEmpty { null },
+        category = answer.category?.let { byName[it.trim().lowercase()]?.name }
+    )
 
     private fun ask(
         categories: List<SpendCategory>,

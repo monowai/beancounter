@@ -64,7 +64,7 @@ class StatementDocumentTest {
 
         assertThat(document).isInstanceOfSatisfying(StatementDocument.Pages::class.java) { pages ->
             assertThat(pages.pages).hasSize(2)
-            assertThat(pages.pages.map { it.mediaType }).containsOnly("image/png")
+            assertThat(pages.pages.map { it.mediaType }).containsOnly("image/jpeg")
             assertThat(
                 ImageIO.read(
                     pages.pages

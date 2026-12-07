@@ -4,8 +4,8 @@ import com.beancounter.agent.TurnMetering
 import com.beancounter.agent.config.AgentScopeAuthorizer
 import com.beancounter.agent.conversation.ConversationOwner
 import com.beancounter.agent.quota.TurnQuota
-import com.beancounter.agent.screenshot.ReadGate
-import com.beancounter.agent.screenshot.VisionUnavailableException
+import com.beancounter.agent.vision.ReadGate
+import com.beancounter.agent.vision.VisionUnavailableException
 import com.beancounter.auth.model.AuthConstants
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

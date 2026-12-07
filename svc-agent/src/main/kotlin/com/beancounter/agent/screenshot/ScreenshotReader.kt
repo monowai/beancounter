@@ -1,5 +1,9 @@
 package com.beancounter.agent.screenshot
 
+import com.beancounter.agent.vision.Screenshot
+import com.beancounter.agent.vision.UnreadableRead
+import com.beancounter.agent.vision.VisionModel
+import com.beancounter.agent.vision.withoutCodeFence
 import com.beancounter.common.utils.BcJson
 import tools.jackson.core.JacksonException
 
@@ -55,3 +59,8 @@ class ScreenshotReader(
             """.trimIndent()
     }
 }
+
+/** The model answered, but not with a proposal: the image is not a readable brokerage page. */
+class UnreadableScreenshotException(
+    cause: Throwable? = null
+) : UnreadableRead("The screenshot could not be read as holdings or transactions", cause)

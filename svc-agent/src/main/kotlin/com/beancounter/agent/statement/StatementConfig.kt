@@ -1,7 +1,7 @@
 package com.beancounter.agent.statement
 
 import com.beancounter.agent.AgentProvider
-import com.beancounter.agent.screenshot.DeepSeekVision
+import com.beancounter.agent.vision.DeepSeekVision
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -14,16 +14,17 @@ import org.springframework.context.annotation.Configuration
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 class StatementConfig {
     @Bean
-    fun statementReader(vision: DeepSeekVision): StatementReader = StatementReader(model(vision))
-
-    @Bean
-    fun statementClassifier(vision: DeepSeekVision): StatementClassifier = StatementClassifier(model(vision))
-
-    private fun model(vision: DeepSeekVision) =
+    fun statementModel(vision: DeepSeekVision): StatementModel =
         StatementModel { instruction, document ->
             when (document) {
-                is StatementDocument.Text -> vision.ask(instruction, text = document.text)
-                is StatementDocument.Pages -> vision.ask(instruction, images = document.pages)
+                is StatementDocument.Text -> vision.ask(instruction, document.text)
+                is StatementDocument.Pages -> vision.ask(instruction, document.pages)
             }
         }
+
+    @Bean
+    fun statementReader(model: StatementModel): StatementReader = StatementReader(model)
+
+    @Bean
+    fun statementClassifier(model: StatementModel): StatementClassifier = StatementClassifier(model)
 }

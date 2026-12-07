@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 import com.beancounter.agent.TurnFailure
 import com.beancounter.agent.TurnMetering
@@ -8,6 +8,8 @@ import com.beancounter.agent.quota.TurnQuota
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.server.ResponseStatusException
 
@@ -24,20 +26,22 @@ class ReadGate(
     private val owner: ConversationOwner
 ) {
     /**
-     * [read] applied to the uploaded [file]'s bytes, for a caller allowed to have it read.
+     * [reader] applied to the uploaded [file]'s bytes, for a caller allowed to have it read.
      * [subject] names what is read in the outage message, for example "screenshot".
      */
     fun <T> read(
         subject: String,
         file: MultipartFile,
-        read: (ByteArray) -> T
+        reader: (ByteArray) -> T
     ): T {
         scopeAuthorizer.authorize()
         val meter = admit()
         val bytes = bytesOf(file)
         val result =
             try {
-                read(bytes)
+                reader(bytes)
+            } catch (e: UnreadableRead) {
+                throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.message, e)
             } catch (e: VisionUnavailableException) {
                 throw if (e.refused) {
                     ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_REFUSED, READER_MISCONFIGURED, e)
@@ -66,7 +70,7 @@ class ReadGate(
             file.isEmpty -> throw ResponseStatusException(HttpStatus.BAD_REQUEST, "The file is empty")
             file.size > MAX_BYTES -> throw ResponseStatusException(
                 HttpStatus.CONTENT_TOO_LARGE,
-                "The file is larger than 8 MB"
+                "The file is larger than ${MAX_BYTES / MEGABYTE} MB"
             )
             else -> file.bytes
         }
@@ -80,7 +84,8 @@ class ReadGate(
 
         private const val READER_MISCONFIGURED =
             "The reader is not set up correctly, so nothing was read. Tell the administrator."
-        const val MAX_BYTES = 8 * 1024 * 1024
+        private const val MEGABYTE = 1024 * 1024
+        const val MAX_BYTES = 8 * MEGABYTE
     }
 }
 
@@ -90,20 +95,16 @@ class ReadRefusal(
     val code: String,
     message: String,
     cause: Throwable? = null
-) : ResponseStatusException(status, message, cause) {
-    /**
-     * The refusal with its reason: `code` is the stable code the client maps to its own
-     * words, `message` the server's. Without this the default error body carries only
-     * the status phrase ("Forbidden").
-     */
-    fun response(): ResponseEntity<Map<String, String?>> =
-        ResponseEntity.status(statusCode).body(mapOf("code" to code, "message" to reason))
-}
+) : ResponseStatusException(status, message, cause)
 
-/** A model's JSON reply without the Markdown code fence a model behind a gateway may wrap it in. */
-internal fun withoutCodeFence(reply: String): String =
-    reply
-        .trim()
-        .removePrefix("```json")
-        .removePrefix("```")
-        .removeSuffix("```")
+/**
+ * A refusal with its reason: `code` is the stable code the client maps to its own words,
+ * `message` the server's. Without this the default error body carries only the status
+ * phrase ("Forbidden").
+ */
+@RestControllerAdvice
+class ReadRefusalAdvice {
+    @ExceptionHandler(ReadRefusal::class)
+    fun refused(e: ReadRefusal): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.status(e.statusCode).body(mapOf("code" to e.code, "message" to e.reason))
+}

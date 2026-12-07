@@ -27,7 +27,9 @@ class StatementReaderTest {
         reader.read(text)
 
         assertThat(seen.single().second).isSameAs(text)
-        assertThat(seen.single().first).contains("statementDate", "subTotal", "foreignAmount", "credit")
+        assertThat(
+            seen.single().first
+        ).contains("statementDate", "subTotal", "foreignAmount", "credit", "leave out a field")
     }
 
     @Test

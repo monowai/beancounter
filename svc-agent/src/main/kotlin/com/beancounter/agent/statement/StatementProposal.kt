@@ -18,7 +18,11 @@ data class StatementProposal(
     val paymentDueDate: LocalDate? = null,
     val currency: String? = null,
     val cards: List<StatementCard> = emptyList()
-)
+) {
+    /** This proposal with each card's lines passed through [change]. */
+    fun mapLines(change: (StatementLine) -> StatementLine): StatementProposal =
+        copy(cards = cards.map { card -> card.copy(lines = card.lines.map(change)) })
+}
 
 /**
  * One card's new transactions.

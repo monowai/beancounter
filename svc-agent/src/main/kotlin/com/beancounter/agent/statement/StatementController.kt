@@ -1,12 +1,10 @@
 package com.beancounter.agent.statement
 
 import com.beancounter.agent.AgentProvider
-import com.beancounter.agent.screenshot.ReadGate
-import com.beancounter.agent.screenshot.ReadRefusal
+import com.beancounter.agent.vision.ReadGate
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestPart
@@ -29,25 +27,18 @@ class StatementController(
     private val classifier: StatementClassifier,
     private val gate: ReadGate
 ) {
-    @ExceptionHandler(ReadRefusal::class)
-    fun refused(e: ReadRefusal) = e.response()
-
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun read(
         @RequestPart("file") file: MultipartFile,
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null
     ): StatementProposal =
         gate.read("statement", file) { bytes ->
-            try {
-                val document =
-                    StatementDocument.of(bytes)
-                        ?: throw ResponseStatusException(
-                            HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                            "Upload the statement as a PDF, or an image of a page"
-                        )
-                classifier.classify(reader.read(document), categories.orEmpty())
-            } catch (e: UnreadableStatementException) {
-                throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.message, e)
-            }
+            val document =
+                StatementDocument.of(bytes)
+                    ?: throw ResponseStatusException(
+                        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "Upload the statement as a PDF, or an image of a page"
+                    )
+            classifier.classify(reader.read(document), categories.orEmpty())
         }
 }

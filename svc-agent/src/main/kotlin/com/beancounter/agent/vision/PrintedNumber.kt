@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 import tools.jackson.core.JsonParser
 import tools.jackson.databind.DeserializationContext

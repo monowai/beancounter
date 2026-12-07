@@ -19,7 +19,11 @@ class MerchantKeyTest {
             "BURRITO BAR SG 3580|BURRITO BAR",
             "7-ELEVEN|7-ELEVEN",
             "PIZZERIA 1|PIZZERIA 1",
-            "DELIVERY*FOOD APP|DELIVERY FOOD APP"
+            "DELIVERY*FOOD APP|DELIVERY FOOD APP",
+            "VIDEO PRIME*AB2CD3EF4 SHOP.COM/BILL WA|VIDEO PRIME SHOP.COM/BILL",
+            "FARM SHOP - TP|FARM SHOP",
+            "GROCER FINEST-100AM|GROCER",
+            "FOOD HALL - 100AM|FOOD HALL"
         ]
     )
     fun `should key a merchant by its name alone`(

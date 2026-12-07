@@ -1,5 +1,7 @@
 package com.beancounter.agent.screenshot
 
+import com.beancounter.agent.vision.ImageFormat
+import com.beancounter.agent.vision.Screenshot
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.awt.image.BufferedImage

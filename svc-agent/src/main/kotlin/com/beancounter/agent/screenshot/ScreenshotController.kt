@@ -1,10 +1,12 @@
 package com.beancounter.agent.screenshot
 
 import com.beancounter.agent.AgentProvider
+import com.beancounter.agent.vision.ImageFormat
+import com.beancounter.agent.vision.ReadGate
+import com.beancounter.agent.vision.Screenshot
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestPart
@@ -24,20 +26,10 @@ class ScreenshotController(
     private val reader: ScreenshotReader,
     private val gate: ReadGate
 ) {
-    @ExceptionHandler(ReadRefusal::class)
-    fun refused(e: ReadRefusal) = e.response()
-
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun read(
         @RequestPart("file") file: MultipartFile
-    ): ScreenshotProposal =
-        gate.read("screenshot", file) { bytes ->
-            try {
-                reader.read(screenshot(bytes))
-            } catch (e: UnreadableScreenshotException) {
-                throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.message, e)
-            }
-        }
+    ): ScreenshotProposal = gate.read("screenshot", file) { bytes -> reader.read(screenshot(bytes)) }
 
     /** The upload as a screenshot, its format taken from its bytes and not from the declared content type. */
     private fun screenshot(bytes: ByteArray): Screenshot {

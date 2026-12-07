@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 /**
  * The image formats the vision model reads, known by their first bytes. An

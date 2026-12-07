@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 import com.beancounter.common.utils.BcJson
 import org.slf4j.LoggerFactory
@@ -22,29 +22,33 @@ class DeepSeekVision(
     override fun read(
         instruction: String,
         screenshot: Screenshot
-    ): String = ask(instruction, images = listOf(screenshot))
+    ): String = ask(instruction, listOf(screenshot))
 
-    /**
-     * The model's answer to [instruction] about [text] and [images], each sent as its own
-     * part. Asks twice when the first answer is only white space, which DeepSeek gives
-     * now and then for the same image.
-     */
+    /** The model's answer to [instruction] about [images], each sent as its own part. */
     fun ask(
         instruction: String,
-        text: String? = null,
-        images: List<Screenshot> = emptyList()
-    ): String {
-        val parts = listOf(textPart(instruction)) + listOfNotNull(text?.let(::textPart)) + images.map(::imagePart)
-        return answer(parts)
+        images: List<Screenshot>
+    ): String = answered(listOf(textPart(instruction)) + images.map(::imagePart))
+
+    /** The model's answer to [instruction] about [text], sent as a part of its own. */
+    fun ask(
+        instruction: String,
+        text: String
+    ): String = answered(listOf(textPart(instruction), textPart(text)))
+
+    /** Asks twice when the first answer is only white space, which DeepSeek gives now and then for the same image. */
+    private fun answered(parts: List<Map<String, Any>>): String {
+        val request = BcJson.objectMapper.writeValueAsString(request(parts))
+        return answer(request)
             .ifBlank {
                 log.warn("Vision model {} answered with nothing; asking once more", model)
-                answer(parts)
+                answer(request)
             }.ifBlank {
                 throw VisionUnavailableException("The vision model answered with nothing")
             }
     }
 
-    private fun answer(parts: List<Map<String, Any>>): String {
+    private fun answer(request: String): String {
         val body =
             try {
                 http
@@ -52,7 +56,7 @@ class DeepSeekVision(
                     .uri("/chat/completions")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer $apiKey")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(BcJson.objectMapper.writeValueAsString(request(parts)))
+                    .body(request)
                     .retrieve()
                     .body(String::class.java)
             } catch (e: RestClientException) {
@@ -91,6 +95,8 @@ class DeepSeekVision(
             "temperature" to 0,
             "max_tokens" to MAX_TOKENS,
             "response_format" to mapOf("type" to "json_object"),
+            // Flash thinks by default; its reasoning would spend the output budget a long reply needs.
+            "thinking" to mapOf("type" to "disabled"),
             "messages" to listOf(mapOf("role" to "user", "content" to parts))
         )
 

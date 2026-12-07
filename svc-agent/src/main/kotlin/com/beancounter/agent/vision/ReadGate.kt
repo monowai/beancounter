@@ -5,6 +5,8 @@ import com.beancounter.agent.TurnMetering
 import com.beancounter.agent.config.AgentScopeAuthorizer
 import com.beancounter.agent.conversation.ConversationOwner
 import com.beancounter.agent.quota.TurnQuota
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
@@ -100,9 +102,11 @@ class ReadRefusal(
 /**
  * A refusal with its reason: `code` is the stable code the client maps to its own words,
  * `message` the server's. Without this the default error body carries only the status
- * phrase ("Forbidden").
+ * phrase ("Forbidden"). Ordered first: jar-common's GlobalExceptionHandler handles every
+ * Throwable, and the first advice that can handle an exception is the one Spring asks.
  */
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 class ReadRefusalAdvice {
     @ExceptionHandler(ReadRefusal::class)
     fun refused(e: ReadRefusal): ResponseEntity<Map<String, String?>> =

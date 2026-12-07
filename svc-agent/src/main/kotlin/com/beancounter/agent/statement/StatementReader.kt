@@ -106,7 +106,11 @@ class StatementReader(
         }
     }
 
-    /** The pages' replies as one: the first value each page gives, and each card's lines in order. */
+    /**
+     * The pages' replies as one: the first value each page gives, and each card's lines in order.
+     * A card is known by its last four digits, so one printed in full on one page and masked on
+     * the next is one card.
+     */
     private fun joined(pages: List<Reply>) =
         Reply(
             account = pages.firstNotNullOfOrNull { it.account },
@@ -117,7 +121,12 @@ class StatementReader(
             cards =
                 pages.flatMap { it.cards }.fold(emptyList()) { cards, card ->
                     val last = cards.lastOrNull()
-                    if (last != null && (card.cardNumber == null || card.cardNumber == last.cardNumber)) {
+                    if (last != null &&
+                        (
+                            card.cardNumber == null ||
+                                (lastFour(card) ?: card.cardNumber) == (lastFour(last) ?: last.cardNumber)
+                        )
+                    ) {
                         cards.dropLast(1) +
                             last.copy(subTotal = card.subTotal ?: last.subTotal, lines = last.lines + card.lines)
                     } else {
@@ -130,14 +139,16 @@ class StatementReader(
         card: CardReply,
         statementDate: LocalDate?
     ) = StatementCard(
-        lastFour =
-            card.cardNumber
-                ?.filter(Char::isDigit)
-                ?.takeIf { it.length >= LAST_FOUR }
-                ?.takeLast(LAST_FOUR),
+        lastFour = lastFour(card),
         subTotal = card.subTotal?.let(PrintedNumber::parse),
         lines = card.lines.map { line(it, statementDate) }
     )
+
+    private fun lastFour(card: CardReply): String? =
+        card.cardNumber
+            ?.filter(Char::isDigit)
+            ?.takeIf { it.length >= LAST_FOUR }
+            ?.takeLast(LAST_FOUR)
 
     private fun line(
         line: LineReply,

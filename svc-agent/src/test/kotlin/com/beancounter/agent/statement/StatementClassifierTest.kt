@@ -1,5 +1,6 @@
 package com.beancounter.agent.statement
 
+import com.beancounter.agent.vision.VisionUnavailableException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -76,6 +77,36 @@ class StatementClassifierTest {
         assertThat(classified.cards.flatMap { it.lines }.map { it.category }).containsOnlyNulls()
         assertThat(classified.cards.flatMap { it.lines }.map { it.merchantKey })
             .containsExactly("TRANSIT", "CORNER CAFE", "TRANSIT", "MYSTERY LTD")
+    }
+
+    @Test
+    fun `should leave every line unplaced when the model cannot be reached`() {
+        val classified =
+            StatementClassifier { _, _ -> throw VisionUnavailableException("down") }.classify(proposal, categories)
+
+        assertThat(classified).isEqualTo(proposal)
+    }
+
+    @Test
+    fun `should never ask about or place a line with no merchant text`() {
+        val withBlank =
+            StatementProposal(
+                cards = listOf(StatementCard(lines = listOf(line("1234567"), line("** 123"), line("CORNER CAFE"))))
+            )
+
+        val classified =
+            replying(
+                """{"merchants":[{"key":"","merchant":"Guess","category":"Food"},
+                   {"key":"CORNER CAFE","merchant":"Corner Cafe","category":"Food"}]}"""
+            ).classify(withBlank, categories)
+
+        assertThat(asked.single().second).doesNotContain("1234567").contains("CORNER CAFE")
+        assertThat(
+            classified.cards
+                .single()
+                .lines
+                .map { it.category }
+        ).containsExactly(null, null, "Food")
     }
 
     @Test

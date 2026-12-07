@@ -72,6 +72,30 @@ class StatementReaderTest {
     }
 
     @Test
+    fun `should join a card printed in full on one page and masked on the next`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            StatementReader { _, page ->
+                if (page === first) {
+                    """{"statementDate":"2027-01-15","cards":[
+                       {"cardNumber":"4000 1111 2222 3333","lines":[{"date":"28 DEC","description":"SHOP A","amount":"10.00"}]}]}"""
+                } else {
+                    """{"cards":[{"cardNumber":"XXXX-XXXX-XXXX-3333",
+                       "lines":[{"date":"02 JAN","description":"SHOP B","amount":"20.00"}]}]}"""
+                }
+            }
+
+        val proposal = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two"))))
+
+        assertThat(
+            proposal.cards
+                .single()
+                .lines
+                .map { it.description }
+        ).containsExactly("SHOP A", "SHOP B")
+    }
+
+    @Test
     fun `should date each line in the statement's year, or the year before for a later month`() {
         val proposal =
             replying(
@@ -185,6 +209,8 @@ class StatementReaderTest {
         val proposal = replying("```json\n" + card(shop) + "\n```").read(text)
 
         assertThat(proposal.currency).isEqualTo("SGD")
+        assertThat(replying("```JSON\n" + card(shop) + "\n```\nThe page held one card.").read(text).currency)
+            .isEqualTo("SGD")
     }
 
     @Test

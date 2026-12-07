@@ -1,5 +1,6 @@
 package com.beancounter.agent.statement
 
+import com.beancounter.agent.vision.VisionUnavailableException
 import com.beancounter.agent.vision.withoutCodeFence
 import com.beancounter.common.utils.BcJson
 import org.slf4j.LoggerFactory
@@ -27,16 +28,21 @@ class StatementClassifier(
 ) {
     /**
      * [proposal] with each line's merchant and category, where the model knew them. A category
-     * is one of [categories] or null. A reply that cannot be read leaves every line unplaced
-     * rather than losing the read.
+     * is one of [categories] or null. A line with no merchant text is never asked about. A
+     * reply that cannot be read, or no reply at all, leaves every line unplaced rather than
+     * losing the read.
      */
     fun classify(
         proposal: StatementProposal,
         categories: List<SpendCategory>
     ): StatementProposal {
-        val printed = proposal.cards.flatMap { it.lines }.groupBy({ it.merchantKey }, { it.description })
+        val printed =
+            proposal.cards
+                .flatMap { it.lines }
+                .filter { it.merchantKey.isNotBlank() }
+                .groupBy({ it.merchantKey }, { it.description })
         if (categories.isEmpty() || printed.isEmpty()) return proposal
-        val answers = ask(categories, printed).associateBy { it.key }
+        val answers = ask(categories, printed).associateBy { it.key }.filterKeys(printed::containsKey)
         val byName = categories.associateBy { it.name.lowercase() }
         return proposal.mapLines { line -> answers[line.merchantKey]?.let { placed(line, it, byName) } ?: line }
     }
@@ -69,12 +75,15 @@ class StatementClassifier(
                     Reply::class.java
                 ).merchants
         } catch (e: JacksonException) {
-            log.warn(
-                "The merchant classification could not be read; every line is left unplaced: {}",
-                e.javaClass.simpleName
-            )
-            emptyList()
+            unplaced(e)
+        } catch (e: VisionUnavailableException) {
+            unplaced(e)
         }
+    }
+
+    private fun unplaced(e: RuntimeException): List<Answer> {
+        log.warn("The merchants could not be classified; every line is left unplaced: {}", e.javaClass.simpleName)
+        return emptyList()
     }
 
     private data class Reply(

@@ -1,0 +1,140 @@
+package com.beancounter.agent.statement
+
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+
+/** What the reader makes of the model's reply. No test here calls a model. */
+class StatementReaderTest {
+    private val text = StatementDocument.Text("statement text")
+
+    private fun replying(reply: String) = StatementReader { _, _ -> reply }
+
+    private fun card(vararg lines: String) =
+        """{"statementDate":"2027-01-15","currency":"SGD","cards":[{"cardNumber":"4000 1234 5678 9012",
+           "subTotal":"1,234.50","lines":[${lines.joinToString(",")}]}]}"""
+
+    @Test
+    fun `should hand the model the document and an instruction of its own`() {
+        val seen = mutableListOf<Pair<String, StatementDocument>>()
+        val reader =
+            StatementReader { instruction, document ->
+                seen += instruction to document
+                """{"cards":[]}"""
+            }
+
+        reader.read(text)
+
+        assertThat(seen.single().second).isSameAs(text)
+        assertThat(seen.single().first).contains("statementDate", "subTotal", "foreignAmount", "credit")
+    }
+
+    @Test
+    fun `should date each line in the statement's year, or the year before for a later month`() {
+        val proposal =
+            replying(
+                card(
+                    """{"date":"28 DEC","description":"SHOP A","amount":"10.00"}""",
+                    """{"date":"03 Jan","description":"SHOP B","amount":"20.00"}"""
+                )
+            ).read(text)
+
+        assertThat(proposal.statementDate).isEqualTo(LocalDate.of(2027, 1, 15))
+        assertThat(
+            proposal.cards
+                .single()
+                .lines
+                .map { it.date }
+        ).containsExactly(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 3))
+    }
+
+    @Test
+    fun `should keep a printed date the reader cannot place, with no date`() {
+        val proposal =
+            replying(
+                """{"cards":[{"lines":[{"date":"15 OCT","description":"SHOP","amount":"1.00"}]},
+                   {"lines":[{"date":"15/10","description":"SHOP","amount":"1.00"}]}]}"""
+            ).read(text)
+
+        assertThat(proposal.cards.flatMap { it.lines }.map { it.date }).containsOnlyNulls()
+        assertThat(proposal.cards.flatMap { it.lines }.map { it.printedDate }).containsExactly("15 OCT", "15/10")
+    }
+
+    @Test
+    fun `should take a date printed with its year as it is`() {
+        val proposal = replying(card("""{"date":"2026-11-30","description":"SHOP","amount":"1.00"}""")).read(text)
+
+        assertThat(
+            proposal.cards
+                .single()
+                .lines
+                .single()
+                .date
+        ).isEqualTo(LocalDate.of(2026, 11, 30))
+    }
+
+    @Test
+    fun `should keep only the last four digits of a card number`() {
+        val proposal = replying(card()).read(text)
+
+        assertThat(proposal.cards.single().lastFour).isEqualTo("9012")
+        assertThat(
+            replying("""{"cards":[{"cardNumber":"xxxx-xxxx-xxxx-77","lines":[]}]}""")
+                .read(text)
+                .cards
+                .single()
+                .lastFour
+        ).isNull()
+    }
+
+    @Test
+    fun `should read amounts as printed and know a credit by its flag or its CR mark`() {
+        val lines =
+            replying(
+                card(
+                    """{"date":"02 JAN","description":"SHOP","amount":"1,679.60"}""",
+                    """{"date":"02 JAN","description":"REFUND","amount":"25.00 CR"}""",
+                    """{"date":"02 JAN","description":"REVERSAL","amount":"5.00","credit":true}""",
+                    """{"date":"02 JAN","description":"ADJUSTMENT","amount":"-5.00"}"""
+                )
+            ).read(text).cards.single().lines
+
+        assertThat(lines.map { it.amount?.toPlainString() }).containsExactly("1679.60", "25.00", "5.00", "5.00")
+        assertThat(lines.map { it.credit }).containsExactly(false, true, true, true)
+        assertThat(
+            replying(card())
+                .read(text)
+                .cards
+                .single()
+                .subTotal
+        ).isEqualByComparingTo("1234.50")
+    }
+
+    @Test
+    fun `should keep a foreign amount beside the amount charged`() {
+        val line =
+            replying(
+                card(
+                    """{"date":"05 JAN","description":"WEB SERVICE","amount":"26.58",
+                        "foreignCurrency":"usd","foreignAmount":"19.99"}"""
+                )
+            ).read(text).cards.single().lines.single()
+
+        assertThat(line.amount).isEqualByComparingTo("26.58")
+        assertThat(line.foreignCurrency).isEqualTo("USD")
+        assertThat(line.foreignAmount).isEqualByComparingTo("19.99")
+    }
+
+    @Test
+    fun `should read a reply wrapped in a code fence`() {
+        val proposal = replying("```json\n" + card() + "\n```").read(text)
+
+        assertThat(proposal.currency).isEqualTo("SGD")
+    }
+
+    @Test
+    fun `should refuse a reply that is not a statement`() {
+        assertThatThrownBy { replying("no idea").read(text) }.isInstanceOf(UnreadableStatementException::class.java)
+    }
+}

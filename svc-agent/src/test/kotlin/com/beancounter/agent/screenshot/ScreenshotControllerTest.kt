@@ -53,10 +53,7 @@ class ScreenshotControllerTest {
                 modelFailure?.let { throw it }
                 reply
             },
-            authorizer,
-            TurnMetering(authorizer, owner, quota),
-            quota,
-            owner
+            ReadGate(authorizer, TurnMetering(authorizer, owner, quota), quota, owner)
         )
 
     @AfterEach
@@ -130,7 +127,7 @@ class ScreenshotControllerTest {
 
     private fun refusalBody(action: () -> Unit): Map<String, String?> {
         var body: Map<String, String?>? = null
-        assertThatThrownBy(action).isInstanceOfSatisfying(ScreenshotRefusal::class.java) {
+        assertThatThrownBy(action).isInstanceOfSatisfying(ReadRefusal::class.java) {
             body = controller.refused(it).body
         }
         return checkNotNull(body)
@@ -155,11 +152,11 @@ class ScreenshotControllerTest {
         modelFailure = VisionUnavailableException("refused", refused = true)
         assertThat(refusal { controller.read(upload()) }).isEqualTo(HttpStatus.BAD_GATEWAY)
         assertThat(refusalBody { controller.read(upload()) })
-            .containsEntry("code", ScreenshotController.VISION_REFUSED)
+            .containsEntry("code", ReadGate.VISION_REFUSED)
 
         modelFailure = VisionUnavailableException("down")
         assertThat(refusalBody { controller.read(upload()) })
-            .containsEntry("code", ScreenshotController.VISION_UNAVAILABLE)
+            .containsEntry("code", ReadGate.VISION_UNAVAILABLE)
     }
 
     @Test
@@ -171,9 +168,9 @@ class ScreenshotControllerTest {
             .isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
         assertThat(refusal { controller.read(upload(bytes = "RIFF\u0000\u0000\u0000\u0000WAVE".toByteArray())) })
             .isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
-        assertThat(refusal { controller.read(upload(bytes = ByteArray(ScreenshotController.MAX_BYTES + 1))) })
+        assertThat(refusal { controller.read(upload(bytes = ByteArray(ReadGate.MAX_BYTES + 1))) })
             .isEqualTo(HttpStatus.CONTENT_TOO_LARGE)
-        controller.read(upload(bytes = PNG + ByteArray(ScreenshotController.MAX_BYTES - PNG.size) { 1 }))
+        controller.read(upload(bytes = PNG + ByteArray(ReadGate.MAX_BYTES - PNG.size) { 1 }))
 
         assertThat(reads).hasSize(1)
     }

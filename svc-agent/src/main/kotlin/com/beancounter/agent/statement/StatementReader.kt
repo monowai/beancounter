@@ -1,0 +1,170 @@
+package com.beancounter.agent.statement
+
+import com.beancounter.agent.screenshot.PrintedNumber
+import com.beancounter.agent.screenshot.withoutCodeFence
+import com.beancounter.common.utils.BcJson
+import tools.jackson.core.JacksonException
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.MonthDay
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.DateTimeParseException
+import java.util.Locale
+
+/** A model that answers an instruction about a card statement with text. */
+fun interface StatementModel {
+    /**
+     * @throws com.beancounter.agent.screenshot.VisionUnavailableException when the model cannot
+     * be reached or answers nothing
+     */
+    fun read(
+        instruction: String,
+        document: StatementDocument
+    ): String
+}
+
+/** The file or the model's answer is not a card statement this reader can read. */
+class UnreadableStatementException(
+    message: String,
+    cause: Throwable? = null
+) : RuntimeException(message, cause)
+
+/**
+ * Turns a card statement into a [StatementProposal]. The model copies what is printed;
+ * the arithmetic that needs no reading stays here: whole dates, the card's last four
+ * digits, a credit's sign. Stateless: it keeps neither the statement nor the reply,
+ * and logs neither.
+ */
+class StatementReader(
+    private val model: StatementModel
+) {
+    /** @throws UnreadableStatementException when the model's reply is not a statement */
+    fun read(document: StatementDocument): StatementProposal {
+        val reply =
+            try {
+                BcJson.objectMapper.readValue(withoutCodeFence(model.read(INSTRUCTION, document)), Reply::class.java)
+            } catch (e: JacksonException) {
+                throw UnreadableStatementException("The statement could not be read as card transactions", e)
+            }
+        return StatementProposal(
+            issuer = reply.issuer?.trim()?.ifEmpty { null },
+            statementDate = reply.statementDate,
+            paymentDueDate = reply.paymentDueDate,
+            currency = reply.currency?.uppercase(),
+            cards = reply.cards.map { card(it, reply.statementDate) }
+        )
+    }
+
+    private fun card(
+        card: CardReply,
+        statementDate: LocalDate?
+    ) = StatementCard(
+        lastFour =
+            card.cardNumber
+                ?.filter(Char::isDigit)
+                ?.takeIf { it.length >= LAST_FOUR }
+                ?.takeLast(LAST_FOUR),
+        subTotal = card.subTotal?.let(PrintedNumber::parse),
+        lines = card.lines.map { line(it, statementDate) }
+    )
+
+    private fun line(
+        line: LineReply,
+        statementDate: LocalDate?
+    ): StatementLine {
+        val amount = line.amount?.let(PrintedNumber::parse)
+        val negative = amount != null && amount.signum() < 0
+        return StatementLine(
+            date = line.date?.let { dateOf(it.trim(), statementDate) },
+            printedDate = line.date,
+            description = line.description.trim(),
+            amount = amount?.abs(),
+            credit =
+                line.credit || negative ||
+                    line.amount
+                        .orEmpty()
+                        .trim()
+                        .endsWith(CREDIT_MARK, ignoreCase = true),
+            foreignCurrency = line.foreignCurrency?.uppercase(),
+            foreignAmount = line.foreignAmount?.let(PrintedNumber::parse)
+        )
+    }
+
+    /**
+     * [printed] as a whole date: as it is when it carries its year, else in [statementDate]'s
+     * year, or the year before when its month comes after the statement's month (a December
+     * line on a January statement). Null when it is neither.
+     */
+    private fun dateOf(
+        printed: String,
+        statementDate: LocalDate?
+    ): LocalDate? =
+        parsed { LocalDate.parse(printed) }
+            ?: parsed { LocalDate.parse(printed, DAY_MONTH_YEAR) }
+            ?: statementDate?.let { statement ->
+                parsed { MonthDay.parse(printed, DAY_MONTH) }?.let { dayMonth ->
+                    dayMonth.atYear(if (dayMonth.month > statement.month) statement.year - 1 else statement.year)
+                }
+            }
+
+    private fun <T> parsed(parse: () -> T): T? =
+        try {
+            parse()
+        } catch (_: DateTimeParseException) {
+            null
+        }
+
+    private data class Reply(
+        val issuer: String? = null,
+        val statementDate: LocalDate? = null,
+        val paymentDueDate: LocalDate? = null,
+        val currency: String? = null,
+        val cards: List<CardReply> = emptyList()
+    )
+
+    private data class CardReply(
+        val cardNumber: String? = null,
+        val subTotal: String? = null,
+        val lines: List<LineReply> = emptyList()
+    )
+
+    private data class LineReply(
+        val date: String? = null,
+        val description: String = "",
+        val amount: String? = null,
+        val credit: Boolean = false,
+        val foreignCurrency: String? = null,
+        val foreignAmount: String? = null
+    )
+
+    companion object {
+        private const val LAST_FOUR = 4
+        private const val CREDIT_MARK = "CR"
+        private val DAY_MONTH: DateTimeFormatter = printed("d MMM")
+        private val DAY_MONTH_YEAR: DateTimeFormatter = printed("d MMM uuuu")
+
+        private fun printed(pattern: String): DateTimeFormatter =
+            DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH)
+
+        val INSTRUCTION =
+            """
+            You read one credit card statement. It may hold several cards. Reply with JSON only, in this shape:
+            {"issuer": string | null, "statementDate": "YYYY-MM-DD" | null, "paymentDueDate": "YYYY-MM-DD" | null,
+             "currency": string | null,
+             "cards": [{"cardNumber": string | null, "subTotal": string | null,
+                        "lines": [{"date": string, "description": string, "amount": string, "credit": boolean,
+                                   "foreignCurrency": string | null, "foreignAmount": string | null}]}]}
+            issuer is the bank's name. currency is the ISO 4217 code of the amounts charged, for example "SGD" for S$.
+            One card for each card account on the statement, in the order shown. cardNumber is the card number as printed.
+            subTotal is the printed total of that card's new transactions, not its balance or the amount due.
+            One line for each new transaction of the card, in the order shown: purchases, refunds, fees and interest.
+            Never a line for the previous balance, a payment to the card, an autopay, a sub-total or a total.
+            date is the transaction date exactly as printed, for example "15 OCT". description is the merchant text as printed on that line, on one line.
+            amount is the amount charged in the statement's currency, as printed. credit is true when it is printed as a credit, for example with "CR".
+            A charge made in another currency prints that currency and amount under it: foreignCurrency is its ISO 4217 code, for example "USD" for "U. S. DOLLAR", and foreignAmount the amount in it.
+            Leave out the card holder's name, address and anything else that is not asked for.
+            Give every number as a string, copied exactly as printed. Never calculate, round or guess a number. Use null for anything the statement does not show.
+            """.trimIndent()
+    }
+}

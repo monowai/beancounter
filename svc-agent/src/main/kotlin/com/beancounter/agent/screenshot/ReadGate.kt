@@ -1,0 +1,109 @@
+package com.beancounter.agent.screenshot
+
+import com.beancounter.agent.TurnFailure
+import com.beancounter.agent.TurnMetering
+import com.beancounter.agent.config.AgentScopeAuthorizer
+import com.beancounter.agent.conversation.ConversationOwner
+import com.beancounter.agent.quota.TurnQuota
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.stereotype.Component
+import org.springframework.web.multipart.MultipartFile
+import org.springframework.web.server.ResponseStatusException
+
+/**
+ * What every uploaded file read by a model passes through: the caller's agent scope,
+ * their quota, the file's size, and the model's failures as refusals. A read counts as
+ * one turn for a metered caller, and only once it has been answered.
+ */
+@Component
+class ReadGate(
+    private val scopeAuthorizer: AgentScopeAuthorizer,
+    private val turnMetering: TurnMetering,
+    private val quota: TurnQuota,
+    private val owner: ConversationOwner
+) {
+    /**
+     * [read] applied to the uploaded [file]'s bytes, for a caller allowed to have it read.
+     * [subject] names what is read in the outage message, for example "screenshot".
+     */
+    fun <T> read(
+        subject: String,
+        file: MultipartFile,
+        read: (ByteArray) -> T
+    ): T {
+        scopeAuthorizer.authorize()
+        val meter = admit()
+        val bytes = bytesOf(file)
+        val result =
+            try {
+                read(bytes)
+            } catch (e: VisionUnavailableException) {
+                throw if (e.refused) {
+                    ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_REFUSED, READER_MISCONFIGURED, e)
+                } else {
+                    ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_UNAVAILABLE, "The $subject reader is unavailable", e)
+                }
+            }
+        meter?.let(quota::spend)
+        return result
+    }
+
+    /**
+     * The owner to count this read against, or null for a caller with no quota.
+     * Refused as a live agent turn is ([TurnMetering.refusalFor]).
+     */
+    private fun admit(): String? {
+        val meter = if (scopeAuthorizer.unlimited()) null else owner.id()
+        turnMetering.refusalFor(meter)?.let { code ->
+            throw ReadRefusal(HttpStatus.valueOf(TurnFailure.statusFor(code)), code, TurnFailure.messageFor(code))
+        }
+        return meter
+    }
+
+    private fun bytesOf(file: MultipartFile): ByteArray =
+        when {
+            file.isEmpty -> throw ResponseStatusException(HttpStatus.BAD_REQUEST, "The file is empty")
+            file.size > MAX_BYTES -> throw ResponseStatusException(
+                HttpStatus.CONTENT_TOO_LARGE,
+                "The file is larger than 8 MB"
+            )
+            else -> file.bytes
+        }
+
+    companion object {
+        /** The gateway turned the vision call away: its key or model is not allowed. */
+        const val VISION_REFUSED = "vision-refused"
+
+        /** The vision model could not be reached or gave no answer. */
+        const val VISION_UNAVAILABLE = "vision-unavailable"
+
+        private const val READER_MISCONFIGURED =
+            "The reader is not set up correctly, so nothing was read. Tell the administrator."
+        const val MAX_BYTES = 8 * 1024 * 1024
+    }
+}
+
+/** A refused read, with the code the client shows its own words for. */
+class ReadRefusal(
+    status: HttpStatus,
+    val code: String,
+    message: String,
+    cause: Throwable? = null
+) : ResponseStatusException(status, message, cause) {
+    /**
+     * The refusal with its reason: `code` is the stable code the client maps to its own
+     * words, `message` the server's. Without this the default error body carries only
+     * the status phrase ("Forbidden").
+     */
+    fun response(): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.status(statusCode).body(mapOf("code" to code, "message" to reason))
+}
+
+/** A model's JSON reply without the Markdown code fence a model behind a gateway may wrap it in. */
+internal fun withoutCodeFence(reply: String): String =
+    reply
+        .trim()
+        .removePrefix("```json")
+        .removePrefix("```")
+        .removeSuffix("```")

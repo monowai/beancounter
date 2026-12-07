@@ -12,30 +12,39 @@ import java.util.Base64
 
 /**
  * DeepSeek's chat completions endpoint as a [VisionModel]. Spring AI's DeepSeek
- * module sends text only, so the image goes as an OpenAI-style `image_url` part.
+ * module sends text only, so an image goes as an OpenAI-style `image_url` part.
  */
 class DeepSeekVision(
     private val http: RestClient,
     private val apiKey: String,
     private val model: String
 ) : VisionModel {
-    /** Asks twice when the first answer is only white space, which DeepSeek gives now and then for the same image. */
     override fun read(
         instruction: String,
         screenshot: Screenshot
-    ): String =
-        answer(instruction, screenshot)
+    ): String = ask(instruction, images = listOf(screenshot))
+
+    /**
+     * The model's answer to [instruction] about [text] and [images], each sent as its own
+     * part. Asks twice when the first answer is only white space, which DeepSeek gives
+     * now and then for the same image.
+     */
+    fun ask(
+        instruction: String,
+        text: String? = null,
+        images: List<Screenshot> = emptyList()
+    ): String {
+        val parts = listOf(textPart(instruction)) + listOfNotNull(text?.let(::textPart)) + images.map(::imagePart)
+        return answer(parts)
             .ifBlank {
                 log.warn("Vision model {} answered with nothing; asking once more", model)
-                answer(instruction, screenshot)
+                answer(parts)
             }.ifBlank {
                 throw VisionUnavailableException("The vision model answered with nothing")
             }
+    }
 
-    private fun answer(
-        instruction: String,
-        screenshot: Screenshot
-    ): String {
+    private fun answer(parts: List<Map<String, Any>>): String {
         val body =
             try {
                 http
@@ -43,7 +52,7 @@ class DeepSeekVision(
                     .uri("/chat/completions")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer $apiKey")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(BcJson.objectMapper.writeValueAsString(request(instruction, screenshot)))
+                    .body(BcJson.objectMapper.writeValueAsString(request(parts)))
                     .retrieve()
                     .body(String::class.java)
             } catch (e: RestClientException) {
@@ -69,29 +78,21 @@ class DeepSeekVision(
         return VisionUnavailableException("The vision gateway refused the request", e, refused = true)
     }
 
-    private fun request(
-        instruction: String,
-        screenshot: Screenshot
-    ): Map<String, Any> {
-        val image = "data:${screenshot.mediaType};base64,${Base64.getEncoder().encodeToString(screenshot.bytes)}"
-        return mapOf(
+    private fun textPart(text: String): Map<String, Any> = mapOf("type" to "text", "text" to text)
+
+    private fun imagePart(image: Screenshot): Map<String, Any> {
+        val url = "data:${image.mediaType};base64,${Base64.getEncoder().encodeToString(image.bytes)}"
+        return mapOf("type" to "image_url", "image_url" to mapOf("url" to url))
+    }
+
+    private fun request(parts: List<Map<String, Any>>): Map<String, Any> =
+        mapOf(
             "model" to model,
             "temperature" to 0,
             "max_tokens" to MAX_TOKENS,
             "response_format" to mapOf("type" to "json_object"),
-            "messages" to
-                listOf(
-                    mapOf(
-                        "role" to "user",
-                        "content" to
-                            listOf(
-                                mapOf("type" to "text", "text" to instruction),
-                                mapOf("type" to "image_url", "image_url" to mapOf("url" to image))
-                            )
-                    )
-                )
+            "messages" to listOf(mapOf("role" to "user", "content" to parts))
         )
-    }
 
     private fun content(body: String?): String? =
         try {

@@ -36,6 +36,7 @@ resilience4j = { module = "io.github.resilience4j:resilience4j-all", version = "
 resilience4j-annotations = { module = "io.github.resilience4j:resilience4j-annotations", version = "2.4.0" }
 resilience4j-spring-boot3 = { module = "io.github.resilience4j:resilience4j-spring-boot4", version = "2.4.0" }
 commons-io = { module = "commons-io:commons-io", version = "2.22.0" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version = "3.0.7" } # card statement text, svc-agent
 spring-cloud-stream = { module = "org.springframework.cloud:spring-cloud-stream" }
 spring-cloud-stream-binder-rabbit = { module = "org.springframework.cloud:spring-cloud-stream-binder-rabbit" }
 spring-cloud-stream-test-binder = { module = "org.springframework.cloud:spring-cloud-stream-test-binder" }

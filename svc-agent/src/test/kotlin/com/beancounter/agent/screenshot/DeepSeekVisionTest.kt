@@ -48,6 +48,28 @@ class DeepSeekVisionTest {
     }
 
     @Test
+    fun `should send a document's text, or several images, each as a part after the instruction`() {
+        val reply = """{"choices":[{"message":{"content":"{\"cards\":[]}"}}]}"""
+        server
+            .expect(requestTo("https://llm.test/chat/completions"))
+            .andExpect(jsonPath("$.messages[0].content.length()").value(2))
+            .andExpect(jsonPath("$.messages[0].content[1].type").value("text"))
+            .andExpect(jsonPath("$.messages[0].content[1].text").value("the statement"))
+            .andRespond(withSuccess(reply, MediaType.APPLICATION_JSON))
+        server
+            .expect(requestTo("https://llm.test/chat/completions"))
+            .andExpect(jsonPath("$.messages[0].content.length()").value(3))
+            .andExpect(jsonPath("$.messages[0].content[1].type").value("image_url"))
+            .andExpect(jsonPath("$.messages[0].content[2].type").value("image_url"))
+            .andRespond(withSuccess(reply, MediaType.APPLICATION_JSON))
+
+        vision.ask("read this", text = "the statement")
+        vision.ask("read this", images = listOf(screenshot, screenshot))
+
+        server.verify()
+    }
+
+    @Test
     fun `should report a model that fails or answers nothing as unavailable`() {
         server.expect(requestTo("https://llm.test/chat/completions")).andRespond(withStatus(HttpStatus.BAD_GATEWAY))
         assertThatThrownBy { vision.read("read this", screenshot) }.isInstanceOf(VisionUnavailableException::class.java)

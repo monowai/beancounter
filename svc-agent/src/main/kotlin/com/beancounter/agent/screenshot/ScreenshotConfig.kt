@@ -10,15 +10,18 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestClient
 import java.time.Duration
 
-/** Wires the screenshot reader to the DeepSeek endpoint the agent already uses, asking for the vision tier's model. */
+/**
+ * Wires the vision model to the DeepSeek endpoint the agent already uses, asking for the
+ * vision tier's model, and the screenshot reader to it.
+ */
 @Configuration
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 class ScreenshotConfig {
     @Bean
-    fun screenshotReader(
+    fun deepSeekVision(
         connection: DeepSeekConnection,
         tiers: AgentModelTiers
-    ): ScreenshotReader {
+    ): DeepSeekVision {
         val factory =
             SimpleClientHttpRequestFactory().apply {
                 setConnectTimeout(CONNECT_TIMEOUT)
@@ -30,8 +33,11 @@ class ScreenshotConfig {
                 .baseUrl(connection.baseUrl)
                 .requestFactory(factory)
                 .build()
-        return ScreenshotReader(DeepSeekVision(http, connection.apiKey, tiers.vision))
+        return DeepSeekVision(http, connection.apiKey, tiers.vision)
     }
+
+    @Bean
+    fun screenshotReader(vision: DeepSeekVision): ScreenshotReader = ScreenshotReader(vision)
 
     private companion object {
         val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(5)

@@ -40,10 +40,11 @@ class ScreenshotConfigTest {
                 maxTokens = 4096
             )
         val reader =
-            ScreenshotConfig().screenshotReader(
-                connection,
-                AgentModelTiers(fast = "chat-model", vision = "vision-model")
-            )
+            ScreenshotConfig().let { config ->
+                config.screenshotReader(
+                    config.deepSeekVision(connection, AgentModelTiers(fast = "chat-model", vision = "vision-model"))
+                )
+            }
 
         reader.read(Screenshot(byteArrayOf(1, 2, 3), "image/png"))
 

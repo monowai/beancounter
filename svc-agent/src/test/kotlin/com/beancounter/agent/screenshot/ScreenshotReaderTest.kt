@@ -1,5 +1,6 @@
 package com.beancounter.agent.screenshot
 
+import com.beancounter.agent.vision.Screenshot
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test

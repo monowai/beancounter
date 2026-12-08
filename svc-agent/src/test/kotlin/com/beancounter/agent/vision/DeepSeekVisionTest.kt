@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -30,6 +30,8 @@ class DeepSeekVisionTest {
             .andExpect(header("Authorization", "Bearer secret-key"))
             .andExpect(jsonPath("$.model").value("vision-model"))
             .andExpect(jsonPath("$.response_format.type").value("json_object"))
+            // Flash thinks by default, and its reasoning spends the output budget a long statement needs.
+            .andExpect(jsonPath("$.thinking.type").value("disabled"))
             .andExpect(jsonPath("$.messages.length()").value(1))
             .andExpect(jsonPath("$.messages[0].role").value("user"))
             .andExpect(jsonPath("$.messages[0].content[0].type").value("text"))
@@ -44,6 +46,28 @@ class DeepSeekVisionTest {
             )
 
         assertThat(vision.read("read this", screenshot)).isEqualTo("""{"rows":[]}""")
+        server.verify()
+    }
+
+    @Test
+    fun `should send a document's text, or several images, each as a part after the instruction`() {
+        val reply = """{"choices":[{"message":{"content":"{\"cards\":[]}"}}]}"""
+        server
+            .expect(requestTo("https://llm.test/chat/completions"))
+            .andExpect(jsonPath("$.messages[0].content.length()").value(2))
+            .andExpect(jsonPath("$.messages[0].content[1].type").value("text"))
+            .andExpect(jsonPath("$.messages[0].content[1].text").value("the statement"))
+            .andRespond(withSuccess(reply, MediaType.APPLICATION_JSON))
+        server
+            .expect(requestTo("https://llm.test/chat/completions"))
+            .andExpect(jsonPath("$.messages[0].content.length()").value(3))
+            .andExpect(jsonPath("$.messages[0].content[1].type").value("image_url"))
+            .andExpect(jsonPath("$.messages[0].content[2].type").value("image_url"))
+            .andRespond(withSuccess(reply, MediaType.APPLICATION_JSON))
+
+        vision.ask("read this", "the statement")
+        vision.ask("read this", listOf(screenshot, screenshot))
+
         server.verify()
     }
 

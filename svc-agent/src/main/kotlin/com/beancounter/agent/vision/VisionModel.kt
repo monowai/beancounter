@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 /** An uploaded image, held in memory for one read and never stored. */
 class Screenshot(
@@ -27,7 +27,11 @@ class VisionUnavailableException(
     val refused: Boolean = false
 ) : RuntimeException(message, cause)
 
-/** The model answered, but not with a proposal: the image is not a readable brokerage page. */
-class UnreadableScreenshotException(
+/**
+ * The model answered, or the file was looked at, but what came back is not what the reader
+ * reads. [ReadGate] answers it with 422 and counts no turn.
+ */
+open class UnreadableRead(
+    message: String,
     cause: Throwable? = null
-) : RuntimeException("The screenshot could not be read as holdings or transactions", cause)
+) : RuntimeException(message, cause)

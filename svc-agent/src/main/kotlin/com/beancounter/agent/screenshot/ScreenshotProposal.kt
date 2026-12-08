@@ -1,5 +1,6 @@
 package com.beancounter.agent.screenshot
 
+import com.beancounter.agent.vision.PrintedNumber
 import tools.jackson.databind.annotation.JsonDeserialize
 import java.math.BigDecimal
 import java.time.LocalDate

@@ -47,6 +47,8 @@ dependencies {
     implementation(libs.jackson.kotlin)
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation(libs.resilience4j.spring.boot3)
+    // Reads the text layer of an uploaded card statement, and renders a scanned one for vision
+    implementation(libs.pdfbox)
     // Spring AI for LLM integration
     implementation(libs.spring.ai.openai)
     implementation(libs.spring.ai.ollama)

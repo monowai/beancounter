@@ -1,4 +1,4 @@
-package com.beancounter.agent.screenshot
+package com.beancounter.agent.vision
 
 import tools.jackson.core.JsonParser
 import tools.jackson.databind.DeserializationContext
@@ -16,18 +16,21 @@ class PrintedNumber : StdDeserializer<BigDecimal>(BigDecimal::class.java) {
     override fun deserialize(
         p: JsonParser,
         ctxt: DeserializationContext
-    ): BigDecimal? {
-        val printed = p.valueAsString.orEmpty().trim()
-        val match = PRINTED.matchEntire(printed) ?: return null
-        val number = match.groupValues[1].replace(",", "").toBigDecimal()
-        return if (printed.any { it in NEGATIVE }) number.negate() else number
-    }
+    ): BigDecimal? = parse(p.valueAsString.orEmpty())
 
-    private companion object {
+    companion object {
+        /** [text] as the number it prints, or null when it prints none. */
+        fun parse(text: String): BigDecimal? {
+            val printed = text.trim()
+            val match = PRINTED.matchEntire(printed) ?: return null
+            val number = match.groupValues[1].replace(",", "").toBigDecimal()
+            return if (printed.any { it in NEGATIVE }) number.negate() else number
+        }
+
         /** Optional bracket; a sign on either side of an optional currency symbol; digits; an optional unit word. */
-        val PRINTED = Regex("""\(?[-+]?\$?[-+]?(\d[\d,]*(?:\.\d+)?|\.\d+)\)?(?:\s*[A-Za-z]+)?""")
+        private val PRINTED = Regex("""\(?[-+]?\$?[-+]?(\d[\d,]*(?:\.\d+)?|\.\d+)\)?(?:\s*[A-Za-z]+)?""")
 
         /** A loss is printed with a minus sign or in brackets. */
-        const val NEGATIVE = "-("
+        private const val NEGATIVE = "-("
     }
 }

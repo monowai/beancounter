@@ -176,7 +176,7 @@ spring:
     locations: classpath:db/migration
   servlet:
     multipart:
-      # A brokerage screenshot (ScreenshotController.MAX_BYTES); the request adds its multipart envelope.
+      # A screenshot or card statement (ReadGate.MAX_BYTES); the request adds its multipart envelope.
       max-file-size: 8MB
       max-request-size: 9MB
   ai:

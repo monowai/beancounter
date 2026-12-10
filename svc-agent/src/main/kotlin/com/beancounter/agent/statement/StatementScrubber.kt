@@ -39,8 +39,11 @@ object StatementScrubber {
             RegexOption.IGNORE_CASE
         )
     private val AMOUNT = Regex("""\d\.\d{2}\b""")
-    private val MASKED = Regex("""$MASK\d{4}""")
+    private val MASKED = Regex("""$MASK\d{$LAST_FOUR}""")
     private val HEADING = Regex("""\b(?:STATEMENT|DUE|TOTAL|BANK|CURRENCY|AMOUNT)\b""", RegexOption.IGNORE_CASE)
+
+    /** A line is sent when it prints one of these; the name and address block prints none. */
+    private val NEEDED = listOf(AMOUNT, DATE, MASKED, HEADING)
 
     fun scrub(text: String): String =
         text
@@ -57,15 +60,12 @@ object StatementScrubber {
 
     private fun maskedNumber(number: String): String {
         if (number.count { it != ' ' && it != '-' } < NUMBER_LENGTH) return number
-        return MASK + number.filter(Char::isDigit).takeLast(LAST_FOUR)
+        return MASK + lastFour(number).orEmpty()
     }
 
-    private fun isNeeded(line: String) =
-        line.isNotEmpty() &&
-            (
-                AMOUNT.containsMatchIn(line) ||
-                    DATE.containsMatchIn(line) ||
-                    MASKED.containsMatchIn(line) ||
-                    HEADING.containsMatchIn(line)
-            )
+    /** The last four digits of a card or account number however it is printed, or null with fewer. */
+    fun lastFour(number: String): String? =
+        number.filter(Char::isDigit).takeIf { it.length >= LAST_FOUR }?.takeLast(LAST_FOUR)
+
+    private fun isNeeded(line: String) = NEEDED.any { it.containsMatchIn(line) }
 }

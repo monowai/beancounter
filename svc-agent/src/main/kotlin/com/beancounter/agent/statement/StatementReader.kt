@@ -144,11 +144,7 @@ class StatementReader(
         lines = card.lines.map { line(it, statementDate) }
     )
 
-    private fun lastFour(card: CardReply): String? =
-        card.cardNumber
-            ?.filter(Char::isDigit)
-            ?.takeIf { it.length >= LAST_FOUR }
-            ?.takeLast(LAST_FOUR)
+    private fun lastFour(card: CardReply): String? = card.cardNumber?.let(StatementScrubber::lastFour)
 
     private fun line(
         line: LineReply,
@@ -224,7 +220,6 @@ class StatementReader(
     )
 
     companion object {
-        private const val LAST_FOUR = 4
         private const val CREDIT_MARK = "CR"
         private const val BANK_ACCOUNT = "bank"
         private val DAY_MONTH: DateTimeFormatter = printed("d MMM")

@@ -5,6 +5,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import javax.imageio.ImageIO
 
+private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2)
+
 class StatementDocumentTest {
     private fun textOf(page: StatementPage) = (page as StatementPage.Text).text
 
@@ -26,7 +28,6 @@ class StatementDocumentTest {
 
         assertThat(document.pages.map { textOf(it).trim() })
             .containsExactly("CREDIT CARDS STATEMENT OF ACCOUNT", "02 JAN SHOP A 12.50", "03 JAN SHOP B 7.25")
-        assertThat(document.sentWhole).isFalse
     }
 
     @Test
@@ -59,24 +60,27 @@ class StatementDocumentTest {
     }
 
     @Test
-    fun `should render a scanned statement, one image a page, sent whole`() {
-        val document = checkNotNull(StatementDocument.of(statementPdf(listOf(null, null))))
+    fun `should render a scanned statement, one image a page, with consent`() {
+        val document = checkNotNull(StatementDocument.of(statementPdf(listOf(null, null)), consent = true))
 
         assertThat(document.pages).hasSize(2).allMatch { it is StatementPage.Image }
         val image = (document.pages.first() as StatementPage.Image).image
         assertThat(image.mediaType).isEqualTo("image/jpeg")
         assertThat(ImageIO.read(image.bytes.inputStream())).isNotNull
-        assertThat(document.sentWhole).isTrue
     }
 
     @Test
-    fun `should take an image as one page, sent whole`() {
-        val png = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2)
+    fun `should take an image as one page, with consent`() {
+        val document = checkNotNull(StatementDocument.of(PNG, consent = true))
 
-        val document = checkNotNull(StatementDocument.of(png))
+        assertThat((document.pages.single() as StatementPage.Image).image.bytes).isEqualTo(PNG)
+    }
 
-        assertThat((document.pages.single() as StatementPage.Image).image.bytes).isEqualTo(png)
-        assertThat(document.sentWhole).isTrue
+    @Test
+    fun `should make no image of a scan or a photo without consent`() {
+        assertThatThrownBy { StatementDocument.of(PNG) }.isInstanceOf(ImageConsentRequiredException::class.java)
+        assertThatThrownBy { StatementDocument.of(statementPdf(listOf(null))) }
+            .isInstanceOf(ImageConsentRequiredException::class.java)
     }
 
     @Test
@@ -88,7 +92,7 @@ class StatementDocumentTest {
     fun `should refuse a scanned statement with more pages than it will render`() {
         val scan = statementPdf(List(StatementDocument.MAX_PAGES + 1) { null })
 
-        assertThatThrownBy { StatementDocument.of(scan) }
+        assertThatThrownBy { StatementDocument.of(scan, consent = true) }
             .isInstanceOf(UnreadableStatementException::class.java)
             .hasMessageContaining("pages")
     }

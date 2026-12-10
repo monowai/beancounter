@@ -32,15 +32,12 @@ sealed interface StatementPage {
  * printed) and the pages that print a transaction are kept: the points tables, terms and
  * offers a bank adds are never sent, and each page is [StatementScrubber.scrub]bed of the
  * card holder's name, address and card number. An image cannot be scrubbed: it is sent
- * whole, so only with the user's consent ([sentWhole]). Held in memory for one read and
- * never stored.
+ * whole, so it is made only with the user's consent. Held in memory for one read and never
+ * stored.
  */
 class StatementDocument(
     val pages: List<StatementPage>
 ) {
-    /** True when a page is an image, which reaches the model as it is, name and card number too. */
-    val sentWhole: Boolean get() = pages.any { it is StatementPage.Image }
-
     companion object {
         /** A statement longer than this is refused rather than read. */
         const val MAX_PAGES = 12
@@ -49,24 +46,34 @@ class StatementDocument(
         private const val MIN_TEXT = 20
         private const val SCAN_DPI = 150f
         private val PDF = "%PDF-".toByteArray(Charsets.ISO_8859_1)
-        private val TRANSACTION = StatementScrubber.TRANSACTION
 
         /**
          * [bytes] as a statement the model can read, known by the bytes and not by a declared
-         * content type; null when they are neither a PDF nor an image.
+         * content type; null when they are neither a PDF nor an image. A scan or an image is
+         * made into pages only with [consent], before any page is rendered.
          *
          * @throws UnreadableStatementException for a PDF that cannot be opened, is password
          * protected or has more than [MAX_PAGES] pages
+         * @throws ImageConsentRequiredException for a scan or an image without [consent]
          */
-        fun of(bytes: ByteArray): StatementDocument? {
-            if (bytes.size >= PDF.size && PDF.indices.all { bytes[it] == PDF[it] }) return pdf(bytes)
-            return ImageFormat
-                .of(
-                    bytes
-                )?.let { StatementDocument(listOf(StatementPage.Image(Screenshot(bytes, it.mediaType)))) }
+        fun of(
+            bytes: ByteArray,
+            consent: Boolean = false
+        ): StatementDocument? {
+            if (bytes.size >= PDF.size && PDF.indices.all { bytes[it] == PDF[it] }) return pdf(bytes, consent)
+            val format = ImageFormat.of(bytes) ?: return null
+            consented(consent)
+            return StatementDocument(listOf(StatementPage.Image(Screenshot(bytes, format.mediaType))))
         }
 
-        private fun pdf(bytes: ByteArray): StatementDocument =
+        private fun consented(consent: Boolean) {
+            if (!consent) throw ImageConsentRequiredException()
+        }
+
+        private fun pdf(
+            bytes: ByteArray,
+            consent: Boolean
+        ): StatementDocument =
             try {
                 Loader.loadPDF(bytes).use { document ->
                     if (document.numberOfPages > MAX_PAGES) {
@@ -76,6 +83,7 @@ class StatementDocument(
                     if (texts.sumOf { it.count(Char::isLetterOrDigit) } >= MIN_TEXT) {
                         StatementDocument(read(texts).map { StatementPage.Text(StatementScrubber.scrub(it)) })
                     } else {
+                        consented(consent)
                         StatementDocument(rendered(document))
                     }
                 }
@@ -96,8 +104,13 @@ class StatementDocument(
 
         /** The first page and every page that prints a transaction; every page when none seems to. */
         private fun read(texts: List<String>): List<String> {
-            if (texts.none(TRANSACTION::containsMatchIn)) return texts
-            return texts.filterIndexed { page, text -> page == 0 || TRANSACTION.containsMatchIn(text) }
+            if (texts.none(StatementScrubber.TRANSACTION::containsMatchIn)) return texts
+            return texts.filterIndexed {
+                page,
+                text
+                ->
+                page == 0 || StatementScrubber.TRANSACTION.containsMatchIn(text)
+            }
         }
 
         private fun rendered(document: PDDocument): List<StatementPage> {
@@ -110,3 +123,7 @@ class StatementDocument(
         }
     }
 }
+
+/** A scan or an image of a statement, which reaches the model whole, without the user's consent to that. */
+class ImageConsentRequiredException :
+    RuntimeException("An image of a statement is sent whole: consent to it before it is read")

@@ -42,18 +42,14 @@ class StatementController(
     ): StatementProposal =
         gate.read("statement", file) { bytes ->
             val document =
-                StatementDocument.of(bytes)
-                    ?: throw ResponseStatusException(
-                        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                        "Upload the statement as a PDF, or an image of a page"
-                    )
-            if (document.sentWhole && !consent) {
-                throw ReadRefusal(
-                    HttpStatus.UNPROCESSABLE_CONTENT,
-                    IMAGE_CONSENT,
-                    "An image of a statement is sent whole: consent to it before it is read"
+                try {
+                    StatementDocument.of(bytes, consent)
+                } catch (e: ImageConsentRequiredException) {
+                    throw ReadRefusal(HttpStatus.UNPROCESSABLE_CONTENT, IMAGE_CONSENT, e.message.orEmpty(), e)
+                } ?: throw ResponseStatusException(
+                    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                    "Upload the statement as a PDF, or an image of a page"
                 )
-            }
             classifier.classify(reader.read(document), categories.orEmpty())
         }
 

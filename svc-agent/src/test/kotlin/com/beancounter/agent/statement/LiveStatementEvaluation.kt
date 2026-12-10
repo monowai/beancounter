@@ -62,7 +62,8 @@ class LiveStatementEvaluation {
 
     @Test
     fun `should read a real statement whose lines add up to each card's printed total`() {
-        val document = checkNotNull(StatementDocument.of(Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))))
+        val statement = Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))
+        val document = checkNotNull(StatementDocument.of(statement, consent = true))
 
         println("Pages read: ${document.pages.size}")
         val proposal = StatementClassifier(model).classify(StatementReader(model).read(document), categories)

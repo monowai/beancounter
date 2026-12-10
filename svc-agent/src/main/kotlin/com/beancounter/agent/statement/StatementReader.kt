@@ -151,11 +151,13 @@ class StatementReader(
         statementDate: LocalDate?
     ): StatementLine {
         val amount = line.amount?.let(PrintedNumber::parse)
+        // An image is read whole: a number the model copies into a description is masked here.
+        val description = StatementScrubber.numbersMasked(line.description).trim()
         return StatementLine(
             date = line.date?.let { dateOf(it.trim(), statementDate) },
             printedDate = line.date,
-            description = line.description.trim(),
-            merchantKey = MerchantKey.of(line.description),
+            description = description,
+            merchantKey = MerchantKey.of(description),
             amount = amount?.abs(),
             credit = line.credit || isCredit(line.amount, amount),
             foreignCurrency = line.foreignCurrency?.uppercase(),

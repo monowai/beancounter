@@ -52,8 +52,11 @@ object StatementScrubber {
             .filter(::isNeeded)
             .joinToString("\n")
 
+    /** [text] with each card or account number masked to its last four, and each email gone. */
+    fun numbersMasked(text: String): String = NUMBER.replace(text) { maskedNumber(it.value) }.replace(EMAIL, "")
+
     private fun masked(line: String): String {
-        val numbered = NUMBER.replace(line) { maskedNumber(it.value) }.replace(EMAIL, "")
+        val numbered = numbersMasked(line)
         val named = if (TRANSACTION.containsMatchIn(numbered)) numbered else numbered.replace(TITLED_NAME, "")
         return named.trim()
     }

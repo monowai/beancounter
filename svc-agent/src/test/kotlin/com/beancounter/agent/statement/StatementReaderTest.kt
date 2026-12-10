@@ -205,6 +205,23 @@ class StatementReaderTest {
     }
 
     @Test
+    fun `should mask a long number in a description, as an image is read whole`() {
+        val lines =
+            replying(
+                card(
+                    """{"date":"05 JAN","description":"PAYNOW 4000 1234 5678 9012","amount":"2.50"}""",
+                    """{"date":"05 JAN","description":"TRANSIT 953257275 SG","amount":"2.50"}""",
+                    """{"date":"05 JAN","description":"PAY ME@EXAMPLE.COM","amount":"2.50"}""",
+                    """{"date":"05 JAN","description":"DR SMITH CLINIC 123456","amount":"2.50"}"""
+                )
+            ).read(text).cards.single().lines
+
+        assertThat(lines.map { it.description })
+            .containsExactly("PAYNOW XXXX9012", "TRANSIT XXXX7275 SG", "PAY", "DR SMITH CLINIC 123456")
+        assertThat(lines.map { it.merchantKey }).containsExactly("PAYNOW", "TRANSIT", "PAY", "DR SMITH CLINIC")
+    }
+
+    @Test
     fun `should read a reply wrapped in a code fence`() {
         val proposal = replying("```json\n" + card(shop) + "\n```").read(text)
 

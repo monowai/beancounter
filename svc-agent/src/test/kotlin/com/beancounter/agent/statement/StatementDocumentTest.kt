@@ -1,66 +1,32 @@
 package com.beancounter.agent.statement
 
-import org.apache.pdfbox.pdmodel.PDDocument
-import org.apache.pdfbox.pdmodel.PDPage
-import org.apache.pdfbox.pdmodel.PDPageContentStream
-import org.apache.pdfbox.pdmodel.encryption.AccessPermission
-import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy
-import org.apache.pdfbox.pdmodel.font.PDType1Font
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 
-/** Statements are built here, page by page, so no real statement is ever a fixture. */
-class StatementDocumentTest {
-    private fun pdf(
-        pages: List<String?>,
-        protect: Boolean = false
-    ): ByteArray =
-        PDDocument().use { document ->
-            pages.forEach { text -> page(document, text) }
-            if (protect) {
-                document.protect(StandardProtectionPolicy("owner", "user", AccessPermission()))
-            }
-            val out = ByteArrayOutputStream()
-            document.save(out)
-            out.toByteArray()
-        }
+private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2)
 
-    /** A page carrying [text] on one line, or blank, as a scan's page reads, when null. */
-    private fun page(
-        document: PDDocument,
-        text: String?
-    ) {
-        val page = PDPage()
-        document.addPage(page)
-        if (text == null) return
-        PDPageContentStream(document, page).use { content ->
-            content.beginText()
-            content.setFont(PDType1Font(Standard14Fonts.FontName.HELVETICA), 12f)
-            content.newLineAtOffset(50f, 700f)
-            content.showText(text)
-            content.endText()
-        }
-    }
+class StatementDocumentTest {
+    private fun textOf(page: StatementPage) = (page as StatementPage.Text).text
 
     @Test
     fun `should read the first page, and each page with transactions, as its own text`() {
         val document =
-            StatementDocument.of(
-                pdf(
-                    listOf(
-                        "CREDIT CARDS STATEMENT OF ACCOUNT",
-                        "02 JAN SHOP A 12.50",
-                        "REWARD POINTS 4119 0 0 0",
-                        "03 JAN SHOP B 7.25"
+            checkNotNull(
+                StatementDocument.of(
+                    statementPdf(
+                        listOf(
+                            "CREDIT CARDS STATEMENT OF ACCOUNT",
+                            "02 JAN SHOP A 12.50",
+                            "REWARD POINTS 4119 0 0 0",
+                            "03 JAN SHOP B 7.25"
+                        )
                     )
                 )
             )
 
-        assertThat(document?.pages?.map { (it as StatementPage.Text).text.trim() })
+        assertThat(document.pages.map { textOf(it).trim() })
             .containsExactly("CREDIT CARDS STATEMENT OF ACCOUNT", "02 JAN SHOP A 12.50", "03 JAN SHOP B 7.25")
     }
 
@@ -68,29 +34,53 @@ class StatementDocumentTest {
     fun `should keep every page when none prints a transaction`() {
         val document =
             StatementDocument.of(
-                pdf(listOf("STATEMENT OF ACCOUNT FOR JANUARY", "NOTHING HERE TO READ AT ALL"))
+                statementPdf(listOf("STATEMENT OF ACCOUNT FOR JANUARY", "STATEMENT PAGE TWO OF TWO"))
             )
 
         assertThat(document?.pages).hasSize(2)
     }
 
     @Test
-    fun `should render a scanned statement, one image a page`() {
-        val pages = checkNotNull(StatementDocument.of(pdf(listOf(null, null)))).pages
+    fun `should give the model no name, address or full card number from a page of text`() {
+        val page =
+            """
+            MR JOHN EXAMPLE
+            123 SAMPLE STREET #05-67
+            SINGAPORE 238888
+            STATEMENT DATE 15 OCT 2026
+            VISA PLATINUM 4111 2222 3333 4444
+            02 OCT CORNER CAFE 12.50
+            """.trimIndent()
 
-        assertThat(pages).hasSize(2).allMatch { it is StatementPage.Image }
-        val image = (pages.first() as StatementPage.Image).image
+        val text = textOf(checkNotNull(StatementDocument.of(statementPdf(listOf(page)))).pages.single())
+
+        assertThat(text)
+            .doesNotContain("JOHN", "EXAMPLE", "SAMPLE STREET", "238888", "4111")
+            .contains("STATEMENT DATE 15 OCT 2026", "XXXX4444", "02 OCT CORNER CAFE 12.50")
+    }
+
+    @Test
+    fun `should render a scanned statement, one image a page, with consent`() {
+        val document = checkNotNull(StatementDocument.of(statementPdf(listOf(null, null)), consent = true))
+
+        assertThat(document.pages).hasSize(2).allMatch { it is StatementPage.Image }
+        val image = (document.pages.first() as StatementPage.Image).image
         assertThat(image.mediaType).isEqualTo("image/jpeg")
         assertThat(ImageIO.read(image.bytes.inputStream())).isNotNull
     }
 
     @Test
-    fun `should take an image as one page`() {
-        val png = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2)
+    fun `should take an image as one page, with consent`() {
+        val document = checkNotNull(StatementDocument.of(PNG, consent = true))
 
-        val page = checkNotNull(StatementDocument.of(png)).pages.single()
+        assertThat((document.pages.single() as StatementPage.Image).image.bytes).isEqualTo(PNG)
+    }
 
-        assertThat((page as StatementPage.Image).image.bytes).isEqualTo(png)
+    @Test
+    fun `should make no image of a scan or a photo without consent`() {
+        assertThatThrownBy { StatementDocument.of(PNG) }.isInstanceOf(ImageConsentRequiredException::class.java)
+        assertThatThrownBy { StatementDocument.of(statementPdf(listOf(null))) }
+            .isInstanceOf(ImageConsentRequiredException::class.java)
     }
 
     @Test
@@ -100,16 +90,16 @@ class StatementDocumentTest {
 
     @Test
     fun `should refuse a scanned statement with more pages than it will render`() {
-        val scan = pdf(List(StatementDocument.MAX_PAGES + 1) { null })
+        val scan = statementPdf(List(StatementDocument.MAX_PAGES + 1) { null })
 
-        assertThatThrownBy { StatementDocument.of(scan) }
+        assertThatThrownBy { StatementDocument.of(scan, consent = true) }
             .isInstanceOf(UnreadableStatementException::class.java)
             .hasMessageContaining("pages")
     }
 
     @Test
     fun `should refuse a statement that is password protected or broken`() {
-        assertThatThrownBy { StatementDocument.of(pdf(listOf("SECRET"), protect = true)) }
+        assertThatThrownBy { StatementDocument.of(statementPdf(listOf("SECRET"), protect = true)) }
             .isInstanceOf(UnreadableStatementException::class.java)
             .hasMessageContaining("password")
         assertThatThrownBy { StatementDocument.of("%PDF-1.7 truncated".toByteArray()) }

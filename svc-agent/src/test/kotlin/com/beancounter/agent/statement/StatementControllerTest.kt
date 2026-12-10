@@ -5,6 +5,7 @@ import com.beancounter.agent.config.AgentScopeAuthorizer
 import com.beancounter.agent.conversation.ConversationOwner
 import com.beancounter.agent.quota.TurnQuota
 import com.beancounter.agent.vision.ReadGate
+import com.beancounter.agent.vision.ReadRefusal
 import com.beancounter.agent.vision.VisionUnavailableException
 import com.beancounter.auth.model.AuthConstants
 import org.assertj.core.api.Assertions.assertThat
@@ -23,6 +24,10 @@ import org.springframework.web.server.ResponseStatusException
 
 private const val OWNER = "owner-1"
 private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2, 3)
+private val PDF =
+    statementPdf(
+        listOf("MR JOHN EXAMPLE\n123 SAMPLE STREET\nVISA 4111 2222 3333 1234\n02 JAN SHOP 1.00")
+    )
 
 /** Who may have a statement read, what is accepted, and when a read counts against the weekly quota. */
 class StatementControllerTest {
@@ -69,7 +74,7 @@ class StatementControllerTest {
             TestingAuthenticationToken("test-user", "n/a", authorities.map(::SimpleGrantedAuthority))
     }
 
-    private fun upload(bytes: ByteArray = PNG) = MockMultipartFile("file", "statement", "application/pdf", bytes)
+    private fun upload(bytes: ByteArray = PDF) = MockMultipartFile("file", "statement", "application/pdf", bytes)
 
     private val food = listOf(SpendCategory("Food"))
 
@@ -89,6 +94,26 @@ class StatementControllerTest {
 
         assertThat(proposal.issuer).isEqualTo("Example Bank")
         assertThat(proposal.cards.single().lastFour).isEqualTo("1234")
+        assertThat((reads.single() as StatementPage.Text).text)
+            .contains("XXXX1234")
+            .doesNotContain("JOHN", "SAMPLE STREET", "4111")
+        assertThat(quota.spent).containsExactly(OWNER)
+    }
+
+    @Test
+    fun `should send an image only once the caller consents to it going whole`() {
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
+
+        assertThatThrownBy { controller.read(file = upload(PNG)) }
+            .isInstanceOfSatisfying(ReadRefusal::class.java) {
+                assertThat(it.statusCode.value()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT.value())
+                assertThat(it.code).isEqualTo(StatementController.IMAGE_CONSENT)
+            }
+        assertThat(reads).isEmpty()
+        assertThat(quota.spent).isEmpty()
+
+        controller.read(file = upload(PNG), consent = true)
+
         assertThat(reads.single()).isInstanceOf(StatementPage.Image::class.java)
         assertThat(quota.spent).containsExactly(OWNER)
     }

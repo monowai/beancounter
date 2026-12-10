@@ -243,7 +243,7 @@ class StatementReader(
                                    "foreignCurrency": string | null, "foreignAmount": string | null}]}]}
             account is "card" when the page is from a credit card statement, "bank" when it is from a bank account (a current, savings or deposit account), and null when the page does not show which.
             issuer is the bank's name. currency is the ISO 4217 code of the amounts charged, for example "SGD" for S$.
-            One card for each card account on the page, in the order shown. cardNumber is the card number as printed.
+            One card for each card account on the page, in the order shown. cardNumber is the card number as shown: a page of text shows it masked, XXXX and the last four digits.
             A page may start with transactions that carry on a card from an earlier page, before any card heading: give them as a card with no cardNumber.
             subTotal is the printed total of that card's new transactions, not its balance or the amount due; leave it out when the page does not print it.
             A page with no transactions gives no cards.

@@ -30,11 +30,17 @@ sealed interface StatementPage {
  * page of a PDF that has a text layer, which is exact and cheap, or images of its pages for a
  * scan or a photo. Of a PDF with text, only the first page (where the statement date is
  * printed) and the pages that print a transaction are kept: the points tables, terms and
- * offers a bank adds are never sent. Held in memory for one read and never stored.
+ * offers a bank adds are never sent, and each page is [StatementScrubber.scrub]bed of the
+ * card holder's name, address and card number. An image cannot be scrubbed: it is sent
+ * whole, so only with the user's consent ([sentWhole]). Held in memory for one read and
+ * never stored.
  */
 class StatementDocument(
     val pages: List<StatementPage>
 ) {
+    /** True when a page is an image, which reaches the model as it is, name and card number too. */
+    val sentWhole: Boolean get() = pages.any { it is StatementPage.Image }
+
     companion object {
         /** A statement longer than this is refused rather than read. */
         const val MAX_PAGES = 12
@@ -43,10 +49,7 @@ class StatementDocument(
         private const val MIN_TEXT = 20
         private const val SCAN_DPI = 150f
         private val PDF = "%PDF-".toByteArray(Charsets.ISO_8859_1)
-
-        /** A line that starts with a date (15 OCT, 15/10, 2026-10-15) and prints an amount with cents. */
-        private val TRANSACTION =
-            Regex("""(?m)^\s*(\d{1,2}[ /.-](\p{L}{3}|\d{1,2})|\d{4}-\d{2}-\d{2})\b.*\d\.\d{2}\b""")
+        private val TRANSACTION = StatementScrubber.TRANSACTION
 
         /**
          * [bytes] as a statement the model can read, known by the bytes and not by a declared
@@ -71,7 +74,7 @@ class StatementDocument(
                     }
                     val texts = texts(document)
                     if (texts.sumOf { it.count(Char::isLetterOrDigit) } >= MIN_TEXT) {
-                        StatementDocument(read(texts).map(StatementPage::Text))
+                        StatementDocument(read(texts).map { StatementPage.Text(StatementScrubber.scrub(it)) })
                     } else {
                         StatementDocument(rendered(document))
                     }

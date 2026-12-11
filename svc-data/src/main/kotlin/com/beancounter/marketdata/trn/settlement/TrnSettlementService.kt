@@ -10,7 +10,6 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.cash.CASH
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.CashTrnServices
@@ -45,7 +44,7 @@ class TrnSettlementService(
     private val trnChangeEffects: TrnChangeEffects,
     private val portfolioService: PortfolioService,
     private val trnPostProcessor: TrnPostProcessor,
-    private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository
+    private val cashTrnServices: CashTrnServices
 ) {
     private val log = LoggerFactory.getLogger(TrnSettlementService::class.java)
 
@@ -218,8 +217,7 @@ class TrnSettlementService(
         val cash = trn.cashAsset
         val currency = trn.cashCurrency
         if (cash == null || currency == null || cash.marketCode != CASH) return cash
-        return brokerSettlementAccountRepository.findByBrokerIdAndCurrencyCode(broker.id, currency.code)?.account
-            ?: cash
+        return cashTrnServices.findBrokerSettlementAccount(broker.id, currency.code) ?: cash
     }
 
     /**

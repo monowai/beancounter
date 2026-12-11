@@ -118,7 +118,8 @@ class CashTrnServices(
             )
         }
 
-    private fun findBrokerSettlementAccount(
+    /** The broker's settlement account for [cashCurrency], when it has one. */
+    fun findBrokerSettlementAccount(
         brokerId: String?,
         cashCurrency: String?
     ): Asset? =

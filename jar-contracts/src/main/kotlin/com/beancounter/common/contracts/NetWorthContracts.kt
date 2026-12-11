@@ -47,6 +47,10 @@ data class NetWorth(
      * the current holdings at their week-ago closes. Null when [weekChange] is.
      */
     val weekChangePercent: BigDecimal? = null,
+    /** Rolling 30-day move of the current holdings, read as [weekChange] is. Null when unknown. */
+    val monthChange: BigDecimal? = null,
+    /** [monthChange] in percentage points, against [totalValue] less [monthChange]. Null when [monthChange] is. */
+    val monthChangePercent: BigDecimal? = null,
     val portfolioCount: Int = 0,
     /** Liquidity-group breakdown of held positions, sorted by value descending. */
     val classificationBreakdown: List<NetWorthClassification> = emptyList(),

@@ -20,12 +20,12 @@ import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
- * How much the current holdings moved over the last 7 days, read from their
- * stored closes and FX rates a week before: one price request and, for foreign
+ * How much the current holdings moved over the last N days, read from their
+ * stored closes and FX rates N days before: one price request and, for foreign
  * holdings, one FX request.
  */
 @Component
-class WeekChange(
+class HoldingsChange(
     private val priceService: PriceService,
     private val fxService: FxService,
     private val tokenService: TokenService,
@@ -34,45 +34,49 @@ class WeekChange(
     private val cashUtils = CashUtils()
 
     /**
-     * Each priced, non-cash holding's PORTFOLIO value now less that value a week before: the
-     * week-ago close in the asset's own currency, converted at the week-ago FX rate, against
-     * today's close in PORTFOLIO terms. The figure carries the week's FX move as well as the
-     * price move. A holding with no close then (listed since, or never priced) moves nothing.
+     * Each priced, non-cash holding's PORTFOLIO value now less that value [days] before: the
+     * close then in the asset's own currency, converted at the FX rate then, against today's
+     * close in PORTFOLIO terms. The figure carries the period's FX move as well as the price
+     * move. A holding with no close then (listed since, or never priced) moves nothing.
      * Null when unknown: [asAt] is not a date, a read failed, or no holding came back priced.
      * A secondary figure never fails the headline.
      */
     fun of(
         positions: Positions,
-        asAt: String
+        asAt: String,
+        days: Long
     ): BigDecimal? {
         val priced = positions.positions.values.mapNotNull(::pricedHolding)
         if (priced.isEmpty()) return null
-        return weekAgo(asAt)?.let { change(priced, it) }
+        return daysBefore(asAt, days)?.let { change(priced, it) }
     }
 
-    /** [asAt] less a week; null, logged, when [asAt] is not a date. */
-    private fun weekAgo(asAt: String): LocalDate? =
-        runCatching { dateUtils.getFormattedDate(asAt).minusDays(DAYS_IN_WEEK) }
-            .onFailure { log.warn("7-day change unknown: asAt {} is not a date: {}", asAt, it.message) }
+    /** [asAt] less [days]; null, logged, when [asAt] is not a date. */
+    private fun daysBefore(
+        asAt: String,
+        days: Long
+    ): LocalDate? =
+        runCatching { dateUtils.getFormattedDate(asAt).minusDays(days) }
+            .onFailure { log.warn("{}-day change unknown: asAt {} is not a date: {}", days, asAt, it.message) }
             .getOrNull()
 
     private fun change(
         priced: List<PricedHolding>,
-        weekAgo: LocalDate
+        since: LocalDate
     ): BigDecimal? {
-        val then = weekAgoCloses(priced, weekAgo) ?: return null
-        if (then.isEmpty()) {
-            log.debug("7-day change unknown: no week-ago close for {} holdings at {}", priced.size, weekAgo)
+        val closes = closesOn(priced, since) ?: return null
+        if (closes.isEmpty()) {
+            log.debug("Change unknown: no close for {} holdings at {}", priced.size, since)
             return null
         }
-        val rates = weekAgoRates(priced, weekAgo)
+        val rates = ratesOn(priced, since)
         return when (rates) {
             null -> {
                 null
             }
             else -> {
                 priced.fold(BigDecimal.ZERO) { acc, holding ->
-                    val closeThen = then[holding.asset.id] ?: return@fold acc
+                    val closeThen = closes[holding.asset.id] ?: return@fold acc
                     val valueThen =
                         holding.valueNow
                             .multiply(closeThen.multiply(rates.getValue(holding.pair)))
@@ -102,24 +106,24 @@ class WeekChange(
     }
 
     /**
-     * Rates from each holding's own currency into PORTFOLIO on [weekAgo], keyed by pair, the
+     * Rates from each holding's own currency into PORTFOLIO on [since], keyed by pair, the
      * same-currency pair at 1, in one FX request. Null when the rates cannot be read or one
      * is missing: the change is then unknown rather than computed at a made-up rate.
      */
-    private fun weekAgoRates(
+    private fun ratesOn(
         priced: List<PricedHolding>,
-        weekAgo: LocalDate
+        since: LocalDate
     ): Map<IsoCurrencyPair, BigDecimal>? {
         val pairs = priced.map { it.pair }.toSet()
         val foreign = pairs.filter { it.from != it.to }
-        val read = if (foreign.isEmpty()) emptyMap() else readRates(foreign, weekAgo)
+        val read = if (foreign.isEmpty()) emptyMap() else readRates(foreign, since)
         val missing = read?.let { rates -> foreign.filter { rates[it]?.rate == null } }.orEmpty()
         return when {
             read == null -> {
                 null
             }
             missing.isNotEmpty() -> {
-                log.warn("7-day change unknown: no FX rate for {} at {}", missing, weekAgo)
+                log.warn("Change unknown: no FX rate for {} at {}", missing, since)
                 null
             }
             else -> {
@@ -128,26 +132,26 @@ class WeekChange(
         }
     }
 
-    /** [pairs] read in one FX request on [weekAgo]; null, logged, when the read fails. */
+    /** [pairs] read in one FX request on [since]; null, logged, when the read fails. */
     private fun readRates(
         pairs: List<IsoCurrencyPair>,
-        weekAgo: LocalDate
+        since: LocalDate
     ): Map<IsoCurrencyPair, FxRate>? {
-        val request = FxRequest(rateDate = weekAgo.toString())
+        val request = FxRequest(rateDate = since.toString())
         pairs.forEach { request.add(it) }
         return runCatching { fxService.getRates(request, tokenService.bearerToken).data.rates }
-            .onFailure { log.warn("7-day change unknown: week-ago FX for {} unavailable: {}", weekAgo, it.message) }
+            .onFailure { log.warn("Change unknown: FX for {} unavailable: {}", since, it.message) }
             .getOrNull()
     }
 
-    /** Positive closes by asset id on [weekAgo]; null when the prices cannot be read. */
-    private fun weekAgoCloses(
+    /** Positive closes by asset id on [since]; null when the prices cannot be read. */
+    private fun closesOn(
         priced: List<PricedHolding>,
-        weekAgo: LocalDate
+        since: LocalDate
     ): Map<String, BigDecimal>? {
         val request =
             PriceRequest(
-                date = weekAgo.toString(),
+                date = since.toString(),
                 assets = priced.map { PriceAsset(it.asset.market.code, it.asset.code, assetId = it.asset.id) },
                 currentMode = false
             )
@@ -161,7 +165,7 @@ class WeekChange(
             @Suppress("TooGenericExceptionCaught")
             e: RuntimeException
         ) {
-            log.warn("7-day change unknown: week-ago prices for {} unavailable: {}", weekAgo, e.message)
+            log.warn("Change unknown: prices for {} unavailable: {}", since, e.message)
             null
         }
     }
@@ -175,7 +179,8 @@ class WeekChange(
 
     companion object {
         private const val RATIO_SCALE = 8
-        private const val DAYS_IN_WEEK = 7L
-        private val log = LoggerFactory.getLogger(WeekChange::class.java)
+        const val WEEK_DAYS = 7L
+        const val MONTH_DAYS = 30L
+        private val log = LoggerFactory.getLogger(HoldingsChange::class.java)
     }
 }

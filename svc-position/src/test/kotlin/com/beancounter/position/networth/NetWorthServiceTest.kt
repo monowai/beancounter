@@ -82,7 +82,7 @@ class NetWorthServiceTest {
                 assetConfigClient,
                 fxService,
                 tokenService,
-                WeekChange(priceService, fxService, tokenService, DateUtils())
+                HoldingsChange(priceService, fxService, tokenService, DateUtils())
             )
     }
 
@@ -344,8 +344,11 @@ class NetWorthServiceTest {
                 PriceData().apply { close = BigDecimal(closeNow).multiply(BigDecimal(fxNow)) }
         }
 
-    private fun stubWeekAgoRate(rate: String) {
-        whenever(fxService.getRates(argThat<FxRequest> { rateDate == "2024-01-08" }, eq(token))).thenReturn(
+    private fun stubWeekAgoRate(
+        rate: String,
+        date: String = WEEK_AGO
+    ) {
+        whenever(fxService.getRates(argThat<FxRequest> { rateDate == date }, eq(token))).thenReturn(
             FxResponse(
                 FxPairResults(
                     rates = mapOf(IsoCurrencyPair("USD", "SGD") to FxRate(usd, Currency("SGD"), BigDecimal(rate)))
@@ -354,12 +357,17 @@ class NetWorthServiceTest {
         )
     }
 
-    private fun stubWeekAgoCloses(vararg closes: Pair<Position, String>) {
+    private fun stubWeekAgoCloses(vararg closes: Pair<Position, String>) = stubClosesOn(WEEK_AGO, *closes)
+
+    private fun stubClosesOn(
+        on: String,
+        vararg closes: Pair<Position, String>
+    ) {
         whenever(tokenService.bearerToken).thenReturn(token)
-        whenever(priceService.getPrices(argThat<PriceRequest> { date == "2024-01-08" }, eq(token))).thenReturn(
+        whenever(priceService.getPrices(argThat<PriceRequest> { date == on }, eq(token))).thenReturn(
             PriceResponse(
                 closes.map { (position, close) ->
-                    MarketData(position.asset, priceDate = LocalDate.parse("2024-01-08"), close = BigDecimal(close))
+                    MarketData(position.asset, priceDate = LocalDate.parse(on), close = BigDecimal(close))
                 }
             )
         )
@@ -379,6 +387,22 @@ class NetWorthServiceTest {
         // Worth 1100 now at 110, so 1000 at last week's 100: up 100 on 1000.
         assertThat(result.weekChange).isEqualByComparingTo("100.00")
         assertThat(result.weekChangePercent).isEqualByComparingTo("10.00")
+    }
+
+    @Test
+    fun `should report the 30 day change of current holdings against their close 30 days before`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "1200")
+        val position = held("monthly", portfolio, marketValue = "1200", closeNow = "120")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "1200", position), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubClosesOn(MONTH_AGO, position to "100")
+        stubWeekAgoRate("1", MONTH_AGO)
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        // Worth 1200 now at 120, so 1000 at the close 30 days before: up 200 on 1000.
+        assertThat(result.monthChange).isEqualByComparingTo("200.00")
+        assertThat(result.monthChangePercent).isEqualByComparingTo("20.00")
     }
 
     @Test
@@ -735,5 +759,10 @@ class NetWorthServiceTest {
                 )
             )
         )
+    }
+
+    private companion object {
+        const val WEEK_AGO = "2024-01-08"
+        const val MONTH_AGO = "2023-12-16"
     }
 }

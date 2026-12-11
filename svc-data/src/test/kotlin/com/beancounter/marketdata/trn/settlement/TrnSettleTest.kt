@@ -80,8 +80,8 @@ class TrnSettleTest {
                 fxTransactions = fxTransactions,
                 trnChangeEffects = TrnChangeEffects(cashAutoSettleService, cacheInvalidationProducer),
                 portfolioService = portfolioService,
-                portfolioAccessControl = mock(),
-                trnPostProcessor = trnPostProcessor
+                trnPostProcessor = trnPostProcessor,
+                brokerSettlementAccountRepository = mock()
             )
     }
 

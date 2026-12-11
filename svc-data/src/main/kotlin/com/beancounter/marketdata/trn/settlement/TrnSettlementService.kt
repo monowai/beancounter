@@ -3,12 +3,15 @@ package com.beancounter.marketdata.trn.settlement
 import com.beancounter.client.ingest.FxTransactions
 import com.beancounter.common.contracts.TrnStatusUpdateResponse
 import com.beancounter.common.exception.NotFoundException
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Broker
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.portfolio.PortfolioAccessControl
+import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
+import com.beancounter.marketdata.cash.CASH
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.CashTrnServices
 import com.beancounter.marketdata.trn.SoleBroker
@@ -41,8 +44,8 @@ class TrnSettlementService(
     private val fxTransactions: FxTransactions,
     private val trnChangeEffects: TrnChangeEffects,
     private val portfolioService: PortfolioService,
-    private val portfolioAccessControl: PortfolioAccessControl,
-    private val trnPostProcessor: TrnPostProcessor
+    private val trnPostProcessor: TrnPostProcessor,
+    private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository
 ) {
     private val log = LoggerFactory.getLogger(TrnSettlementService::class.java)
 
@@ -104,7 +107,7 @@ class TrnSettlementService(
      */
     fun unsettle(trnId: String): TrnStatusUpdateResponse {
         val parent = trnRepository.getOrThrow(trnId)
-        if (!portfolioAccessControl.canView(parent.portfolio)) {
+        if (!portfolioService.canView(parent.portfolio)) {
             throw NotFoundException("Transaction not found: $trnId")
         }
         require(parent.status == TrnStatus.SETTLED) {
@@ -188,16 +191,35 @@ class TrnSettlementService(
             trn.cashAmount = CashTrnServices.cashImpact(trn.trnType, trn.tradeAmount, trn.tradeCashRate)
         }
         // An event proposed before its broker could be told (svc-event knows none) takes the
-        // portfolio's only broker for the asset when there is one. Done after the FX gate, so
-        // a trn left PROPOSED for retry is left untouched.
+        // portfolio's only broker for the asset when there is one, and that broker's cash
+        // account. Done after the FX gate, so a trn left PROPOSED for retry is left untouched.
         if (trn.broker == null && SoleBroker.isEvent(trn.trnType)) {
-            trn.broker = SoleBroker.of(trnRepository, portfolio.id, trn.asset.id, trn.tradeDate)
+            SoleBroker.of(trnRepository, portfolio.id, trn.asset.id, trn.tradeDate)?.let { broker ->
+                trn.broker = broker
+                trn.cashAsset = brokerCash(trn, broker)
+            }
         }
         trn.status = TrnStatus.SETTLED
         trnRepository.save(trn)
         val cash = trnChangeEffects.syncCash(trn)
         cash.warnings.forEach { log.warn("Auto-settle cash for {}: {}", trn.id, it) }
         return Settled(trn, cash.cashLegs)
+    }
+
+    /**
+     * The cash account an event settles to once it has a broker. Proposed with none, it was
+     * given the generic cash balance of its currency; the broker's settlement account for that
+     * currency replaces it. An account the owner chose is kept.
+     */
+    private fun brokerCash(
+        trn: Trn,
+        broker: Broker
+    ): Asset? {
+        val cash = trn.cashAsset
+        val currency = trn.cashCurrency
+        if (cash == null || currency == null || cash.marketCode != CASH) return cash
+        return brokerSettlementAccountRepository.findByBrokerIdAndCurrencyCode(broker.id, currency.code)?.account
+            ?: cash
     }
 
     /**

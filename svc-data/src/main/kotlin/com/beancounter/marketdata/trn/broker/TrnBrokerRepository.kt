@@ -277,10 +277,11 @@ interface TrnBrokerRepository {
     ): Collection<Trn>
 
     /**
-     * Find broker-null SPLIT corporate actions for a specific asset, for portfolios
-     * owned by the user, up to the given date. Splits carry no broker so this is
-     * merged into whichever broker/NO_BROKER group the same portfolio's trades fall
-     * under — mirrors [findBrokerSplits] but scoped by asset instead of broker.
+     * Find SPLIT corporate actions for a specific asset, for portfolios owned by the
+     * user, up to the given date, whatever broker they carry. A split scales the whole
+     * portfolio's holding, so it is merged into every broker/NO_BROKER group the same
+     * portfolio's trades fall under. The trade queries exclude SPLIT, so none is
+     * counted twice.
      */
     @Query(
         "select t from Trn t " +
@@ -290,7 +291,6 @@ interface TrnBrokerRepository {
             "left join fetch t.cashAsset " +
             "left join fetch t.cashCurrency " +
             "where t.asset.id = ?1 " +
-            "and t.broker is null " +
             "and t.trnType = 'SPLIT' " +
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate <= ?3 " +

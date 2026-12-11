@@ -85,11 +85,12 @@ class EventSoleBrokerTest {
         asset: Asset,
         broker: Broker?,
         tradeDate: LocalDate = held,
-        costDate: LocalDate? = null
+        costDate: LocalDate? = null,
+        trnType: TrnType = TrnType.ADD
     ) {
         trnRepository.save(
             Trn(
-                trnType = TrnType.ADD,
+                trnType = trnType,
                 asset = asset,
                 quantity = BigDecimal("10"),
                 portfolio = portfolio,
@@ -168,6 +169,33 @@ class EventSoleBrokerTest {
         added(portfolio, asset, null)
 
         assertThat(dividend(portfolio, asset, "esb-mixed").broker).isNull()
+    }
+
+    @Test
+    fun `should give a dividend the broker still holding the asset when another broker sold out`() {
+        val owner = login("soldout")
+        val portfolio = portfolio("ESB-SOLDOUT")
+        val asset = asset("ESBF")
+        val former = brokerRepository.save(Broker(name = "Former Broker", owner = owner))
+        val holding = brokerRepository.save(Broker(name = "Holding Broker", owner = owner))
+        added(portfolio, asset, former)
+        added(portfolio, asset, former, tradeDate = held.plusDays(1), trnType = TrnType.SELL)
+        added(portfolio, asset, holding, tradeDate = held.plusDays(2))
+
+        assertThat(dividend(portfolio, asset, "esb-soldout").broker?.id).isEqualTo(holding.id)
+    }
+
+    @Test
+    fun `should give a dividend the broker when the broker-less holding was sold out`() {
+        val owner = login("nobrokersold")
+        val portfolio = portfolio("ESB-NOBROKERSOLD")
+        val asset = asset("ESBG")
+        val holding = brokerRepository.save(Broker(name = "Kept Broker", owner = owner))
+        added(portfolio, asset, null)
+        added(portfolio, asset, null, tradeDate = held.plusDays(1), trnType = TrnType.REDUCE)
+        added(portfolio, asset, holding, tradeDate = held.plusDays(2))
+
+        assertThat(dividend(portfolio, asset, "esb-nobrokersold").broker?.id).isEqualTo(holding.id)
     }
 
     @Test

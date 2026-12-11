@@ -211,6 +211,24 @@ class TrnAssetBrokerHoldingsTest {
     }
 
     @Test
+    fun `split stamped with a broker still adjusts the holding`() {
+        val user = login("abh-split-broker@test.com")
+        val former = brokerRepository.save(Broker(name = "ABH-SPLIT-FORMER", owner = user))
+        val holding = brokerRepository.save(Broker(name = "ABH-SPLIT-HOLDING", owner = user))
+        val p1 = portfolio("ABH-SPLIT-BROKER")
+        val asset = asset("ABHA8")
+        trade(TrnType.BUY, p1, former, asset, "3", LocalDate.of(2026, 1, 1))
+        trade(TrnType.SPLIT, p1, former, asset, "10", LocalDate.of(2026, 2, 1))
+        trade(TrnType.SELL, p1, former, asset, "30", LocalDate.of(2026, 3, 1))
+        trade(TrnType.BUY, p1, holding, asset, "8", LocalDate.of(2026, 4, 1))
+
+        val response = trnBrokerService.getAssetBrokerHoldings(asset.id)
+
+        assertThat(response.data.map { it.brokerId to it.holding.quantity.toInt() })
+            .containsExactly(holding.id to 8)
+    }
+
+    @Test
     fun `no-broker trns are grouped under the NO_BROKER sentinel`() {
         val user = login("abh-no-broker@test.com")
         val p1 = portfolio("ABH-NB-P1")

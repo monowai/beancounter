@@ -20,6 +20,8 @@ import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerRepository
+import com.beancounter.marketdata.broker.BrokerSettlementAccount
+import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
@@ -51,6 +53,9 @@ class EventSoleBrokerTest {
 
     @Autowired
     private lateinit var brokerRepository: BrokerRepository
+
+    @Autowired
+    private lateinit var brokerSettlementAccountRepository: BrokerSettlementAccountRepository
 
     @Autowired
     private lateinit var portfolioService: PortfolioService
@@ -222,5 +227,42 @@ class EventSoleBrokerTest {
         val settled = trnSettlementService.settle(portfolio, proposed)
 
         assertThat(settled?.broker?.id).isEqualTo(broker.id)
+    }
+
+    @Test
+    fun `should settle a broker-less proposed dividend into the sole broker's settlement account`() {
+        val owner = login("settle-cash")
+        val portfolio = portfolio("ESB-SETTLE-CASH")
+        val broker = brokerRepository.save(Broker(name = "Settle Cash Broker", owner = owner))
+        val account =
+            assetService
+                .handle(
+                    AssetRequest(AssetInput.toAccount(USD, "ESB-USD", "Broker USD", owner.id), "ESB-USD")
+                ).data
+                .getValue("ESB-USD")
+        brokerSettlementAccountRepository.save(
+            BrokerSettlementAccount(broker = broker, currencyCode = USD.code, account = account)
+        )
+        val asset = asset("ESBH")
+        added(portfolio, asset, broker)
+        val proposed =
+            trnRepository.save(
+                Trn(
+                    trnType = TrnType.DIVI,
+                    asset = asset,
+                    quantity = BigDecimal("10"),
+                    price = BigDecimal("0.5"),
+                    tradeAmount = BigDecimal("5"),
+                    portfolio = portfolio,
+                    tradeDate = paid,
+                    cashAsset = assetService.findOrCreate(AssetInput("CASH", USD.code)),
+                    cashCurrency = USD,
+                    status = TrnStatus.PROPOSED
+                )
+            )
+
+        val settled = trnSettlementService.settle(portfolio, proposed)
+
+        assertThat(settled?.cashAsset?.id).isEqualTo(account.id)
     }
 }

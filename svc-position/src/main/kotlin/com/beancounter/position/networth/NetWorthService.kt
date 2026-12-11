@@ -37,7 +37,7 @@ import java.math.RoundingMode
  * - healthcareReserve: every MA sub-account balance, reported but not added.
  * - FX: one request per call carrying every distinct (source → target) pair;
  *   a missing rate fails fast rather than silently applying 1.0.
- * - weekChange: see [WeekChange].
+ * - weekChange / monthChange: see [HoldingsChange].
  * - flowsInOnDay / flowsOutOnDay / flowsOnDay: today's external cash flows, read by
  *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate.
  */
@@ -47,7 +47,7 @@ class NetWorthService(
     private val assetConfigClient: AssetConfigClient,
     private val fxService: FxService,
     private val tokenService: TokenService,
-    private val weekChange: WeekChange
+    private val holdingsChange: HoldingsChange
 ) {
     fun calculate(
         portfolios: Collection<Portfolio>,
@@ -85,7 +85,8 @@ class NetWorthService(
         // Sum the rounded components so totalValue always reconciles with what is returned.
         val totalValue = money(holdingsValue).add(standaloneCompositeValue)
         val gainOnDay = money(positions.gainOnDay(Position.In.PORTFOLIO))
-        val weekChangeAmount = weekChange.of(positions, asAt)?.let(::money)
+        val weekChangeAmount = holdingsChange.of(positions, asAt, HoldingsChange.WEEK_DAYS)?.let(::money)
+        val monthChangeAmount = holdingsChange.of(positions, asAt, HoldingsChange.MONTH_DAYS)?.let(::money)
         val flows = flowsOnDay(positions, rates)
 
         return NetWorth(
@@ -102,6 +103,8 @@ class NetWorthService(
             flowsOnDay = flows.inflow.add(flows.outflow),
             weekChange = weekChangeAmount,
             weekChangePercent = weekChangeAmount?.let { changePercent(it, totalValue) },
+            monthChange = monthChangeAmount,
+            monthChangePercent = monthChangeAmount?.let { changePercent(it, totalValue) },
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
             portfolios = portfolioRows(portfolios, rates, totalValue)

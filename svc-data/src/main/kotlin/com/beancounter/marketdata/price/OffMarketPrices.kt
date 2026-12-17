@@ -3,6 +3,7 @@ package com.beancounter.marketdata.price
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.assets.AssetFinder
+import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import jakarta.transaction.Transactional
@@ -18,11 +19,13 @@ import java.util.Optional
 class OffMarketPrices(
     private val marketDataRepo: MarketDataRepo,
     private val assetFinder: AssetFinder,
+    private val assetRepository: AssetRepository,
     private val cacheInvalidationProducer: CacheInvalidationProducer? = null
 ) {
     /**
      * Record [closePrice] for a PRIVATE market asset on [date], creating or revaluing that
-     * day's row. Any other asset, or a close that is not positive, leaves storage alone and returns the stored row.
+     * day's row, and stamping the asset as valued on that date. Any other asset, or a close that
+     * is not positive, leaves storage alone and returns the stored row.
      */
     @Transactional
     fun record(
@@ -31,14 +34,20 @@ class OffMarketPrices(
         closePrice: BigDecimal
     ): Optional<MarketData> {
         val asset = assetFinder.find(assetId)
+        // Only a positive close is a price; zero (at any scale) or negative writes nothing.
+        val writes = asset.market.code == PrivateMarketDataProvider.ID && closePrice.signum() > 0
+        if (writes) {
+            // The owner has stated the value as at this date. Stamped before the price row is
+            // read: the stamp clears the persistence context, and the row returned must stay managed.
+            assetRepository.stampValuedAt(listOf(asset.id), date)
+        }
         val existing =
             marketDataRepo.findByAssetIdAndPriceDate(
                 asset.id,
                 date
             )
 
-        // Only a positive close is a price; zero (at any scale) or negative writes nothing.
-        if (asset.market.code == PrivateMarketDataProvider.ID && closePrice.signum() > 0) {
+        if (writes) {
             return handlePrivateMarketPrice(asset, closePrice, date, existing)
         }
 

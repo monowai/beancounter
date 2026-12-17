@@ -1,0 +1,404 @@
+package com.beancounter.marketdata.assets.valuation
+
+import com.beancounter.auth.MockAuthConfig
+import com.beancounter.auth.model.AuthConstants
+import com.beancounter.auth.model.Registration
+import com.beancounter.common.contracts.AssetRequest
+import com.beancounter.common.contracts.UserPreferencesRequest
+import com.beancounter.common.input.AssetInput
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.Currency
+import com.beancounter.common.model.Institution
+import com.beancounter.common.model.Market
+import com.beancounter.common.model.Status
+import com.beancounter.common.model.SystemUser
+import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.Constants.Companion.NASDAQ
+import com.beancounter.marketdata.Constants.Companion.NZD
+import com.beancounter.marketdata.Constants.Companion.USD
+import com.beancounter.marketdata.SpringMvcDbTest
+import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.assets.AssetService
+import com.beancounter.marketdata.institution.InstitutionRepository
+import com.beancounter.marketdata.price.OffMarketPrices
+import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
+import com.beancounter.marketdata.registration.UserPreferencesService
+import com.jayway.jsonpath.JsonPath
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType.APPLICATION_JSON
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.ResultActions
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+
+private const val VALUATIONS = "/assets/valuations"
+private const val MUTUAL_FUND = "MUTUAL FUND"
+private const val DEFAULT_STALE_DAYS = 30
+private const val MAX_CONFIRM = 500
+
+/**
+ * Which of the caller's user-valued assets are due for revaluation, and confirming
+ * that their values still stand.
+ */
+@SpringMvcDbTest
+internal class ValuationControllerTest {
+    @Autowired
+    private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var mockAuthConfig: MockAuthConfig
+
+    @Autowired
+    private lateinit var registration: Registration
+
+    @Autowired
+    private lateinit var assetService: AssetService
+
+    @Autowired
+    private lateinit var assetRepository: AssetRepository
+
+    @Autowired
+    private lateinit var institutionRepository: InstitutionRepository
+
+    @Autowired
+    private lateinit var userPreferencesService: UserPreferencesService
+
+    @Autowired
+    private lateinit var offMarketPrices: OffMarketPrices
+
+    @Autowired
+    private lateinit var dateUtils: DateUtils
+
+    @MockitoBean
+    private lateinit var jwtDecoder: JwtDecoder
+
+    private val today: LocalDate
+        get() = dateUtils.date
+
+    private fun login(id: String): SystemUser {
+        val user = SystemUser(id = id, email = "$id@test.com")
+        mockAuthConfig.login(user, registration)
+        return user
+    }
+
+    private fun owned(
+        owner: SystemUser,
+        code: String,
+        category: String = AssetCategory.ACCOUNT,
+        currency: Currency = USD,
+        name: String = "Asset $code",
+        institutionId: String? = null
+    ): Asset =
+        assetService
+            .handle(
+                AssetRequest(
+                    mapOf(
+                        code to
+                            AssetInput(
+                                market = PrivateMarketDataProvider.ID,
+                                code = code,
+                                name = name,
+                                currency = currency.code,
+                                category = category,
+                                owner = owner.id,
+                                institutionId = institutionId
+                            )
+                    )
+                )
+            ).data
+            .getValue(code)
+
+    private fun valued(
+        asset: Asset,
+        daysAgo: Long
+    ): Asset {
+        assetRepository.stampValuedAt(listOf(asset.id), today.minusDays(daysAgo))
+        return asset
+    }
+
+    private fun valuations(user: SystemUser): String =
+        mockMvc
+            .perform(get(VALUATIONS).with(jwt().jwt(mockAuthConfig.getUserToken(user))))
+            .andExpect(status().isOk)
+            .andReturn()
+            .response.contentAsString
+
+    private fun confirm(
+        user: SystemUser,
+        assetIds: List<String>
+    ): ResultActions =
+        mockMvc.perform(
+            post("$VALUATIONS/confirm")
+                .with(jwt().jwt(mockAuthConfig.getUserToken(user)))
+                .with(csrf())
+                .content("""{"assetIds":[${assetIds.joinToString(",") { "\"$it\"" }}]}""")
+                .contentType(APPLICATION_JSON)
+        )
+
+    private fun row(
+        body: String,
+        asset: Asset
+    ): Map<String, Any> =
+        JsonPath
+            .read<List<Map<String, Any>>>(body, "$.data.assets[?(@.assetId == '${asset.id}')]")
+            .single()
+
+    private fun storedValuedAt(asset: Asset): LocalDate? = assetRepository.findById(asset.id).get().valuedAt
+
+    @Test
+    fun `should mark an asset due when it has never been valued`() {
+        val user = login("val-never")
+        val asset = owned(user, "VAL-NEVER")
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<Int>(body, "$.data.staleDays")).isEqualTo(DEFAULT_STALE_DAYS)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+        assertThat(row(body, asset))
+            .containsEntry("due", true)
+            .doesNotContainKeys("valuedAt", "institutionId", "institutionName")
+    }
+
+    @Test
+    fun `should mark an asset due when it was valued before the stale window`() {
+        val user = login("val-old")
+        val asset = valued(owned(user, "VAL-OLD"), DEFAULT_STALE_DAYS + 1L)
+
+        val body = valuations(user)
+
+        assertThat(row(body, asset))
+            .containsEntry("due", true)
+            .containsEntry("valuedAt", today.minusDays(DEFAULT_STALE_DAYS + 1L).toString())
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should not mark an asset due when it was valued on the first day of the stale window`() {
+        val user = login("val-boundary")
+        val asset = valued(owned(user, "VAL-BOUNDARY"), DEFAULT_STALE_DAYS.toLong())
+
+        val body = valuations(user)
+
+        assertThat(row(body, asset)).containsEntry("due", false)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(0)
+    }
+
+    @Test
+    fun `should not mark an asset due when it was valued inside the stale window`() {
+        val user = login("val-fresh")
+        val asset = valued(owned(user, "VAL-FRESH"), 3)
+
+        assertThat(row(valuations(user), asset)).containsEntry("due", false)
+    }
+
+    @Test
+    fun `should use the owner's stale window in place of the default`() {
+        val user = login("val-pref")
+        val shortWindow = 7
+        userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = shortWindow))
+        val stale = valued(owned(user, "VAL-PREF-STALE"), shortWindow + 1L)
+        val fresh = valued(owned(user, "VAL-PREF-FRESH"), shortWindow.toLong())
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<Int>(body, "$.data.staleDays")).isEqualTo(shortWindow)
+        assertThat(row(body, stale)).containsEntry("due", true)
+        assertThat(row(body, fresh)).containsEntry("due", false)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should list accounts and private funds by institution then name with the display code and currency`() {
+        val user = login("val-shape")
+        val bank = institutionRepository.save(Institution(name = "Alpha Bank", owner = user))
+        val manager = institutionRepository.save(Institution(name = "beta Funds", owner = user))
+        val loose = owned(user, "VAL-LOOSE", name = "Aardvark Loose")
+        val fund = owned(user, "VAL-FUND", MUTUAL_FUND, NZD, "Growth Fund", manager.id)
+        val savings = valued(owned(user, "VAL-SAVE", name = "Savings", institutionId = bank.id), 2)
+        val current = owned(user, "VAL-CURR", name = "current", institutionId = bank.id)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
+            .containsExactly(current.id, savings.id, fund.id, loose.id)
+        assertThat(row(body, savings))
+            .containsEntry("code", "VAL-SAVE")
+            .containsEntry("name", "Savings")
+            .containsEntry("category", AssetCategory.ACCOUNT)
+            .containsEntry("currency", USD.code)
+            .containsEntry("institutionId", bank.id)
+            .containsEntry("institutionName", "Alpha Bank")
+            .containsEntry("valuedAt", today.minusDays(2).toString())
+            .containsEntry("due", false)
+        assertThat(row(body, fund))
+            .containsEntry("category", MUTUAL_FUND)
+            .containsEntry("currency", NZD.code)
+            .containsEntry("institutionName", "beta Funds")
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)
+    }
+
+    @Test
+    fun `should leave out other users' assets and assets outside the valued set`() {
+        val other = login("val-scope-other")
+        owned(other, "VAL-SCOPE-OTHER")
+        val user = login("val-scope")
+        val account = owned(user, "VAL-SCOPE-ACC")
+        owned(user, "VAL-SCOPE-RE", AssetCategory.RE)
+        owned(user, "VAL-SCOPE-POLICY", AssetCategory.POLICY)
+        assetRepository.save(
+            Asset(
+                code = "VAL-SCOPE-LISTED",
+                id = "val-scope-listed",
+                market = NASDAQ,
+                category = AssetCategory.ACCOUNT,
+                systemUser = user
+            )
+        )
+        assetRepository.save(
+            Asset(
+                code = "VAL-SCOPE-CLOSED",
+                id = "val-scope-closed",
+                market = Market(PrivateMarketDataProvider.ID),
+                category = AssetCategory.ACCOUNT,
+                systemUser = user,
+                status = Status.Inactive
+            )
+        )
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(account.id)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should stamp today on confirmed assets and return the updated list`() {
+        val user = login("val-confirm")
+        val never = owned(user, "VAL-CONFIRM-NEVER")
+        val old = valued(owned(user, "VAL-CONFIRM-OLD"), 90)
+        val untouched = owned(user, "VAL-CONFIRM-UNTOUCHED")
+
+        val body =
+            confirm(user, listOf(never.id, old.id))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(row(body, never)).containsEntry("due", false).containsEntry("valuedAt", today.toString())
+        assertThat(row(body, old)).containsEntry("due", false).containsEntry("valuedAt", today.toString())
+        assertThat(row(body, untouched)).containsEntry("due", true)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+        assertThat(storedValuedAt(never)).isEqualTo(today)
+        assertThat(body).isEqualTo(valuations(user))
+    }
+
+    @Test
+    fun `should stamp nothing when a confirmed id is another user's asset`() {
+        val other = login("val-foreign-other")
+        val foreign = owned(other, "VAL-FOREIGN-OTHER")
+        val user = login("val-foreign")
+        val mine = owned(user, "VAL-FOREIGN-MINE")
+
+        confirm(user, listOf(mine.id, foreign.id)).andExpect(status().isBadRequest)
+
+        assertThat(storedValuedAt(mine)).isNull()
+        assertThat(storedValuedAt(foreign)).isNull()
+    }
+
+    @Test
+    fun `should stamp nothing when a confirmed id is the caller's asset outside the valued set`() {
+        val user = login("val-outside")
+        val house = owned(user, "VAL-OUTSIDE-RE", AssetCategory.RE)
+
+        confirm(user, listOf(house.id)).andExpect(status().isBadRequest)
+
+        assertThat(storedValuedAt(house)).isNull()
+    }
+
+    @Test
+    fun `should reject an empty confirm and one over the size limit`() {
+        val user = login("val-size")
+        val asset = owned(user, "VAL-SIZE")
+
+        confirm(user, emptyList()).andExpect(status().isBadRequest)
+        confirm(user, List(MAX_CONFIRM + 1) { asset.id }).andExpect(status().isBadRequest)
+
+        assertThat(storedValuedAt(asset)).isNull()
+    }
+
+    @Test
+    fun `should stamp the price date when the owner writes a price`() {
+        val user = login("val-price")
+        val asset = owned(user, "VAL-PRICE")
+        val priceDate = today.minusDays(4)
+
+        val written = offMarketPrices.record(asset.id, priceDate, BigDecimal.TEN)
+
+        assertThat(written).isPresent
+        assertThat(
+            written
+                .get()
+                .asset.market.code
+        ).isEqualTo(PrivateMarketDataProvider.ID)
+        assertThat(row(valuations(user), asset))
+            .containsEntry("valuedAt", priceDate.toString())
+            .containsEntry("due", false)
+    }
+
+    @Test
+    fun `should not stamp when a price write stores nothing`() {
+        val user = login("val-price-zero")
+        val asset = owned(user, "VAL-PRICE-ZERO")
+
+        offMarketPrices.record(asset.id, today, BigDecimal.ZERO)
+
+        assertThat(storedValuedAt(asset)).isNull()
+    }
+
+    @Test
+    fun `should never move the valued date backwards`() {
+        val user = login("val-backwards")
+        val asset = owned(user, "VAL-BACKWARDS")
+        confirm(user, listOf(asset.id)).andExpect(status().isOk)
+
+        offMarketPrices.record(asset.id, today.minusDays(10), BigDecimal.TEN)
+
+        assertThat(storedValuedAt(asset)).isEqualTo(today)
+    }
+
+    @Test
+    fun `should return 403 when a system token asks for valuations`() {
+        mockMvc
+            .perform(get(VALUATIONS).with(jwt().jwt(systemOnlyToken())))
+            .andExpect(status().isForbidden)
+        mockMvc
+            .perform(
+                post("$VALUATIONS/confirm")
+                    .with(jwt().jwt(systemOnlyToken()))
+                    .with(csrf())
+                    .content("""{"assetIds":["any"]}""")
+                    .contentType(APPLICATION_JSON)
+            ).andExpect(status().isForbidden)
+    }
+
+    private fun systemOnlyToken(): Jwt =
+        Jwt
+            .withTokenValue("system-only")
+            .header("alg", "none")
+            .subject("system-only")
+            .claim("scope", "${AuthConstants.APP_NAME} ${AuthConstants.SYSTEM}")
+            .expiresAt(Instant.now().plusSeconds(60))
+            .build()
+}

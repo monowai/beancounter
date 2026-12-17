@@ -1,0 +1,109 @@
+package com.beancounter.marketdata.assets.valuation
+
+import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
+import com.beancounter.common.model.SystemUser
+import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.institution.InstitutionRepository
+import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
+import com.beancounter.marketdata.registration.SystemUserService
+import com.beancounter.marketdata.registration.UserPreferencesRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDate
+
+/**
+ * The assets a user values themselves (bank accounts and private funds) and whether
+ * each is due to be restated: never valued, or last valued before the owner's stale
+ * window. The rule lives here; a client shows the answer and never recomputes it.
+ */
+@Service
+class ValuationService(
+    private val assetRepository: AssetRepository,
+    private val institutionRepository: InstitutionRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val systemUserService: SystemUserService,
+    private val dateUtils: DateUtils
+) {
+    fun valuations(): Valuations = valuations(systemUserService.getOrThrow())
+
+    /**
+     * States that the current value of each of [assetIds] still stands today. Every id
+     * must be one of the caller's user-valued assets, or nothing is stamped.
+     */
+    @Transactional
+    fun confirm(assetIds: List<String>): Valuations {
+        requireConfirmable(assetIds)
+        val owner = systemUserService.getOrThrow()
+        val ids = assetIds.toSet()
+        val valued = valuedAssets(owner).map { it.id }.toSet()
+        if (!valued.containsAll(ids)) {
+            throw BusinessException("Asset not owned by current user")
+        }
+        assetRepository.stampValuedAt(ids, dateUtils.date)
+        return valuations(owner)
+    }
+
+    private fun requireConfirmable(assetIds: List<String>) {
+        if (assetIds.isEmpty()) {
+            throw BusinessException("No assets to confirm")
+        }
+        if (assetIds.size > MAX_CONFIRM) {
+            throw BusinessException("At most $MAX_CONFIRM assets can be confirmed at once")
+        }
+    }
+
+    private fun valuations(owner: SystemUser): Valuations {
+        val staleDays =
+            userPreferencesRepository.findByOwnerId(owner.id).orElse(null)?.valuationStaleDays
+                ?: DEFAULT_STALE_DAYS
+        val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
+        val institutionNames = institutionRepository.findByOwnerId(owner.id).associate { it.id to it.name }
+        val assets = valuedAssets(owner).map { toValuation(it, institutionNames, oldestFresh) }
+        return Valuations(
+            staleDays = staleDays,
+            dueCount = assets.count { it.due },
+            assets = assets
+        )
+    }
+
+    private fun valuedAssets(owner: SystemUser): List<Asset> =
+        assetRepository.findOwnedForValuation(owner.id, PrivateMarketDataProvider.ID, VALUED_CATEGORIES)
+
+    private fun toValuation(
+        asset: Asset,
+        institutionNames: Map<String, String>,
+        oldestFresh: LocalDate
+    ): ValuationAsset {
+        val valuedAt = asset.valuedAt
+        // Every asset here is owned, so the owner prefix is known to be there: no length guess.
+        val code = AssetTraits.ownedCode(asset.code)
+        return ValuationAsset(
+            assetId = asset.id,
+            code = code,
+            name = asset.name ?: code,
+            category = asset.category.uppercase(),
+            currency = asset.accountingType?.currency?.code ?: asset.market.currency.code,
+            institutionId = asset.institutionId,
+            institutionName = asset.institutionId?.let { institutionNames[it] },
+            valuedAt = valuedAt,
+            due = valuedAt == null || valuedAt.isBefore(oldestFresh)
+        )
+    }
+
+    companion object {
+        /** The stale window, in days, of an owner who has not chosen one. */
+        const val DEFAULT_STALE_DAYS = 30
+
+        /** The most assets one confirm may name. */
+        const val MAX_CONFIRM = 500
+
+        private const val MUTUAL_FUND = "MUTUAL FUND"
+
+        // Bank accounts and private funds: the PRIVATE assets whose value the owner states monthly.
+        private val VALUED_CATEGORIES = setOf(AssetCategory.ACCOUNT, MUTUAL_FUND)
+    }
+}

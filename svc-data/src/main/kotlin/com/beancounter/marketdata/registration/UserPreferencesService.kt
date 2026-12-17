@@ -62,6 +62,15 @@ class UserPreferencesService(
         request.milestoneMode?.let { preferences.milestoneMode = it }
         request.autoSettle?.let { preferences.autoSettle = it }
         request.defaultMarket?.let { preferences.defaultMarket = knownMarket(it) }
+        request.valuationStaleDays?.let { preferences.valuationStaleDays = staleDaysInRange(it) }
+    }
+
+    /** A stale window the valuation list can use. Anything outside the range is a bad request. */
+    private fun staleDaysInRange(days: Int): Int {
+        require(days in VALUATION_STALE_DAYS) {
+            "valuationStaleDays must be between ${VALUATION_STALE_DAYS.first} and ${VALUATION_STALE_DAYS.last}"
+        }
+        return days
     }
 
     /**
@@ -85,5 +94,10 @@ class UserPreferencesService(
         request.lifeExpectancy?.let { preferences.lifeExpectancy = it }
         request.defaultPayslipPortfolioId?.let { preferences.defaultPayslipPortfolioId = it }
         request.defaultPayslipCashAssetId?.let { preferences.defaultPayslipCashAssetId = it }
+    }
+
+    private companion object {
+        // From a day to a year: the windows a user may pick for revaluing their own assets.
+        val VALUATION_STALE_DAYS = 1..365
     }
 }

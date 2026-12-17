@@ -302,4 +302,49 @@ interface AssetRepository : JpaRepository<Asset, String> {
         @Param("id") id: String,
         @Param("compositeFigi") compositeFigi: String
     ): Int
+
+    /**
+     * An owner's active assets on [marketCode] in [categories] (upper case), ordered by the
+     * name of the institution each names (those naming none last) and then by asset name.
+     */
+    @Query(
+        "SELECT a FROM Asset a LEFT JOIN FETCH a.systemUser LEFT JOIN FETCH a.accountingType " +
+            "LEFT JOIN Institution i ON i.id = a.institutionId " +
+            "WHERE a.systemUser.id = :ownerId " +
+            "AND a.status = com.beancounter.common.model.Status.Active " +
+            "AND a.marketCode = :marketCode " +
+            "AND UPPER(a.category) IN :categories " +
+            "ORDER BY LOWER(i.name) NULLS LAST, LOWER(a.name), a.id"
+    )
+    fun findOwnedForValuation(
+        @Param("ownerId") ownerId: String,
+        @Param("marketCode") marketCode: String,
+        @Param("categories") categories: Collection<String>
+    ): List<Asset>
+
+    /**
+     * Set only the date each of [ids] was last valued, and only forwards: an asset already
+     * valued on or after [date] keeps its date. Returns the rows changed. Clears the
+     * persistence context, so load what you return after calling this.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(
+        "UPDATE Asset a SET a.valuedAt = :date " +
+            "WHERE a.id IN :ids AND (a.valuedAt IS NULL OR a.valuedAt < :date)"
+    )
+    fun stampValuedAt(
+        @Param("ids") ids: Collection<String>,
+        @Param("date") date: LocalDate
+    ): Int
+
+    /**
+     * Leave every asset that names [institutionId] without an institution. Returns the rows changed.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("UPDATE Asset a SET a.institutionId = NULL WHERE a.institutionId = :institutionId")
+    fun clearInstitution(
+        @Param("institutionId") institutionId: String
+    ): Int
 }

@@ -62,5 +62,8 @@ data class UserPreferences(
     @Column(name = "default_payslip_portfolio_id")
     var defaultPayslipPortfolioId: String? = null,
     @Column(name = "default_payslip_cash_asset_id")
-    var defaultPayslipCashAssetId: String? = null
+    var defaultPayslipCashAssetId: String? = null,
+    // Days after which a user-valued asset is due for revaluation. Null takes the server default.
+    @Column(name = "valuation_stale_days")
+    var valuationStaleDays: Int? = null
 )

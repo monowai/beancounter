@@ -26,5 +26,6 @@ data class UserPreferencesRequest(
     val targetIndependenceAge: Int? = null,
     val lifeExpectancy: Int? = null,
     val defaultPayslipPortfolioId: String? = null,
-    val defaultPayslipCashAssetId: String? = null
+    val defaultPayslipCashAssetId: String? = null,
+    val valuationStaleDays: Int? = null
 )

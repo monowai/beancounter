@@ -1,0 +1,46 @@
+package com.beancounter.marketdata.assets.valuation
+
+import com.beancounter.common.contracts.Payload
+import com.fasterxml.jackson.annotation.JsonInclude
+import java.time.LocalDate
+
+/**
+ * One user-valued asset and whether its value is due to be restated.
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ValuationAsset(
+    val assetId: String,
+    /** The code a user reads, owner prefix dropped. */
+    val code: String,
+    val name: String,
+    val category: String,
+    val currency: String,
+    val institutionId: String? = null,
+    val institutionName: String? = null,
+    /** The date the owner last stated this asset's value; absent when they never have. */
+    val valuedAt: LocalDate? = null,
+    val due: Boolean
+)
+
+/**
+ * The caller's user-valued assets against their stale window.
+ */
+data class Valuations(
+    val staleDays: Int,
+    val dueCount: Int,
+    val assets: List<ValuationAsset>
+)
+
+/**
+ * Valuations response contract.
+ */
+data class ValuationsResponse(
+    override var data: Valuations
+) : Payload<Valuations>
+
+/**
+ * The assets whose current value the caller confirms still stands.
+ */
+data class ValuationConfirmRequest(
+    val assetIds: List<String> = emptyList()
+)

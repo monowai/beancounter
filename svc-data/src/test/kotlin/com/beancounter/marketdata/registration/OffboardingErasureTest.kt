@@ -7,6 +7,7 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Broker
+import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -18,6 +19,7 @@ import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.broker.BrokerSettlementAccount
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
+import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.TrnRepository
@@ -64,6 +66,9 @@ class OffboardingErasureTest {
 
     @Autowired
     private lateinit var brokerSettlementAccountRepository: BrokerSettlementAccountRepository
+
+    @Autowired
+    private lateinit var institutionRepository: InstitutionRepository
 
     @Autowired
     private lateinit var mockAuthConfig: MockAuthConfig
@@ -156,5 +161,19 @@ class OffboardingErasureTest {
         assertThat(assetRepository.findBySystemUserId(owner.id)).isEmpty()
         assertThat(brokerRepository.findById(keptBroker.id)).isPresent()
         assertThat(assetRepository.findById(othersCash.id)).isPresent()
+    }
+
+    @Test
+    fun `should erase only the owner's institutions with their assets`() {
+        val other = login("erase-inst-other")
+        val kept = institutionRepository.save(Institution(name = "Kept Bank", owner = other))
+        val owner = login("erase-inst-owner")
+        val erased = institutionRepository.save(Institution(name = "Erased Bank", owner = owner))
+        ownedAsset(owner, "ERASE-INST-HOUSE")
+
+        ownedAssetErasure.erase(owner)
+
+        assertThat(institutionRepository.findById(erased.id)).isEmpty()
+        assertThat(institutionRepository.findById(kept.id)).isPresent()
     }
 }

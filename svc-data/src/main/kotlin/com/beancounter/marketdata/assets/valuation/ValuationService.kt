@@ -6,6 +6,7 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
@@ -41,7 +42,7 @@ class ValuationService(
         val ids = assetIds.toSet()
         val valued = valuedAssets(owner).map { it.id }.toSet()
         if (!valued.containsAll(ids)) {
-            throw BusinessException("Asset not owned by current user")
+            throw BusinessException(AssetAccessControl.NOT_OWNED)
         }
         assetRepository.stampValuedAt(ids, dateUtils.date)
         return valuations(owner)
@@ -101,9 +102,7 @@ class ValuationService(
         /** The most assets one confirm may name. */
         const val MAX_CONFIRM = 500
 
-        private const val MUTUAL_FUND = "MUTUAL FUND"
-
-        // Bank accounts and private funds: the PRIVATE assets whose value the owner states monthly.
-        private val VALUED_CATEGORIES = setOf(AssetCategory.ACCOUNT, MUTUAL_FUND)
+        // Bank accounts and private funds: the PRIVATE assets whose value the owner states.
+        private val VALUED_CATEGORIES = setOf(AssetCategory.ACCOUNT, AssetCategory.MUTUAL_FUND)
     }
 }

@@ -31,7 +31,7 @@ class AssetAccessControl(
         val user = activeUser()
         val asset = findAsset(assetId)
         if (asset.systemUser?.id != user.id) {
-            throw BusinessException("Asset not owned by current user")
+            throw BusinessException(NOT_OWNED)
         }
     }
 
@@ -75,5 +75,10 @@ class AssetAccessControl(
                 .findDistinctAssetIdsByPortfolioIds(sharedPortfolioIds)
                 .toSet()
         return assetId in assetIdsInSharedPortfolios
+    }
+
+    companion object {
+        /** What a caller is told when they act on an owned asset that is not theirs. */
+        const val NOT_OWNED = "Asset not owned by current user"
     }
 }

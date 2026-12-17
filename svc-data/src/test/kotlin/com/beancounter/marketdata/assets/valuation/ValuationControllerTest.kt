@@ -44,7 +44,6 @@ import java.time.Instant
 import java.time.LocalDate
 
 private const val VALUATIONS = "/assets/valuations"
-private const val MUTUAL_FUND = "MUTUAL FUND"
 private const val DEFAULT_STALE_DAYS = 30
 private const val MAX_CONFIRM = 500
 
@@ -225,7 +224,7 @@ internal class ValuationControllerTest {
         val bank = institutionRepository.save(Institution(name = "Alpha Bank", owner = user))
         val manager = institutionRepository.save(Institution(name = "beta Funds", owner = user))
         val loose = owned(user, "VAL-LOOSE", name = "Aardvark Loose")
-        val fund = owned(user, "VAL-FUND", MUTUAL_FUND, NZD, "Growth Fund", manager.id)
+        val fund = owned(user, "VAL-FUND", AssetCategory.MUTUAL_FUND, NZD, "Growth Fund", manager.id)
         val savings = valued(owned(user, "VAL-SAVE", name = "Savings", institutionId = bank.id), 2)
         val current = owned(user, "VAL-CURR", name = "current", institutionId = bank.id)
 
@@ -243,7 +242,7 @@ internal class ValuationControllerTest {
             .containsEntry("valuedAt", today.minusDays(2).toString())
             .containsEntry("due", false)
         assertThat(row(body, fund))
-            .containsEntry("category", MUTUAL_FUND)
+            .containsEntry("category", AssetCategory.MUTUAL_FUND)
             .containsEntry("currency", NZD.code)
             .containsEntry("institutionName", "beta Funds")
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)

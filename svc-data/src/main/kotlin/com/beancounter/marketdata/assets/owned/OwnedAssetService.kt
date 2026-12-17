@@ -6,6 +6,7 @@ import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetTraits
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.admin.AssetCascadeDeleter
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
@@ -69,7 +70,7 @@ class OwnedAssetService(
                 NotFoundException("Asset not found: $assetId")
             }
         if (asset.systemUser?.id != user.id) {
-            throw BusinessException("Asset not owned by current user")
+            throw BusinessException(AssetAccessControl.NOT_OWNED)
         }
         assetCascadeDeleter.deleteDependents(assetId)
         assetRepository.delete(asset)
@@ -93,7 +94,7 @@ class OwnedAssetService(
                 NotFoundException("Asset not found: $assetId")
             }
         if (asset.systemUser?.id != user.id) {
-            throw BusinessException("Asset not owned by current user")
+            throw BusinessException(AssetAccessControl.NOT_OWNED)
         }
         // Update allowed fields
         if (assetInput.code.isNotBlank()) {

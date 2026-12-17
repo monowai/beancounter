@@ -169,10 +169,25 @@ class OffboardingErasureTest {
         val kept = institutionRepository.save(Institution(name = "Kept Bank", owner = other))
         val owner = login("erase-inst-owner")
         val erased = institutionRepository.save(Institution(name = "Erased Bank", owner = owner))
-        ownedAsset(owner, "ERASE-INST-HOUSE")
+        val code = "ERASE-INST-ACCOUNT"
+        val linked =
+            assetService
+                .handle(
+                    AssetRequest(
+                        mapOf(
+                            code to
+                                AssetInput
+                                    .toAccount(USD, code, code, owner.id)
+                                    .copy(institutionId = erased.id)
+                        )
+                    )
+                ).data
+                .getValue(code)
+        assertThat(assetRepository.findById(linked.id).get().institutionId).isEqualTo(erased.id)
 
         ownedAssetErasure.erase(owner)
 
+        assertThat(assetRepository.findById(linked.id)).isEmpty()
         assertThat(institutionRepository.findById(erased.id)).isEmpty()
         assertThat(institutionRepository.findById(kept.id)).isPresent()
     }

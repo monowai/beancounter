@@ -4,6 +4,7 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
@@ -71,7 +72,7 @@ class OffMarketPrices(
     private fun requireOwner(asset: Asset) {
         val owner = asset.systemUser ?: return
         if (owner.id != systemUserService.getOrThrow().id) {
-            throw BusinessException("Asset not owned by current user")
+            throw BusinessException(AssetAccessControl.NOT_OWNED)
         }
     }
 

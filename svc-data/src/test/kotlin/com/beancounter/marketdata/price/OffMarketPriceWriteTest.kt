@@ -9,6 +9,7 @@ import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
@@ -115,7 +116,7 @@ internal class OffMarketPriceWriteTest {
 
         write(intruder, asset, priceDate)
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.detail").value("Asset not owned by current user"))
+            .andExpect(jsonPath("$.detail").value(AssetAccessControl.NOT_OWNED))
 
         assertThat(marketDataRepo.findByAssetIdAndPriceDate(asset.id, priceDate)).isEmpty
         assertThat(storedValuedAt(asset)).isNull()

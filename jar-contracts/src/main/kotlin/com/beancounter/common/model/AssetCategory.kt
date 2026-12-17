@@ -11,6 +11,7 @@ data class AssetCategory(
         const val CASH: String = "CASH"
         const val RE: String = "RE"
         const val ACCOUNT: String = "ACCOUNT"
+        const val MUTUAL_FUND: String = "MUTUAL FUND"
         const val TRADE: String = "TRADE"
         const val POLICY: String = "POLICY"
         const val INDEX: String = "INDEX"
@@ -37,7 +38,7 @@ data class AssetCategory(
                 "EQUITY" -> REPORT_EQUITY
                 RE, "REAL ESTATE" -> REPORT_PROPERTY
                 "EXCHANGE TRADED FUND", "ETF" -> REPORT_ETF
-                "MUTUAL FUND" -> REPORT_MUTUAL_FUND
+                MUTUAL_FUND -> REPORT_MUTUAL_FUND
                 POLICY, "PENSION" -> REPORT_RETIREMENT_FUND
                 INDEX -> REPORT_INDEX
                 else -> category // Default: use original category

@@ -373,7 +373,14 @@ internal class ValuationControllerTest {
         val asset = owned(user, "VAL-BACKWARDS")
         confirm(user, listOf(asset.id)).andExpect(status().isOk)
 
-        offMarketPrices.record(asset.id, today.minusDays(10), BigDecimal.TEN)
+        mockMvc
+            .perform(
+                post("/prices/write")
+                    .with(jwt().jwt(mockAuthConfig.getUserToken(user)))
+                    .with(csrf())
+                    .content("""{"assetId":"${asset.id}","date":"${today.minusDays(10)}","closePrice":10}""")
+                    .contentType(APPLICATION_JSON)
+            ).andExpect(status().isOk)
 
         assertThat(storedValuedAt(asset)).isEqualTo(today)
     }

@@ -6,7 +6,6 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
@@ -42,7 +41,7 @@ class ValuationService(
         val ids = assetIds.toSet()
         val valued = valuedAssets(owner).map { it.id }.toSet()
         if (!valued.containsAll(ids)) {
-            throw BusinessException(AssetAccessControl.NOT_OWNED)
+            throw BusinessException(NOT_LISTED)
         }
         assetRepository.stampValuedAt(ids, dateUtils.date)
         return valuations(owner)
@@ -98,6 +97,12 @@ class ValuationService(
     companion object {
         /** The stale window, in days, of an owner who has not chosen one. */
         const val DEFAULT_STALE_DAYS = 30
+
+        /**
+         * What a confirm is told when an id is not on the caller's valuation list: another
+         * user's asset, or the caller's own that is skipped, inactive or outside the valued set.
+         */
+        const val NOT_LISTED = "Asset is not on your valuation list"
 
         /** The most assets one confirm may name. */
         const val MAX_CONFIRM = 500

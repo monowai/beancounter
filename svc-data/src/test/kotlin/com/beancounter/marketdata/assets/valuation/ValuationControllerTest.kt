@@ -424,7 +424,9 @@ internal class ValuationControllerTest {
         val skipped = owned(user, "VAL-SKIP-CONFIRM-SKIPPED")
         patchSkip(user, skipped, ""","skipValuation":true""").andExpect(status().isOk)
 
-        confirm(user, listOf(listed.id, skipped.id)).andExpect(status().isBadRequest)
+        confirm(user, listOf(listed.id, skipped.id))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value(ValuationService.NOT_LISTED))
 
         assertThat(storedValuedAt(listed)).isNull()
         assertThat(storedValuedAt(skipped)).isNull()

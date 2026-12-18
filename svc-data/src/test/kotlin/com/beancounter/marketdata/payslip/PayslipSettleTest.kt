@@ -3,6 +3,7 @@ package com.beancounter.marketdata.payslip
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.client.ingest.FxTransactions
 import com.beancounter.common.contracts.AssetRequest
+import com.beancounter.common.contracts.PositionMoveRequest
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.PortfolioInput
@@ -159,8 +160,14 @@ class PayslipSettleTest {
             status = status
         )
 
-        /** The history item of a payslip the schedule recorded for [payDate]: salary and tax legs. */
-        fun scheduled(payDate: LocalDate = paid): JsonNode {
+        /**
+         * The history item of a payslip the schedule recorded for [payDate]: salary and tax legs,
+         * and a CPF credit when [cpfAssetId] is given.
+         */
+        fun scheduled(
+            payDate: LocalDate = paid,
+            cpfAssetId: String? = null
+        ): JsonNode {
             val row = schedule(payDate)
 
             fun ref(leg: Int) = CallerRef(PayslipLegs.PROVIDER, row.id, PayslipLegs.callerId(payDate, leg))
@@ -173,15 +180,24 @@ class PayslipSettleTest {
                         listOf(
                             leg(ref(PayslipLegs.SALARY), TrnType.INCOME, "10000", "10000", payDate),
                             leg(ref(PayslipLegs.TAX), TrnType.DEDUCTION, "500", "-500", payDate)
-                        )
+                        ) +
+                            listOfNotNull(
+                                cpfAssetId?.let {
+                                    leg(ref(PayslipLegs.CPF_CREDIT), TrnType.ADD, "1700", "0", payDate)
+                                        .copy(assetId = it, cashAssetId = null, tax = BigDecimal.ZERO)
+                                }
+                            )
                 )
             )
             return list(this).single { it.path("batch").asString() == row.id }
         }
 
-        fun legs(status: TrnStatus): List<Trn> =
+        fun legs(
+            status: TrnStatus,
+            portfolioId: String = portfolio.id
+        ): List<Trn> =
             trnRepository
-                .findByPortfolioId(portfolio.id, LocalDate.of(2100, 1, 1), status)
+                .findByPortfolioId(portfolioId, LocalDate.of(2100, 1, 1), status)
                 .filter { it.callerRef?.provider == PayslipLegs.PROVIDER }
 
         fun proposedIds(): List<String> =
@@ -271,6 +287,37 @@ class PayslipSettleTest {
         assertThat(payee.legs(TrnStatus.SETTLED).map { it.id }).containsExactlyInAnyOrderElementsOf(legIds)
         assertThat(payee.legs(TrnStatus.PROPOSED)).isEmpty()
         assertThat(payee.proposedIds()).doesNotContainAnyElementsOf(legIds)
+        assertThat(list(payee).single().path("status").asString()).isEqualTo("SETTLED")
+    }
+
+    @Test
+    fun `should settle the legs in both portfolios when a position move has split the payslip`() {
+        val payee = Payee("pst-split")
+        val cpf =
+            payee.helper.asset(AssetRequest(AssetInput.toPolicy(SGD, "pst-split-CPF", "pst-split CPF", owner = "")))
+        val elsewhere = payee.helper.portfolio(PortfolioInput("PST-SPLIT-2", "pst-split 2", currency = SGD.code))
+        val scheduled = payee.scheduled(cpfAssetId = cpf.id)
+        call(
+            post("/trns/move"),
+            payee.token,
+            body =
+                PositionMoveRequest(
+                    sourcePortfolioId = payee.portfolio.id,
+                    targetPortfolioId = elsewhere.id,
+                    assetId = cpf.id
+                )
+        )
+        assertThat(payee.legs(TrnStatus.PROPOSED)).hasSize(2)
+        assertThat(payee.legs(TrnStatus.PROPOSED, elsewhere.id).map { it.trnType }).containsExactly(TrnType.ADD)
+
+        val settled = settle(payee, scheduled).path("data")
+
+        assertThat(settled.path("status").asString()).isEqualTo("SETTLED")
+        assertThat(settled.path("trnIds").size()).isEqualTo(3)
+        assertThat(payee.legs(TrnStatus.SETTLED)).hasSize(2)
+        assertThat(payee.legs(TrnStatus.SETTLED, elsewhere.id).map { it.trnType }).containsExactly(TrnType.ADD)
+        assertThat(payee.legs(TrnStatus.PROPOSED)).isEmpty()
+        assertThat(payee.legs(TrnStatus.PROPOSED, elsewhere.id)).isEmpty()
         assertThat(list(payee).single().path("status").asString()).isEqualTo("SETTLED")
     }
 

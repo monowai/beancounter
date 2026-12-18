@@ -269,19 +269,21 @@ interface TrnRepository :
 
     /**
      * Count transactions with a specific status for portfolios owned by the given user, bounded to
-     * those whose tradeDate is on or before [asAt].
+     * those whose tradeDate is on or before [asAt] and whose provider is none of
+     * [excludedProviders] (never empty: auto-settle legs are always left out).
      */
     @Query(
         "select count(t) from Trn t " +
             "where t.status = ?1 " +
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate <= ?3 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "'"
+            "and t.callerRef.provider not in ?4"
     )
     fun countByStatusAndPortfolioOwner(
         status: TrnStatus,
         owner: SystemUser,
-        asAt: LocalDate
+        asAt: LocalDate,
+        excludedProviders: Collection<String>
     ): Long
 
     @Query(
@@ -308,12 +310,13 @@ interface TrnRepository :
             "where t.status = ?1 " +
             "and t.portfolio.id in ?2 " +
             "and t.tradeDate <= ?3 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "'"
+            "and t.callerRef.provider not in ?4"
     )
     fun countByStatusAndPortfolioIdIn(
         status: TrnStatus,
         portfolioIds: Collection<String>,
-        asAt: LocalDate
+        asAt: LocalDate,
+        excludedProviders: Collection<String>
     ): Long
 
     /**

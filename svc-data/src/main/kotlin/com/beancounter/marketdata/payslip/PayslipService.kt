@@ -18,7 +18,8 @@ import java.time.LocalDate
  * and request checks are in [PayslipAccess]. Amend replaces every leg in one transaction and
  * keeps the batch and pay date; delete removes them. Both invalidate each affected portfolio
  * from its earliest affected trade date. An owner has one payslip per pay date; creating or
- * deleting one moves their recurring payslip to the next pay date they have none for.
+ * deleting one moves their recurring payslip to the next pay date they have none for. Settling
+ * a PROPOSED payslip is in [PayslipSettlement].
  */
 @Service
 @Transactional

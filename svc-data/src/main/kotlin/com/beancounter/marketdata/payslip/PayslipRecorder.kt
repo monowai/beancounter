@@ -6,6 +6,7 @@ import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
 import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.trn.TrnService
 import jakarta.transaction.Transactional
@@ -17,6 +18,9 @@ import org.springframework.stereotype.Service
  * payslip on to its next pay date, in one transaction. A message for a stopped payslip, for a
  * pay date other than the next one, for another portfolio or whose first leg has no complete
  * callerRef is dropped. svc-retire calculated the CPF, so its legs are recorded as CALCULATED.
+ * Every leg is recorded as PROPOSED, whatever status the message carries: a scheduled payslip
+ * waits for its owner to accept it ([PayslipSettlement.settle]). A PROPOSED payslip is a payslip
+ * for its pay date like any other.
  * When the owner already has a payslip for the pay date, recorded by this row or entered by
  * hand, nothing is saved, but the row still advances: to the next pay date the owner has no
  * payslip for.
@@ -70,7 +74,12 @@ class PayslipRecorder(
             } else {
                 trnService.save(
                     portfolio,
-                    TrnRequest(portfolio.id, PayslipLegs.withCpfSource(trns, CpfSource.CALCULATED))
+                    TrnRequest(
+                        portfolio.id,
+                        PayslipLegs
+                            .withCpfSource(trns, CpfSource.CALCULATED)
+                            .map { it.copy(status = TrnStatus.PROPOSED) }
+                    )
                 )
             }
         recurringPayslipRepository.save(

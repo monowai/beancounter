@@ -8,7 +8,7 @@
 --    owner, who has one payslip per pay date. A SETTLED pair is left exactly as it is, so no
 --    settled balance moves here. svc-data removes it when the payslip is next amended, unsettled
 --    or deleted.
--- 2. Convert the salary leg. INCOME credited cash with ABS(cash_amount), and a DEPOSIT credits
+-- 2. Convert the salary leg, leg 1 (caller_id ending '-1'). INCOME credited cash with ABS(cash_amount), and a DEPOSIT credits
 --    its quantity, so the quantity becomes that amount at price 1. Only a leg that settles to
 --    its own account in its own currency converts, so no rate is needed. Any other stays INCOME.
 --
@@ -38,6 +38,7 @@ SET trn_type = 'DEPOSIT',
     price    = 1
 WHERE provider = 'PAYSLIP'
   AND trn_type = 'INCOME'
+  AND caller_id LIKE '%-1'
   AND cash_amount IS NOT NULL
   AND asset_id = cash_asset_id
   AND trade_currency_code = cash_currency_code;

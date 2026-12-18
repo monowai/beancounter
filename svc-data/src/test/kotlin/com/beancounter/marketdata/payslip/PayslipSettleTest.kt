@@ -578,10 +578,14 @@ class PayslipSettleTest {
         assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("9500")
     }
 
-    /** A settled payslip with a swept salary, and a user holding a read-only share of its portfolio. */
-    private inner class SharedReadOnly(
+    /**
+     * A settled payslip with a swept salary, and a user holding a share of [accessLevel] on the
+     * payslip's portfolio and none on the funding portfolio.
+     */
+    private inner class Shared(
         name: String,
-        val payDate: LocalDate
+        val payDate: LocalDate,
+        accessLevel: ShareAccessLevel = ShareAccessLevel.VIEW
     ) {
         private val funded = funded(name)
         val payee: Payee = funded.first
@@ -595,7 +599,7 @@ class PayslipSettleTest {
                 PortfolioShare(
                     portfolio = payee.portfolio,
                     sharedWith = viewer.portfolio.owner,
-                    accessLevel = ShareAccessLevel.VIEW,
+                    accessLevel = accessLevel,
                     status = ShareStatus.ACTIVE,
                     createdBy = payee.portfolio.owner
                 )
@@ -616,7 +620,7 @@ class PayslipSettleTest {
 
     @Test
     fun `should refuse a read-only viewer who unsettles a swept salary and leave it and its sweep settled`() {
-        val shared = SharedReadOnly("pst-view-unsettle", paid.minusDays(5))
+        val shared = Shared("pst-view-unsettle", paid.minusDays(5))
 
         call(
             patch("/trns/${shared.salary.id}/status"),
@@ -637,7 +641,7 @@ class PayslipSettleTest {
 
     @Test
     fun `should refuse a read-only viewer who amends or deletes a swept payslip and leave its sweep settled`() {
-        val shared = SharedReadOnly("pst-view-amend", paid.minusDays(6))
+        val shared = Shared("pst-view-amend", paid.minusDays(6))
 
         call(
             put(path(shared.payslip)),
@@ -649,6 +653,22 @@ class PayslipSettleTest {
                 "tradeDate" to shared.payDate.toString(),
                 "grossSalary" to BigDecimal("1")
             )
+        )
+        shared.assertUntouched()
+
+        call(delete(path(shared.payslip)), shared.viewer.token, status().isForbidden)
+        shared.assertUntouched()
+    }
+
+    @Test
+    fun `should refuse a sharer who cannot write the funding portfolio and leave the swept salary settled`() {
+        val shared = Shared("pst-full-share", paid.minusDays(7), ShareAccessLevel.FULL)
+
+        call(
+            patch("/trns/${shared.salary.id}/status"),
+            shared.viewer.token,
+            status().isForbidden,
+            TrnStatusUpdateRequest(TrnStatus.PROPOSED)
         )
         shared.assertUntouched()
 

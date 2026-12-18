@@ -200,9 +200,10 @@ class CashAutoSettleService(
      * of the parent's owner are removed, so the cash returns to the parent's portfolio and no
      * one else's legs under the same caller id are touched.
      *
-     * Deleting needs write access to the parent's portfolio: [mayWrite] answers for the caller,
-     * and when it refuses nothing is deleted and [ForbiddenException] is thrown. Some callers
-     * get here with view access only, so the check sits with the delete.
+     * Deleting needs write access to the parent's portfolio and to every portfolio holding a leg,
+     * the funding portfolio included: [mayWrite] answers for the caller, and when it refuses any
+     * of them nothing is deleted and [ForbiddenException] is thrown. Some callers get here with
+     * view access only, so the check sits with the delete.
      */
     fun removeSiblings(
         parent: Trn,
@@ -211,8 +212,9 @@ class CashAutoSettleService(
         val ownerId = parent.portfolio.owner.id
         val siblings = findSiblings(parent).filter { it.portfolio.owner.id == ownerId }
         if (siblings.isEmpty()) return siblings
-        if (!mayWrite(parent.portfolio)) {
-            throw ForbiddenException("You cannot change portfolio ${parent.portfolio.code}")
+        val refused = (listOf(parent.portfolio) + siblings.map { it.portfolio }).firstOrNull { !mayWrite(it) }
+        if (refused != null) {
+            throw ForbiddenException("You cannot change portfolio ${refused.code}")
         }
         trnRepository.deleteAll(siblings)
         return siblings

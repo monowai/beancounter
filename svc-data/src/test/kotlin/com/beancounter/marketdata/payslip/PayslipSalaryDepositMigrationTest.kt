@@ -155,6 +155,7 @@ class PayslipSalaryDepositMigrationTest {
     fun `should leave income that is not a payslip's and the other payslip legs exactly as they were`(mode: String) {
         val db = database(mode)
         db.insert(Row("interest", provider = "BC", callerId = "interest-1"))
+        db.insert(Row("not-salary", callerId = "2026-03-25-2"))
         db.insert(
             Row(
                 "tax",

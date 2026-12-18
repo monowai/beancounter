@@ -48,7 +48,7 @@ class TrnChangeEffects(
     /**
      * Delete [trn]'s auto-settled cash legs and return them, for the caller to invalidate
      * (see [CashAutoSettleService.removeSiblings]). Refused (403) when there are legs to delete
-     * and the caller lacks write access to [trn]'s portfolio.
+     * and the caller lacks write access to [trn]'s portfolio or to a portfolio holding one of them.
      */
     fun dropCashLegs(trn: Trn): List<Trn> = cashAutoSettleService.removeSiblings(trn, portfolioAccessControl::canWrite)
 

@@ -171,6 +171,10 @@ class TrnSettlementController(
             ApiResponse(
                 responseCode = "200",
                 description = "Count retrieved successfully"
+            ),
+            ApiResponse(
+                responseCode = "400",
+                description = "excludeProvider is longer than the provider column"
             )
         ]
     )

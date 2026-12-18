@@ -22,7 +22,9 @@ class PayslipSettlement(
      * Settles every PROPOSED leg of the payslip, each portfolio's legs through
      * [TrnSettlementService.settleTransactions]: a position move can leave the cash legs and
      * the CPF leg in different portfolios. An already settled payslip is returned as it is.
-     * Refused (400), with nothing settled, when a leg cannot settle yet.
+     * Refused (400) when a leg cannot settle yet: the exception rolls back this transaction,
+     * so the legs already settled return to PROPOSED. The check reads `proposed` after the loop,
+     * which holds because one persistence context returns the same instances settle flips.
      */
     fun settle(key: PayslipKey): Payslip {
         val legs = payslipAccess.writableLegs(key)

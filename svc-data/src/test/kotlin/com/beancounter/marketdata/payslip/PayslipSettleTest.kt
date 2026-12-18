@@ -30,6 +30,9 @@ import com.beancounter.marketdata.utils.BcMvcHelper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.security.oauth2.jwt.Jwt
@@ -368,6 +371,22 @@ class PayslipSettleTest {
 
         assertThat(payee.legs(TrnStatus.PROPOSED)).hasSize(2)
         assertThat(payee.legs(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should leave every leg proposed when one leg cannot settle after the others have`() {
+        val payee = Payee("pst-partial")
+        val cpf =
+            payee.helper.asset(AssetRequest(AssetInput.toPolicy(SGD, "pst-partial-CPF", "pst-partial CPF", owner = "")))
+        val scheduled = payee.scheduled(cpfAssetId = cpf.id)
+        whenever(fxTransactions.setRates(any<Portfolio>(), argThat<Trn> { asset.id == cpf.id }))
+            .thenThrow(IllegalStateException("no rate"))
+
+        settle(payee, scheduled, status().isBadRequest)
+
+        assertThat(payee.legs(TrnStatus.PROPOSED)).hasSize(3)
+        assertThat(payee.legs(TrnStatus.SETTLED)).isEmpty()
+        assertThat(list(payee).single().path("status").asString()).isEqualTo("PROPOSED")
     }
 
     @Test

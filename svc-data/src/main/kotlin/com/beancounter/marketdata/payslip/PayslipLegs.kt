@@ -11,8 +11,9 @@ import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
- * The legs of one payslip, built here for every manual payslip and its amends. svc-retire
- * `PayslipCalculator` builds the same legs for recurring payslips. Every leg carries callerRef
+ * The legs of one payslip, built here as SETTLED for every manual payslip and its amends.
+ * svc-retire `PayslipCalculator` builds the same legs for recurring payslips, which
+ * [PayslipRecorder] records as PROPOSED. Every leg carries callerRef
  * `PAYSLIP / <batch> / <payDate>-<leg>`:
  *  1. INCOME the gross salary into cash.
  *  2. DEDUCTION the employee CPF contribution from cash (CPF asset, employee > 0).
@@ -117,7 +118,8 @@ object PayslipLegs {
             buckets = cpf?.subAccounts.orEmpty(),
             netPay = gross - employee - tax,
             trnIds = legs.map { it.id },
-            cpfSource = cpfLeg?.let { it.cpfSource ?: CpfSource.KEYED } ?: CpfSource.NONE
+            cpfSource = cpfLeg?.let { it.cpfSource ?: CpfSource.KEYED } ?: CpfSource.NONE,
+            status = if (legs.any { it.status == TrnStatus.PROPOSED }) TrnStatus.PROPOSED else TrnStatus.SETTLED
         )
     }
 

@@ -19,8 +19,8 @@ import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDate
 
 /**
- * Payslip history: each payslip is read, amended and deleted as one unit, keyed by its batch
- * and pay date. The recurring schedule lives under /payslips/recurring.
+ * Payslip history: each payslip is read, amended, settled and deleted as one unit, keyed by its
+ * batch and pay date. The recurring schedule lives under /payslips/recurring.
  */
 @RestController
 @RequestMapping("/payslips")
@@ -30,7 +30,8 @@ import java.time.LocalDate
 )
 @Tag(name = "Payslips", description = "Monthly payslips recorded on the user's behalf")
 class PayslipController(
-    private val payslipService: PayslipService
+    private val payslipService: PayslipService,
+    private val payslipSettlement: PayslipSettlement
 ) {
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(
@@ -79,6 +80,19 @@ class PayslipController(
         @PathVariable @DateTimeFormat(pattern = DateUtils.FORMAT) payDate: LocalDate,
         @RequestBody request: PayslipRequest
     ): PayslipResponse = PayslipResponse(payslipService.amend(PayslipKey(batch, payDate), request))
+
+    @PostMapping(value = [PAYSLIP + "/settle"], produces = [MediaType.APPLICATION_JSON_VALUE])
+    @Operation(
+        summary = "Settle a proposed payslip",
+        description = """
+            Settles every leg; returns the payslip, now SETTLED. An already settled payslip is
+            returned unchanged. 400 when a leg cannot settle yet, such as a future trade date.
+        """
+    )
+    fun settle(
+        @PathVariable batch: String,
+        @PathVariable @DateTimeFormat(pattern = DateUtils.FORMAT) payDate: LocalDate
+    ): PayslipResponse = PayslipResponse(payslipSettlement.settle(PayslipKey(batch, payDate)))
 
     @DeleteMapping(value = [PAYSLIP], produces = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(summary = "Delete a payslip", description = "Deletes every leg; returns the deleted transaction ids.")

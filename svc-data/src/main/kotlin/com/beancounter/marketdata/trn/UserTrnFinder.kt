@@ -5,6 +5,7 @@ import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.registration.SystemUserService
 import jakarta.transaction.Transactional
@@ -67,22 +68,26 @@ class UserTrnFinder(
     /**
      * Count PROPOSED transactions for the current user under the given scope, bounded to those due
      * on or before [asAt] (defaults to today) so the badge tracks the same set as the review list.
+     * Transactions from [excludeProvider] are left out when one is given.
      */
     fun countProposedForUser(
         scope: ProposedScope = ProposedScope.ALL,
-        asAt: LocalDate = dateUtils.date
+        asAt: LocalDate = dateUtils.date,
+        excludeProvider: String? = null
     ): Long {
         val user = systemUserService.getOrThrow()
+        val excluded = listOfNotNull(AUTO_PROVIDER, excludeProvider)
         var count = 0L
 
         if (scope == ProposedScope.OWNED || scope == ProposedScope.ALL) {
-            count += trnRepository.countByStatusAndPortfolioOwner(TrnStatus.PROPOSED, user, asAt)
+            count += trnRepository.countByStatusAndPortfolioOwner(TrnStatus.PROPOSED, user, asAt, excluded)
         }
 
         if (scope == ProposedScope.MANAGED || scope == ProposedScope.ALL) {
             val managedPortfolioIds = managedPortfolioIdsFor(user)
             if (managedPortfolioIds.isNotEmpty()) {
-                count += trnRepository.countByStatusAndPortfolioIdIn(TrnStatus.PROPOSED, managedPortfolioIds, asAt)
+                count +=
+                    trnRepository.countByStatusAndPortfolioIdIn(TrnStatus.PROPOSED, managedPortfolioIds, asAt, excluded)
             }
         }
 

@@ -2,6 +2,7 @@ package com.beancounter.marketdata.payslip
 
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.CpfSource
+import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
 import com.fasterxml.jackson.annotation.JsonFormat
 import java.math.BigDecimal
@@ -46,7 +47,8 @@ data class PayslipRequest(
 /**
  * One payslip, derived from its stored legs. Keyed by [batch] and [payDate]; [payDate] stays put
  * when an amend moves [tradeDate]. [netPay] is what reached cash: gross less the employee
- * contribution and tax. [cpfSource] is NONE when the payslip carries no CPF.
+ * contribution and tax. [cpfSource] is NONE when the payslip carries no CPF. [status] is
+ * PROPOSED while any leg waits for the owner to accept it, otherwise SETTLED.
  */
 data class Payslip(
     val batch: String,
@@ -67,7 +69,8 @@ data class Payslip(
     val buckets: Map<String, BigDecimal>,
     val netPay: BigDecimal,
     val trnIds: List<String>,
-    val cpfSource: CpfSource
+    val cpfSource: CpfSource,
+    val status: TrnStatus
 )
 
 data class PayslipResponse(

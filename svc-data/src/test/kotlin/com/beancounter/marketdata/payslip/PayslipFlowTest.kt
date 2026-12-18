@@ -50,7 +50,7 @@ import java.time.LocalDate
 /**
  * The scheduled half of recurring payslips against the H2 test database: the daily job
  * publishes a due message for each row whose next pay date has arrived, and the consumer
- * records the transactions svc-retire calculated, then advances the row by one month.
+ * records the transactions svc-retire calculated as PROPOSED, then advances the row by one month.
  */
 @SpringMvcDbTest
 class PayslipFlowTest {
@@ -166,8 +166,9 @@ class PayslipFlowTest {
                 )
             )
 
-        fun trns(): List<com.beancounter.common.model.Trn> =
-            trnRepository.findByPortfolioId(portfolio.id, LocalDate.of(2100, 1, 1), TrnStatus.SETTLED).toList()
+        /** The portfolio's transactions in [status]; a recorded payslip waits as PROPOSED. */
+        fun trns(status: TrnStatus = TrnStatus.PROPOSED): List<com.beancounter.common.model.Trn> =
+            trnRepository.findByPortfolioId(portfolio.id, LocalDate.of(2100, 1, 1), status).toList()
     }
 
     private fun published(): List<PayslipDue> {
@@ -323,6 +324,40 @@ class PayslipFlowTest {
         assertThat(trns.map { it.callerRef?.provider }.toSet()).containsExactly("PAYSLIP")
         assertThat(trns.map { it.trnType }).containsExactlyInAnyOrder(TrnType.INCOME, TrnType.DEDUCTION)
         assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 2, 28))
+    }
+
+    @Test
+    fun `should record every leg as proposed when the message says settled and advance one month`() {
+        val payee = Payee("pf-proposed")
+        val row = payee.schedule(LocalDate.of(2026, 2, 14))
+        val message = legs(row, payee)
+        assertThat(message.trns.map { it.status }.toSet()).containsExactly(TrnStatus.SETTLED)
+
+        payslipRecorder.record(message)
+
+        assertThat(payee.trns(TrnStatus.PROPOSED).map { it.callerRef?.callerId })
+            .containsExactlyInAnyOrder("2026-02-14-1", "2026-02-14-3")
+        assertThat(payee.trns(TrnStatus.SETTLED)).isEmpty()
+        assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 3, 14))
+    }
+
+    @Test
+    fun `should count a proposed payslip as recorded so a later run records nothing for its pay date`() {
+        val payee = Payee("pf-proposed-once")
+        val row = payee.schedule(LocalDate.of(2026, 6, 20))
+        payslipRecorder.record(legs(row, payee))
+        // The next daily run finds the row pointing at the same pay date again.
+        recurringPayslipRepository.save(
+            recurringPayslipRepository.findById(row.id).orElseThrow().copy(nextPayDate = row.nextPayDate)
+        )
+
+        val saved = payslipRecorder.record(legs(row, payee, batch = "second-run"))
+
+        assertThat(saved).isEmpty()
+        assertThat(payee.trns(TrnStatus.PROPOSED).map { it.callerRef?.batch }.toSet()).containsExactly(row.id)
+        assertThat(payee.trns(TrnStatus.PROPOSED)).hasSize(2)
+        assertThat(payee.trns(TrnStatus.SETTLED)).isEmpty()
+        assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 7, 20))
     }
 
     @Test

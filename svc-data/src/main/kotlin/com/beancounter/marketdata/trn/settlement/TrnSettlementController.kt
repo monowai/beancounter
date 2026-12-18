@@ -162,6 +162,8 @@ class TrnSettlementController(
             Use this to:
             * Display a notification badge count
             * Quickly check if there are pending transactions
+
+            `excludeProvider` leaves out the transactions of one provider, such as PAYSLIP.
         """
     )
     @ApiResponses(
@@ -175,11 +177,21 @@ class TrnSettlementController(
     fun countProposed(
         @RequestParam(value = "scope", required = false, defaultValue = "ALL") scope: ProposedScope,
         @Parameter(description = "Count proposed transactions due on or before this date (default today)")
-        @RequestParam(value = "asAt", required = false) asAt: String?
-    ): Map<String, Long> =
-        mapOf(
-            "count" to userTrnFinder.countProposedForUser(scope, dateUtils.getFormattedDate(asAt ?: dateUtils.today()))
+        @RequestParam(value = "asAt", required = false) asAt: String?,
+        @Parameter(description = "Leave out transactions from this provider; blank counts every provider")
+        @RequestParam(value = "excludeProvider", required = false) excludeProvider: String?
+    ): Map<String, Long> {
+        val provider = excludeProvider?.trim().orEmpty()
+        require(provider.length <= PROVIDER_LENGTH) { "excludeProvider is longer than $PROVIDER_LENGTH characters" }
+        return mapOf(
+            "count" to
+                userTrnFinder.countProposedForUser(
+                    scope,
+                    dateUtils.getFormattedDate(asAt ?: dateUtils.today()),
+                    provider.ifEmpty { null }
+                )
         )
+    }
 
     @GetMapping(
         value = ["/settled"],
@@ -342,4 +354,9 @@ class TrnSettlementController(
         TrnResponse(
             trnFinder.findProposedCash(portfolioId, dateUtils.getFormattedDate(asAt ?: dateUtils.today()))
         )
+
+    companion object {
+        /** The width of the trn `provider` column. */
+        private const val PROVIDER_LENGTH = 255
+    }
 }

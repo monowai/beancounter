@@ -9,6 +9,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
+import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.registration.SystemUserService
 import org.assertj.core.api.Assertions.assertThat
@@ -92,9 +93,17 @@ class UserTrnFinderTest {
 
     @Test
     fun `ALL scope count adds owned and managed counts`() {
-        whenever(trnRepository.countByStatusAndPortfolioOwner(TrnStatus.PROPOSED, user, asAt)).thenReturn(2L)
-        whenever(trnRepository.countByStatusAndPortfolioIdIn(TrnStatus.PROPOSED, setOf("managed"), asAt))
-            .thenReturn(3L)
+        whenever(
+            trnRepository.countByStatusAndPortfolioOwner(TrnStatus.PROPOSED, user, asAt, listOf(AUTO_PROVIDER))
+        ).thenReturn(2L)
+        whenever(
+            trnRepository.countByStatusAndPortfolioIdIn(
+                TrnStatus.PROPOSED,
+                setOf("managed"),
+                asAt,
+                listOf(AUTO_PROVIDER)
+            )
+        ).thenReturn(3L)
 
         assertThat(finder.countProposedForUser(ProposedScope.ALL, asAt)).isEqualTo(5L)
         assertThat(finder.countProposedForUser(ProposedScope.OWNED, asAt)).isEqualTo(2L)

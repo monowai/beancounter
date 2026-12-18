@@ -88,7 +88,12 @@ data class Asset(
     var institutionId: String? = null,
     /** The date the owner last stated this asset's value. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    var valuedAt: LocalDate? = null
+    var valuedAt: LocalDate? = null,
+    /**
+     * The owner has said this asset no longer needs its value restated, so it is left out of
+     * the valuation list.
+     */
+    var skipValuation: Boolean = false
 ) {
     companion object {
         @JvmStatic

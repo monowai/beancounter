@@ -25,7 +25,9 @@ data class AssetInput(
     // Opt a PRIVATE asset into time-weighted performance. null leaves the current setting.
     val includeInPerformance: Boolean? = null,
     // The owner's institution that holds this asset. null leaves the current setting, blank clears it.
-    val institutionId: String? = null
+    val institutionId: String? = null,
+    // Leave the asset out of the valuation list. null leaves the current setting.
+    val skipValuation: Boolean? = null
 ) {
     companion object {
         @JvmStatic

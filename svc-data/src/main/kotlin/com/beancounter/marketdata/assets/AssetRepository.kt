@@ -304,7 +304,8 @@ interface AssetRepository : JpaRepository<Asset, String> {
     ): Int
 
     /**
-     * An owner's active assets on [marketCode] in [categories] (upper case), ordered by the
+     * An owner's active assets on [marketCode] in [categories] (upper case) that the owner has
+     * not taken out of valuation, ordered by the
      * name of the institution each names (those naming none last) and then by asset name.
      */
     @Query(
@@ -314,6 +315,7 @@ interface AssetRepository : JpaRepository<Asset, String> {
             "AND a.status = com.beancounter.common.model.Status.Active " +
             "AND a.marketCode = :marketCode " +
             "AND UPPER(a.category) IN :categories " +
+            "AND a.skipValuation = false " +
             "ORDER BY LOWER(i.name) NULLS LAST, LOWER(a.name), a.id"
     )
     fun findOwnedForValuation(

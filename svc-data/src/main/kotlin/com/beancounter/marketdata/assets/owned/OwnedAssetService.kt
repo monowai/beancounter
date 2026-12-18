@@ -110,6 +110,7 @@ class OwnedAssetService(
             assetInput.includeInPerformance != null &&
                 assetInput.includeInPerformance != asset.includeInPerformance
         assetInput.includeInPerformance?.let { asset.includeInPerformance = it }
+        assetInput.skipValuation?.let { asset.skipValuation = it }
         asset.institutionId = institutionService.resolveLink(assetInput.institutionId, asset.institutionId, user)
         // saveAndFlush — AssetEntityListener (@PostUpdate) needs an immediate
         // flush to rehydrate transient fields on the managed instance.

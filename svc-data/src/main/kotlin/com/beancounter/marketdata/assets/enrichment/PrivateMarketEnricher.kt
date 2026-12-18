@@ -68,7 +68,8 @@ class PrivateMarketEnricher(
             category = assetInput.category,
             accountingType = accountingType,
             systemUser = systemUser,
-            institutionId = institutionService.resolveLink(assetInput.institutionId, null, systemUser)
+            institutionId = institutionService.resolveLink(assetInput.institutionId, null, systemUser),
+            skipValuation = assetInput.skipValuation ?: false
         )
     }
 

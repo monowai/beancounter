@@ -37,7 +37,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.math.BigDecimal
 import java.time.Instant
@@ -335,6 +337,122 @@ internal class ValuationControllerTest {
         confirm(user, List(MAX_CONFIRM + 1) { asset.id }).andExpect(status().isBadRequest)
 
         assertThat(storedValuedAt(asset)).isNull()
+    }
+
+    private fun patchSkip(
+        caller: SystemUser,
+        asset: Asset,
+        skipField: String
+    ): ResultActions =
+        mockMvc.perform(
+            patch("/assets/me/{assetId}", asset.id)
+                .with(jwt().jwt(mockAuthConfig.getUserToken(caller)))
+                .with(csrf())
+                .content("""{"market":"PRIVATE","code":"","category":"${AssetCategory.ACCOUNT}"$skipField}""")
+                .contentType(APPLICATION_JSON)
+        )
+
+    private fun listedIds(user: SystemUser): List<String> = JsonPath.read(valuations(user), "$.data.assets[*].assetId")
+
+    private fun storedSkip(asset: Asset): Boolean = assetRepository.findById(asset.id).get().skipValuation
+
+    @Test
+    fun `should leave a skipped asset out of the list and the due count`() {
+        val user = login("val-skip")
+        val kept = owned(user, "VAL-SKIP-KEPT")
+        val skipped = owned(user, "VAL-SKIP-GONE")
+
+        patchSkip(user, skipped, ""","skipValuation":true""")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.skipValuation").value(true))
+
+        val body = valuations(user)
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(kept.id)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should list an asset again with its valued date when it is no longer skipped`() {
+        val user = login("val-unskip")
+        val asset = valued(owned(user, "VAL-UNSKIP"), 3)
+        patchSkip(user, asset, ""","skipValuation":true""").andExpect(status().isOk)
+        assertThat(listedIds(user)).isEmpty()
+
+        patchSkip(user, asset, ""","skipValuation":false""")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.skipValuation").value(false))
+
+        assertThat(row(valuations(user), asset))
+            .containsEntry("valuedAt", today.minusDays(3).toString())
+            .containsEntry("due", false)
+    }
+
+    @Test
+    fun `should leave the skip setting when an update omits it`() {
+        val user = login("val-skip-leave")
+        val asset = owned(user, "VAL-SKIP-LEAVE")
+        patchSkip(user, asset, ""","skipValuation":true""").andExpect(status().isOk)
+
+        patchSkip(user, asset, "").andExpect(status().isOk)
+
+        assertThat(storedSkip(asset)).isTrue()
+        assertThat(listedIds(user)).isEmpty()
+    }
+
+    @Test
+    fun `should create an asset already skipped when the input says so`() {
+        val user = login("val-skip-create")
+        val code = "VAL-SKIP-CREATE"
+        val asset =
+            assetService
+                .handle(
+                    AssetRequest(
+                        mapOf(code to AssetInput.toAccount(USD, code, code, user.id).copy(skipValuation = true))
+                    )
+                ).data
+                .getValue(code)
+
+        assertThat(storedSkip(asset)).isTrue()
+        assertThat(storedSkip(owned(user, "VAL-SKIP-CREATE-DEFAULT"))).isFalse()
+        assertThat(listedIds(user)).doesNotContain(asset.id)
+    }
+
+    @Test
+    fun `should stamp nothing when a confirmed id is a skipped asset`() {
+        val user = login("val-skip-confirm")
+        val listed = owned(user, "VAL-SKIP-CONFIRM-LISTED")
+        val skipped = owned(user, "VAL-SKIP-CONFIRM-SKIPPED")
+        patchSkip(user, skipped, ""","skipValuation":true""").andExpect(status().isOk)
+
+        confirm(user, listOf(listed.id, skipped.id)).andExpect(status().isBadRequest)
+
+        assertThat(storedValuedAt(listed)).isNull()
+        assertThat(storedValuedAt(skipped)).isNull()
+    }
+
+    @Test
+    fun `should not let another user skip an asset`() {
+        val owner = login("val-skip-owner")
+        val asset = owned(owner, "VAL-SKIP-OWNED")
+        val intruder = login("val-skip-intruder")
+
+        patchSkip(intruder, asset, ""","skipValuation":true""").andExpect(status().isBadRequest)
+
+        assertThat(storedSkip(asset)).isFalse()
+        assertThat(listedIds(owner)).containsExactly(asset.id)
+    }
+
+    @Test
+    fun `should still take a price for a skipped asset`() {
+        val user = login("val-skip-price")
+        val asset = owned(user, "VAL-SKIP-PRICE")
+        patchSkip(user, asset, ""","skipValuation":true""").andExpect(status().isOk)
+        login("val-skip-price")
+
+        val written = offMarketPrices.record(asset.id, today.minusDays(1), BigDecimal.TEN)
+
+        assertThat(written).isPresent
+        assertThat(storedValuedAt(asset)).isEqualTo(today.minusDays(1))
     }
 
     @Test

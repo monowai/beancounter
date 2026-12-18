@@ -1,10 +1,15 @@
 package com.beancounter.marketdata.price
 
+import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData
+import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetFinder
+import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
+import com.beancounter.marketdata.registration.SystemUserService
 import jakarta.transaction.Transactional
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -18,11 +23,17 @@ import java.util.Optional
 class OffMarketPrices(
     private val marketDataRepo: MarketDataRepo,
     private val assetFinder: AssetFinder,
+    private val assetRepository: AssetRepository,
+    private val systemUserService: SystemUserService,
     private val cacheInvalidationProducer: CacheInvalidationProducer? = null
 ) {
     /**
      * Record [closePrice] for a PRIVATE market asset on [date], creating or revaluing that
-     * day's row. Any other asset, or a close that is not positive, leaves storage alone and returns the stored row.
+     * day's row, and stamping the asset as valued on that date. Any other asset, or a close that
+     * is not positive, leaves storage alone and returns the stored row.
+     *
+     * @throws BusinessException when the asset has an owner who is not the caller, or [date]
+     *   has not arrived anywhere
      */
     @Transactional
     fun record(
@@ -31,18 +42,30 @@ class OffMarketPrices(
         closePrice: BigDecimal
     ): Optional<MarketData> {
         val asset = assetFinder.find(assetId)
-        val existing =
-            marketDataRepo.findByAssetIdAndPriceDate(
-                asset.id,
-                date
-            )
-
+        requireOwner(asset)
         // Only a positive close is a price; zero (at any scale) or negative writes nothing.
-        if (asset.market.code == PrivateMarketDataProvider.ID && closePrice.signum() > 0) {
-            return handlePrivateMarketPrice(asset, closePrice, date, existing)
+        val writes = asset.market.code == PrivateMarketDataProvider.ID && closePrice.signum() > 0
+        if (!writes) {
+            return marketDataRepo.findByAssetIdAndPriceDate(asset.id, date)
         }
+        // PRIVATE has no exchange clock: the date is the owner's, so it is judged against
+        // the earliest zone, never the service's.
+        if (DateUtils.isFutureEverywhere(date)) {
+            throw BusinessException("Price date $date is in the future")
+        }
+        // Stamped before the price row is read: the stamp clears the persistence context,
+        // and the row returned must stay managed.
+        assetRepository.stampValuedAt(listOf(asset.id), date)
+        val existing = marketDataRepo.findByAssetIdAndPriceDate(asset.id, date)
+        return handlePrivateMarketPrice(asset, closePrice, date, existing)
+    }
 
-        return existing
+    /** An asset that has an owner takes a price from that owner alone. */
+    private fun requireOwner(asset: Asset) {
+        val owner = asset.systemUser ?: return
+        if (owner.id != systemUserService.getOrThrow().id) {
+            throw BusinessException(AssetAccessControl.NOT_OWNED)
+        }
     }
 
     /**

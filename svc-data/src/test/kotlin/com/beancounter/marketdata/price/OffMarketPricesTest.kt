@@ -5,8 +5,10 @@ import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.Constants.Companion.NASDAQ
 import com.beancounter.marketdata.assets.AssetFinder
+import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
+import com.beancounter.marketdata.registration.SystemUserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -27,7 +29,15 @@ class OffMarketPricesTest {
     private val marketDataRepo = mock(MarketDataRepo::class.java)
     private val cacheInvalidationProducer = mock(CacheInvalidationProducer::class.java)
     private val assetFinder = mock(AssetFinder::class.java)
-    private val offMarketPrices = OffMarketPrices(marketDataRepo, assetFinder, cacheInvalidationProducer)
+    private val assetRepository = mock(AssetRepository::class.java)
+    private val offMarketPrices =
+        OffMarketPrices(
+            marketDataRepo,
+            assetFinder,
+            assetRepository,
+            mock(SystemUserService::class.java),
+            cacheInvalidationProducer
+        )
     private val asset = Asset(code = "1", market = NASDAQ)
     private val privateAsset =
         Asset(

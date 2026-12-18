@@ -8,6 +8,7 @@ import com.beancounter.common.model.Market
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.accounting.AccountingTypeService
 import com.beancounter.marketdata.currency.CurrencyService
+import com.beancounter.marketdata.institution.InstitutionService
 import com.beancounter.marketdata.registration.SystemUserService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -35,9 +36,13 @@ class PrivateMarketEnricherTest {
     @Mock
     private lateinit var currencyService: CurrencyService
 
+    @Mock
+    private lateinit var institutionService: InstitutionService
+
     @Test
     fun `enriches a private asset from the AssetInput owner without a JWT in scope`() {
-        val enricher = PrivateMarketEnricher(systemUserService, accountingTypeService, currencyService)
+        val enricher =
+            PrivateMarketEnricher(systemUserService, accountingTypeService, currencyService, institutionService)
         val owner = SystemUser(id = "owner-1", email = "owner@test.com")
         // getOrThrow is intentionally NOT stubbed: on the stream thread it has no JWT and
         // would fail. The enricher must resolve the owner via findById instead.
@@ -66,7 +71,8 @@ class PrivateMarketEnricherTest {
 
     @Test
     fun `fails fast when a supplied owner cannot be resolved`() {
-        val enricher = PrivateMarketEnricher(systemUserService, accountingTypeService, currencyService)
+        val enricher =
+            PrivateMarketEnricher(systemUserService, accountingTypeService, currencyService, institutionService)
         // A supplied-but-unknown owner must not silently fall back to the JWT user, which
         // would persist the asset under the wrong account.
         whenever(systemUserService.findById("ghost")).thenReturn(null)

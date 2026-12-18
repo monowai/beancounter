@@ -82,7 +82,18 @@ data class Asset(
      * Not unique per asset: BC markets that share a FIGI country can each hold the instrument.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    var compositeFigi: String? = null
+    var compositeFigi: String? = null,
+    /** The id of the owner's institution (bank, fund manager) that holds this asset, when the owner has said. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    var institutionId: String? = null,
+    /** The date the owner last stated this asset's value. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    var valuedAt: LocalDate? = null,
+    /**
+     * The owner has said this asset no longer needs its value restated, so it is left out of
+     * the valuation list.
+     */
+    var skipValuation: Boolean = false
 ) {
     companion object {
         @JvmStatic

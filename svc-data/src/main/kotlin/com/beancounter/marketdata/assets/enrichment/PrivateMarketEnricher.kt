@@ -7,6 +7,7 @@ import com.beancounter.common.model.Market
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.accounting.AccountingTypeService
 import com.beancounter.marketdata.currency.CurrencyService
+import com.beancounter.marketdata.institution.InstitutionService
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.SystemUserService
 import org.springframework.stereotype.Service
@@ -18,7 +19,8 @@ import org.springframework.stereotype.Service
 class PrivateMarketEnricher(
     private val systemUserService: SystemUserService,
     private val accountingTypeService: AccountingTypeService,
-    private val currencyService: CurrencyService
+    private val currencyService: CurrencyService,
+    private val institutionService: InstitutionService
 ) : AssetEnricher {
     override fun enrich(
         id: String,
@@ -65,7 +67,9 @@ class PrivateMarketEnricher(
             marketCode = market.code,
             category = assetInput.category,
             accountingType = accountingType,
-            systemUser = systemUser
+            systemUser = systemUser,
+            institutionId = institutionService.resolveLink(assetInput.institutionId, null, systemUser),
+            skipValuation = assetInput.skipValuation ?: false
         )
     }
 

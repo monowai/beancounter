@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.classification.enricher
 
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.AssetCategory
 
 /**
  * Enriches an asset with sector/industry classification and (for ETFs) weighted sector exposures
@@ -39,7 +40,7 @@ interface ClassificationEnricher {
          * AlphaVantage serves today) as `MUTUAL FUND`, as well as `EIMI` and the LSE/LON `SMOT`
          * listings. Excluding the category meant those funds were never even asked about.
          */
-        val ETF_CATEGORIES = setOf("ETF", "EXCHANGE TRADED FUND", "MUTUAL FUND")
+        val ETF_CATEGORIES = setOf("ETF", "EXCHANGE TRADED FUND", AssetCategory.MUTUAL_FUND)
 
         fun categoryCanEnrich(asset: Asset): Boolean {
             val category = asset.category.uppercase()

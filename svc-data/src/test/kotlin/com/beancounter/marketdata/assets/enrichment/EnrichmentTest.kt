@@ -13,6 +13,7 @@ import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.assets.accounting.AccountingTypeService
 import com.beancounter.marketdata.assets.figi.FigiEnricher
 import com.beancounter.marketdata.currency.CurrencyService
+import com.beancounter.marketdata.institution.InstitutionService
 import com.beancounter.marketdata.providers.alpha.AlphaConfig
 import com.beancounter.marketdata.providers.alpha.AlphaEnricher
 import com.beancounter.marketdata.providers.alpha.AlphaProxy
@@ -121,7 +122,9 @@ class EnrichmentTest {
         val privateMarket = Market(PrivateMarketDataProvider.ID)
         val keyGenUtils = Mockito.mock(KeyGenUtils::class.java)
         val systemUserService = Mockito.mock(SystemUserService::class.java)
-        val enricher: AssetEnricher = PrivateMarketEnricher(systemUserService, accountingTypeService, currencyService)
+        val institutionService = Mockito.mock(InstitutionService::class.java)
+        val enricher: AssetEnricher =
+            PrivateMarketEnricher(systemUserService, accountingTypeService, currencyService, institutionService)
 
         // And mocked dependencies. The AssetInput supplies owner "test-user", so the enricher
         // resolves it via findById (not getOrThrow) — matching the trusted/no-JWT path.

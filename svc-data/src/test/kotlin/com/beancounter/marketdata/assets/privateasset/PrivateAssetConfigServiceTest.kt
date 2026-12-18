@@ -436,7 +436,7 @@ class PrivateAssetConfigServiceTest {
                 PrivateAssetConfigRequest()
             )
         }.isInstanceOf(BusinessException::class.java)
-            .hasMessageContaining("not owned by current user")
+            .hasMessageContaining(AssetAccessControl.NOT_OWNED)
     }
 
     @Test

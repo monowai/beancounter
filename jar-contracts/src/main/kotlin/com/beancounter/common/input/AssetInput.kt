@@ -23,7 +23,11 @@ data class AssetInput(
     // Admin override for the ticker symbol used by price providers (e.g. "BN4.SI" for Keppel Corp on MarketStack).
     val priceSymbol: String? = null,
     // Opt a PRIVATE asset into time-weighted performance. null leaves the current setting.
-    val includeInPerformance: Boolean? = null
+    val includeInPerformance: Boolean? = null,
+    // The owner's institution that holds this asset. null leaves the current setting, blank clears it.
+    val institutionId: String? = null,
+    // Leave the asset out of the valuation list. null leaves the current setting.
+    val skipValuation: Boolean? = null
 ) {
     companion object {
         @JvmStatic

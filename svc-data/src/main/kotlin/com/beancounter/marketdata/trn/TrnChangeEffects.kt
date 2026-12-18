@@ -40,6 +40,15 @@ class TrnChangeEffects(
     /** The auto-settled cash legs linked to [trn]. */
     fun cashLegs(trn: Trn): List<Trn> = cashAutoSettleService.findSiblings(trn)
 
+    /** True when [trn]'s type auto-settles, so its cash legs follow it through later writes. */
+    fun autoSettles(trn: Trn): Boolean = cashAutoSettleService.autoSettles(trn.trnType)
+
+    /**
+     * Delete [trn]'s auto-settled cash legs and return them, for the caller to invalidate
+     * (see [CashAutoSettleService.removeSiblings]).
+     */
+    fun dropCashLegs(trn: Trn): List<Trn> = cashAutoSettleService.removeSiblings(trn)
+
     /**
      * Invalidate [portfolioId] from the earliest trade date in [trns], then each other
      * portfolio holding one of [cashLegs] from its earliest leg date, once per portfolio.

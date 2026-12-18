@@ -102,6 +102,7 @@ class TrnSettlementServiceTest {
                 proposed("w").apply { status = TrnStatus.SETTLED },
                 proposed("d").apply { status = TrnStatus.SETTLED }
             )
+        whenever(cashAutoSettleService.autoSettles(trn.trnType)).thenReturn(true)
         whenever(cashAutoSettleService.findSiblings(trn)).thenReturn(legs)
 
         val removed = service.unsettle(trn)

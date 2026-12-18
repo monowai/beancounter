@@ -187,7 +187,8 @@ class PayslipFlowTest {
         payee: Payee,
         payDate: LocalDate = row.nextPayDate,
         portfolioId: String = row.portfolioId,
-        batch: String = row.id
+        batch: String = row.id,
+        salaryType: TrnType = TrnType.DEPOSIT
     ): PayslipTrns {
         fun leg(
             number: Int,
@@ -215,7 +216,7 @@ class PayslipFlowTest {
             payDate = payDate,
             trns =
                 listOf(
-                    leg(1, TrnType.INCOME, "10000", "10000"),
+                    leg(1, salaryType, "10000", "10000"),
                     leg(3, TrnType.DEDUCTION, "500", "-500")
                 )
         )
@@ -322,8 +323,27 @@ class PayslipFlowTest {
             .containsExactlyInAnyOrder("2026-01-31-1", "2026-01-31-3")
         assertThat(trns.map { it.callerRef?.batch }.toSet()).containsExactly(row.id)
         assertThat(trns.map { it.callerRef?.provider }.toSet()).containsExactly("PAYSLIP")
-        assertThat(trns.map { it.trnType }).containsExactlyInAnyOrder(TrnType.INCOME, TrnType.DEDUCTION)
+        assertThat(trns.map { it.trnType }).containsExactlyInAnyOrder(TrnType.DEPOSIT, TrnType.DEDUCTION)
         assertThat(nextPayDate(row)).isEqualTo(LocalDate.of(2026, 2, 28))
+    }
+
+    @Test
+    fun `should record a salary sent as income by an older svc-retire as a deposit`() {
+        val payee = Payee("pf-income")
+        val row = payee.schedule(LocalDate.of(2026, 4, 20))
+
+        payslipRecorder.record(legs(row, payee, salaryType = TrnType.INCOME))
+
+        val trns = payee.trns(TrnStatus.PROPOSED)
+        assertThat(trns.map { it.trnType }).containsExactlyInAnyOrder(TrnType.DEPOSIT, TrnType.DEDUCTION)
+        val salary = trns.single { it.callerRef?.callerId == "2026-04-20-1" }
+        assertThat(salary.trnType).isEqualTo(TrnType.DEPOSIT)
+        assertThat(salary.quantity).isEqualByComparingTo("10000")
+        assertThat(salary.tradeAmount).isEqualByComparingTo("10000")
+        assertThat(salary.cashAmount).isEqualByComparingTo("10000")
+        val tax = trns.single { it.callerRef?.callerId == "2026-04-20-3" }
+        assertThat(tax.quantity).isEqualByComparingTo("-500")
+        assertThat(tax.cashAmount).isEqualByComparingTo("-500")
     }
 
     @Test

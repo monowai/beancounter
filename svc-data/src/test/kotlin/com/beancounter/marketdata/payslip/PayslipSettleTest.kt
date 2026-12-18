@@ -5,6 +5,7 @@ import com.beancounter.client.ingest.FxTransactions
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.contracts.PositionMoveRequest
 import com.beancounter.common.contracts.TrnRequest
+import com.beancounter.common.contracts.TrnStatusUpdateRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.input.TrnInput
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
+import org.mockito.kotlin.clearInvocations
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
@@ -45,7 +48,9 @@ import org.springframework.test.web.servlet.ResultMatcher
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
@@ -181,7 +186,7 @@ class PayslipSettleTest {
                     payDate = payDate,
                     trns =
                         listOf(
-                            leg(ref(PayslipLegs.SALARY), TrnType.INCOME, "10000", "10000", payDate),
+                            leg(ref(PayslipLegs.SALARY), TrnType.DEPOSIT, "10000", "10000", payDate),
                             leg(ref(PayslipLegs.TAX), TrnType.DEDUCTION, "500", "-500", payDate)
                         ) +
                             listOfNotNull(
@@ -246,6 +251,75 @@ class PayslipSettleTest {
         payslip: JsonNode,
         expect: ResultMatcher = status().isOk
     ): JsonNode = call(post("${path(payslip)}/settle"), payee.token, expect)
+
+    /** A payee whose portfolio is funded from a master portfolio of their own. */
+    private fun funded(name: String): Pair<Payee, Portfolio> {
+        lateinit var master: Portfolio
+        val payee =
+            Payee(name) { helper ->
+                master =
+                    helper.portfolio(PortfolioInput("${name.uppercase()}-MASTER", "$name master", currency = SGD.code))
+                master.id
+            }
+        return payee to master
+    }
+
+    /**
+     * Every auto-settle leg under the salary leg's caller id for [payDate], whoever owns it.
+     * The tests share one database, so each test that reads this pays on a date of its own.
+     */
+    private fun sweep(payDate: LocalDate): List<Trn> =
+        trnRepository.findByCallerRefProviderAndCallerRefBatch(
+            AUTO_PROVIDER,
+            PayslipLegs.callerId(payDate, PayslipLegs.SALARY)
+        )
+
+    /**
+     * The settled pair auto-settle emitted for a salary leg recorded as INCOME, before salary
+     * became a deposit: out of the payee's portfolio, into [master]. Returns the leg ids.
+     */
+    private fun swept(
+        payee: Payee,
+        master: Portfolio,
+        payDate: LocalDate
+    ): List<String> {
+        fun leg(
+            type: TrnType,
+            portfolio: Portfolio,
+            cashAmount: String
+        ) = trnService.save(
+            portfolio,
+            TrnRequest(
+                portfolio.id,
+                listOf(
+                    payee.leg(
+                        CallerRef(
+                            AUTO_PROVIDER,
+                            PayslipLegs.callerId(payDate, PayslipLegs.SALARY),
+                            "${portfolio.id}-$type"
+                        ),
+                        type,
+                        "10000",
+                        cashAmount,
+                        payDate
+                    )
+                )
+            )
+        )
+        return (
+            leg(
+                TrnType.WITHDRAWAL,
+                payee.portfolio,
+                "-10000"
+            ) + leg(TrnType.DEPOSIT, master, "10000")
+        ).map { it.id }
+    }
+
+    /** Settled cash in a portfolio: the sum of its settled transactions' signed cash amounts. */
+    private fun cashIn(portfolioId: String): BigDecimal =
+        trnRepository
+            .findByPortfolioId(portfolioId, dateUtils.date, TrnStatus.SETTLED)
+            .fold(BigDecimal.ZERO) { total, trn -> total + trn.cashAmount }
 
     @Test
     fun `should show a scheduled payslip as proposed and a manual one as settled in history`() {
@@ -397,38 +471,137 @@ class PayslipSettleTest {
     }
 
     @Test
-    fun `should move the salary into the funding portfolio only once the payslip is settled`() {
-        lateinit var master: Portfolio
-        val payee =
-            Payee("pst-cash") { helper ->
-                master = helper.portfolio(PortfolioInput("PST-CASH-MASTER", "master", currency = SGD.code))
-                master.id
-            }
-        val scheduled = payee.scheduled()
-        val salaryCallerId = PayslipLegs.callerId(paid, PayslipLegs.SALARY)
-
-        fun transfer(): List<Trn> =
-            trnRepository.findByCallerRefProviderAndCallerRefBatch(AUTO_PROVIDER, salaryCallerId)
-
-        fun cashIn(portfolioId: String): BigDecimal =
-            trnRepository
-                .findByPortfolioId(portfolioId, dateUtils.date, TrnStatus.SETTLED)
-                .fold(BigDecimal.ZERO) { total, trn -> total + trn.cashAmount }
-        assertThat(transfer().map { it.status }).containsExactly(TrnStatus.PROPOSED, TrnStatus.PROPOSED)
+    fun `should keep the salary in the payslip's portfolio and send nothing to the funding portfolio`() {
+        val (payee, master) = funded("pst-cash")
+        val payDate = paid.minusDays(1)
+        val scheduled = payee.scheduled(payDate)
+        assertThat(sweep(payDate)).isEmpty()
         assertThat(cashIn(master.id)).isEqualByComparingTo("0")
         assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("0")
 
         settle(payee, scheduled)
 
-        val legs = transfer()
-        assertThat(legs.map { it.status }).containsExactly(TrnStatus.SETTLED, TrnStatus.SETTLED)
-        assertThat(legs.associate { it.trnType to it.portfolio.id })
-            .containsExactlyInAnyOrderEntriesOf(
-                mapOf(TrnType.WITHDRAWAL to payee.portfolio.id, TrnType.DEPOSIT to master.id)
-            )
-        // The salary reaches the funding portfolio; the payee keeps only the tax deduction.
+        // A payslip names its portfolio and account: the salary less the tax stays there.
+        assertThat(sweep(payDate)).isEmpty()
+        assertThat(cashIn(master.id)).isEqualByComparingTo("0")
+        assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("9500")
+    }
+
+    @Test
+    fun `should take a swept salary back from the funding portfolio when its payslip is deleted`() {
+        val (payee, master) = funded("pst-swept-delete")
+        val (other, otherMaster) = funded("pst-swept-other")
+        val payDate = paid.minusDays(2)
+        val scheduled = payee.scheduled(payDate)
+        settle(payee, scheduled)
+        settle(other, other.scheduled(payDate))
+        val swept = swept(payee, master, payDate)
+        val otherSwept = swept(other, otherMaster, payDate)
         assertThat(cashIn(master.id)).isEqualByComparingTo("10000")
         assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("-500")
+        clearInvocations(cacheInvalidationProducer)
+
+        call(delete(path(scheduled)), payee.token)
+
+        assertThat(sweep(payDate).map { it.id })
+            .doesNotContainAnyElementsOf(swept)
+            .containsExactlyInAnyOrderElementsOf(otherSwept)
+        assertThat(cashIn(master.id)).isEqualByComparingTo("0")
+        assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("0")
+        assertThat(cashIn(otherMaster.id)).isEqualByComparingTo("10000")
+        verify(cacheInvalidationProducer).sendTransactionEvent(master.id, payDate)
+    }
+
+    @Test
+    fun `should take a swept salary back from the funding portfolio when its payslip is amended`() {
+        val (payee, master) = funded("pst-swept-amend")
+        val payDate = paid.minusDays(3)
+        val scheduled = payee.scheduled(payDate)
+        settle(payee, scheduled)
+        swept(payee, master, payDate)
+        clearInvocations(cacheInvalidationProducer)
+
+        call(
+            put(path(scheduled)),
+            payee.token,
+            body =
+                mapOf(
+                    "portfolioId" to payee.portfolio.id,
+                    "cashAssetId" to payee.cash.id,
+                    "tradeDate" to payDate.toString(),
+                    "grossSalary" to BigDecimal("12000"),
+                    "tax" to BigDecimal("800")
+                )
+        )
+
+        assertThat(sweep(payDate)).isEmpty()
+        assertThat(cashIn(master.id)).isEqualByComparingTo("0")
+        assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("11200")
+        verify(cacheInvalidationProducer).sendTransactionEvent(master.id, payDate)
+    }
+
+    @Test
+    fun `should take a swept salary back from the funding portfolio when its salary is unsettled`() {
+        val (payee, master) = funded("pst-swept-unsettle")
+        val payDate = paid.minusDays(4)
+        val scheduled = payee.scheduled(payDate)
+        settle(payee, scheduled)
+        val swept = swept(payee, master, payDate)
+        val salary = payee.legs(TrnStatus.SETTLED).single { it.trnType == TrnType.DEPOSIT }
+        clearInvocations(cacheInvalidationProducer)
+
+        val unsettled =
+            call(
+                patch("/trns/${salary.id}/status"),
+                payee.token,
+                body = TrnStatusUpdateRequest(TrnStatus.PROPOSED)
+            )
+
+        assertThat(unsettled.path("siblings").toList().map { it.asString() }).containsExactlyInAnyOrderElementsOf(swept)
+        assertThat(sweep(payDate)).isEmpty()
+        assertThat(cashIn(master.id)).isEqualByComparingTo("0")
+        assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("-500")
+        verify(cacheInvalidationProducer).sendTransactionEvent(master.id, payDate)
+
+        settle(payee, scheduled)
+
+        assertThat(sweep(payDate)).isEmpty()
+        assertThat(cashIn(master.id)).isEqualByComparingTo("0")
+        assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("9500")
+    }
+
+    @Test
+    fun `should keep a proposed payslip out of the earmarked cash feed`() {
+        val payee = Payee("pst-earmark")
+        payee.scheduled()
+        trnService.save(
+            payee.portfolio,
+            TrnRequest(
+                payee.portfolio.id,
+                listOf(
+                    payee.leg(
+                        CallerRef("TEST", "pst-earmark", "deposit"),
+                        TrnType.DEPOSIT,
+                        "100",
+                        "100",
+                        paid,
+                        TrnStatus.PROPOSED
+                    )
+                )
+            )
+        )
+        assertThat(payee.legs(TrnStatus.PROPOSED).map { it.trnType }).contains(TrnType.DEPOSIT)
+        val plainDeposit = payee.proposedIds() - payee.legs(TrnStatus.PROPOSED).map { it.id }.toSet()
+        assertThat(plainDeposit).hasSize(1)
+
+        val earmarked =
+            call(get("/trns/portfolio/${payee.portfolio.id}/proposed-cash"), payee.token)
+                .path("data")
+                .path("trns")
+                .toList()
+                .map { it.path("id").asString() }
+
+        assertThat(earmarked).containsExactlyElementsOf(plainDeposit)
     }
 
     @Test

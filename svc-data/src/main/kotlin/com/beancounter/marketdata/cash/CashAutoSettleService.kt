@@ -189,6 +189,23 @@ class CashAutoSettleService(
         )
     }
 
+    /** True when a trn of [trnType] moves cash to or from a funding portfolio. */
+    fun autoSettles(trnType: TrnType): Boolean = trnType in triggerTypes
+
+    /**
+     * Deletes the pair an earlier auto-settle emitted for [parent], and returns it. For a parent
+     * no later write would reconcile: a payslip's salary was swept to the funding portfolio
+     * while it was INCOME, and as a DEPOSIT it does not auto-settle. Only legs in the portfolios
+     * of the parent's owner are removed, so the cash returns to the parent's portfolio and no
+     * one else's legs under the same caller id are touched.
+     */
+    fun removeSiblings(parent: Trn): List<Trn> {
+        val ownerId = parent.portfolio.owner.id
+        val siblings = findSiblings(parent).filter { it.portfolio.owner.id == ownerId }
+        if (siblings.isNotEmpty()) trnRepository.deleteAll(siblings)
+        return siblings
+    }
+
     /**
      * The funding portfolio that settles [trade]'s cash, or null when the trade type does not
      * auto-settle, no funding portfolio is configured, or the trade sits in the funding portfolio.

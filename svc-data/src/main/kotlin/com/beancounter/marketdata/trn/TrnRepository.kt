@@ -381,7 +381,9 @@ interface TrnRepository :
     /**
      * PROPOSED DEPOSIT / WITHDRAWAL legs for a portfolio, bounded to those due on
      * or before [asAt]. Feeds the "earmarked cash" figure: cash reserved by
-     * unsettled cash legs that will move a cash asset once they settle.
+     * unsettled cash legs that will move a cash asset once they settle. The legs of
+     * [excludeProvider] are left out: a proposed payslip's salary is a DEPOSIT, and
+     * earmarking it would show the gross, because its DEDUCTION legs are not read here.
      */
     @Query(
         "select t from Trn t " +
@@ -393,11 +395,13 @@ interface TrnRepository :
             "com.beancounter.common.model.TrnType.DEPOSIT, " +
             "com.beancounter.common.model.TrnType.WITHDRAWAL) " +
             "and t.tradeDate <= ?2 " +
+            "and (t.callerRef.provider is null or t.callerRef.provider <> ?3) " +
             "order by t.tradeDate asc, t.createdAt asc"
     )
     fun findProposedCashLegs(
         portfolioId: String,
-        asAt: java.time.LocalDate
+        asAt: java.time.LocalDate,
+        excludeProvider: String
     ): Collection<Trn>
 
     /**

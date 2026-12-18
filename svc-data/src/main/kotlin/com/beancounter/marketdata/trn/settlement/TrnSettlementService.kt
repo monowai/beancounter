@@ -225,16 +225,29 @@ class TrnSettlementService(
      * moves in sync with the parent, flip the parent SETTLED→PROPOSED, persist.
      * Returns the affected cash legs. The legs stay linked (not deleted) and
      * re-settle to SETTLED when the parent settles again.
+     *
+     * A trn whose type does not auto-settle is the exception: nothing would settle its
+     * legs again, so they are deleted. Only a payslip salary has such legs, emitted while
+     * salary was recorded as INCOME and swept to the funding portfolio.
      */
     fun unsettle(trn: Trn): List<Trn> {
-        val siblings = trnChangeEffects.cashLegs(trn)
+        val siblings =
+            if (trnChangeEffects.autoSettles(trn)) {
+                reverted(trnChangeEffects.cashLegs(trn))
+            } else {
+                trnChangeEffects.dropCashLegs(trn)
+            }
+        trn.status = TrnStatus.PROPOSED
+        trnRepository.save(trn)
+        return siblings
+    }
+
+    private fun reverted(siblings: List<Trn>): List<Trn> {
         if (siblings.isNotEmpty()) {
             siblings.forEach { it.status = TrnStatus.PROPOSED }
             trnRepository.saveAll(siblings)
-            log.info("Unsettle of {} reverted {} auto-settled cash leg(s) to PROPOSED", trn.id, siblings.size)
+            log.info("Unsettle reverted {} auto-settled cash leg(s) to PROPOSED", siblings.size)
         }
-        trn.status = TrnStatus.PROPOSED
-        trnRepository.save(trn)
         return siblings
     }
 

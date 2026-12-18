@@ -45,27 +45,19 @@ class OffMarketPrices(
         requireOwner(asset)
         // Only a positive close is a price; zero (at any scale) or negative writes nothing.
         val writes = asset.market.code == PrivateMarketDataProvider.ID && closePrice.signum() > 0
-        if (writes) {
-            // PRIVATE has no exchange clock: the date is the owner's, so it is judged against
-            // the earliest zone, never the service's.
-            if (DateUtils.isFutureEverywhere(date)) {
-                throw BusinessException("Price date $date is in the future")
-            }
-            // The owner has stated the value as at this date. Stamped before the price row is
-            // read: the stamp clears the persistence context, and the row returned must stay managed.
-            assetRepository.stampValuedAt(listOf(asset.id), date)
+        if (!writes) {
+            return marketDataRepo.findByAssetIdAndPriceDate(asset.id, date)
         }
-        val existing =
-            marketDataRepo.findByAssetIdAndPriceDate(
-                asset.id,
-                date
-            )
-
-        if (writes) {
-            return handlePrivateMarketPrice(asset, closePrice, date, existing)
+        // PRIVATE has no exchange clock: the date is the owner's, so it is judged against
+        // the earliest zone, never the service's.
+        if (DateUtils.isFutureEverywhere(date)) {
+            throw BusinessException("Price date $date is in the future")
         }
-
-        return existing
+        // Stamped before the price row is read: the stamp clears the persistence context,
+        // and the row returned must stay managed.
+        assetRepository.stampValuedAt(listOf(asset.id), date)
+        val existing = marketDataRepo.findByAssetIdAndPriceDate(asset.id, date)
+        return handlePrivateMarketPrice(asset, closePrice, date, existing)
     }
 
     /** An asset that has an owner takes a price from that owner alone. */

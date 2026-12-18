@@ -186,7 +186,9 @@ class AssetSerialization {
             "owner",
             "expectedReturnRate",
             "priceSymbol",
-            "includeInPerformance"
+            "includeInPerformance",
+            "institutionId",
+            "skipValuation"
         )
     }
 

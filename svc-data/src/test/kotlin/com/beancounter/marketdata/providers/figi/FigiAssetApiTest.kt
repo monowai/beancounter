@@ -414,7 +414,9 @@ class FigiAssetApiTest {
                 "sector",
                 "industry",
                 "expectedReturnRate",
-                "classificationCheckedAt"
+                "classificationCheckedAt",
+                "institutionId",
+                "valuedAt"
             ).isNotNull
     }
 

@@ -375,6 +375,40 @@ class UserPreferencesServiceTest {
         assertThat(userPreferencesService.getOrCreate(user).defaultMarket).isEqualTo("US")
     }
 
+    @Test
+    fun `should store a valuation stale window at either end of its range`() {
+        val user = createAndAuthenticateUser("prefs-stale-range@email.com")
+
+        val shortest = userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = 1))
+        assertThat(shortest.valuationStaleDays).isEqualTo(1)
+        val longest = userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = 365))
+        assertThat(longest.valuationStaleDays).isEqualTo(365)
+    }
+
+    @Test
+    fun `should reject a valuation stale window outside its range`() {
+        val user = createAndAuthenticateUser("prefs-stale-bad@email.com")
+        userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = 45))
+
+        assertThatThrownBy { userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = 0)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = 366)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(userPreferencesService.getOrCreate(user).valuationStaleDays).isEqualTo(45)
+    }
+
+    @Test
+    fun `should leave the valuation stale window when a request omits it`() {
+        val user = createAndAuthenticateUser("prefs-stale-leave@email.com")
+        assertThat(userPreferencesService.getOrCreate(user).valuationStaleDays).isNull()
+        userPreferencesService.update(user, UserPreferencesRequest(valuationStaleDays = 14))
+
+        val updated = userPreferencesService.update(user, UserPreferencesRequest(preferredName = "Sam"))
+
+        assertThat(updated.valuationStaleDays).isEqualTo(14)
+    }
+
     private fun createAndAuthenticateUser(email: String): SystemUser {
         val user = SystemUser(email = email, auth0 = "auth0-$email")
         authUtilService.authenticate(user, AuthUtilService.AuthProvider.AUTH0)

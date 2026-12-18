@@ -20,16 +20,17 @@ class PayslipSettlement(
 ) {
     /**
      * Settles every PROPOSED leg of the payslip, each portfolio's legs through
-     * [TrnSettlementService.settleTransactions]. An already settled payslip is returned as it
-     * is. Refused (400), with nothing settled, when a leg cannot settle yet.
+     * [TrnSettlementService.settleTransactions]: a position move can leave the cash legs and
+     * the CPF leg in different portfolios. An already settled payslip is returned as it is.
+     * Refused (400), with nothing settled, when a leg cannot settle yet.
      */
     fun settle(key: PayslipKey): Payslip {
         val legs = payslipAccess.writableLegs(key)
-        legs
-            .filter { it.status == TrnStatus.PROPOSED }
+        val proposed = legs.filter { it.status == TrnStatus.PROPOSED }
+        proposed
             .groupBy({ it.portfolio.id }, { it.id })
             .forEach { (portfolioId, trnIds) -> trnSettlementService.settleTransactions(portfolioId, trnIds) }
-        if (legs.any { it.status == TrnStatus.PROPOSED }) {
+        if (proposed.any { it.status == TrnStatus.PROPOSED }) {
             throw BusinessException("This payslip cannot be settled yet")
         }
         return PayslipLegs.toPayslip(key.batch, key.payDate, legs)

@@ -228,7 +228,8 @@ class TrnSettlementService(
      *
      * A trn whose type does not auto-settle is the exception: nothing would settle its
      * legs again, so they are deleted. Only a payslip salary has such legs, emitted while
-     * salary was recorded as INCOME and swept to the funding portfolio.
+     * salary was recorded as INCOME and swept to the funding portfolio. Deleting them needs
+     * write access to the trn's portfolio (403 otherwise); view access is enough to reach here.
      */
     fun unsettle(trn: Trn): List<Trn> {
         val siblings =

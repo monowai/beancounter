@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.cash
 
 import com.beancounter.common.contracts.TrnRequest
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
@@ -198,11 +199,22 @@ class CashAutoSettleService(
      * while it was INCOME, and as a DEPOSIT it does not auto-settle. Only legs in the portfolios
      * of the parent's owner are removed, so the cash returns to the parent's portfolio and no
      * one else's legs under the same caller id are touched.
+     *
+     * Deleting needs write access to the parent's portfolio: [mayWrite] answers for the caller,
+     * and when it refuses nothing is deleted and [ForbiddenException] is thrown. Some callers
+     * get here with view access only, so the check sits with the delete.
      */
-    fun removeSiblings(parent: Trn): List<Trn> {
+    fun removeSiblings(
+        parent: Trn,
+        mayWrite: (Portfolio) -> Boolean
+    ): List<Trn> {
         val ownerId = parent.portfolio.owner.id
         val siblings = findSiblings(parent).filter { it.portfolio.owner.id == ownerId }
-        if (siblings.isNotEmpty()) trnRepository.deleteAll(siblings)
+        if (siblings.isEmpty()) return siblings
+        if (!mayWrite(parent.portfolio)) {
+            throw ForbiddenException("You cannot change portfolio ${parent.portfolio.code}")
+        }
+        trnRepository.deleteAll(siblings)
         return siblings
     }
 

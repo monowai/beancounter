@@ -12,6 +12,9 @@ import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareAccessLevel
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
@@ -25,6 +28,8 @@ import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
+import com.beancounter.marketdata.trn.SettleTransactionsRequest
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import com.beancounter.marketdata.utils.BcMvcHelper
@@ -93,6 +98,9 @@ class PayslipSettleTest {
 
     @Autowired
     private lateinit var trnRepository: TrnRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
 
     @Autowired
     private lateinit var trnService: TrnService
@@ -568,6 +576,84 @@ class PayslipSettleTest {
         assertThat(sweep(payDate)).isEmpty()
         assertThat(cashIn(master.id)).isEqualByComparingTo("0")
         assertThat(cashIn(payee.portfolio.id)).isEqualByComparingTo("9500")
+    }
+
+    /** A settled payslip with a swept salary, and a user holding a read-only share of its portfolio. */
+    private inner class SharedReadOnly(
+        name: String,
+        val payDate: LocalDate
+    ) {
+        private val funded = funded(name)
+        val payee: Payee = funded.first
+        val viewer = Payee("$name-viewer")
+        val payslip: JsonNode = payee.scheduled(payDate).also { settle(payee, it) }
+        val swept: List<String> = swept(payee, funded.second, payDate)
+        val salary: Trn get() = payee.legs(TrnStatus.SETTLED).single { it.trnType == TrnType.DEPOSIT }
+
+        init {
+            portfolioShareRepository.save(
+                PortfolioShare(
+                    portfolio = payee.portfolio,
+                    sharedWith = viewer.portfolio.owner,
+                    accessLevel = ShareAccessLevel.VIEW,
+                    status = ShareStatus.ACTIVE,
+                    createdBy = payee.portfolio.owner
+                )
+            )
+            // The share is real: the viewer reads the payslip.
+            assertThat(call(get(path(payslip)), viewer.token).path("data").path("status").asString())
+                .isEqualTo("SETTLED")
+        }
+
+        fun assertUntouched() {
+            assertThat(payee.legs(TrnStatus.SETTLED)).hasSize(2)
+            assertThat(payee.legs(TrnStatus.PROPOSED)).isEmpty()
+            val sweep = sweep(payDate)
+            assertThat(sweep.map { it.id }).containsExactlyInAnyOrderElementsOf(swept)
+            assertThat(sweep.map { it.status }).containsOnly(TrnStatus.SETTLED)
+        }
+    }
+
+    @Test
+    fun `should refuse a read-only viewer who unsettles a swept salary and leave it and its sweep settled`() {
+        val shared = SharedReadOnly("pst-view-unsettle", paid.minusDays(5))
+
+        call(
+            patch("/trns/${shared.salary.id}/status"),
+            shared.viewer.token,
+            status().isForbidden,
+            TrnStatusUpdateRequest(TrnStatus.PROPOSED)
+        )
+        shared.assertUntouched()
+
+        call(
+            post("/trns/portfolio/${shared.payee.portfolio.id}/unsettle"),
+            shared.viewer.token,
+            status().isForbidden,
+            SettleTransactionsRequest(listOf(shared.salary.id))
+        )
+        shared.assertUntouched()
+    }
+
+    @Test
+    fun `should refuse a read-only viewer who amends or deletes a swept payslip and leave its sweep settled`() {
+        val shared = SharedReadOnly("pst-view-amend", paid.minusDays(6))
+
+        call(
+            put(path(shared.payslip)),
+            shared.viewer.token,
+            status().isForbidden,
+            mapOf(
+                "portfolioId" to shared.payee.portfolio.id,
+                "cashAssetId" to shared.payee.cash.id,
+                "tradeDate" to shared.payDate.toString(),
+                "grossSalary" to BigDecimal("1")
+            )
+        )
+        shared.assertUntouched()
+
+        call(delete(path(shared.payslip)), shared.viewer.token, status().isForbidden)
+        shared.assertUntouched()
     }
 
     @Test

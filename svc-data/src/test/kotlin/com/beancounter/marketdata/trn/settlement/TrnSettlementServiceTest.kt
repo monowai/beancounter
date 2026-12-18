@@ -47,7 +47,7 @@ class TrnSettlementServiceTest {
             TrnSettlementService(
                 trnRepository,
                 fxTransactions,
-                TrnChangeEffects(cashAutoSettleService, org.mockito.kotlin.mock()),
+                TrnChangeEffects(cashAutoSettleService, org.mockito.kotlin.mock(), org.mockito.kotlin.mock()),
                 org.mockito.kotlin.mock(),
                 org.mockito.kotlin.mock(),
                 org.mockito.kotlin.mock()

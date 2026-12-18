@@ -56,9 +56,10 @@ class TrnSettlementController(
         description = """
             Change a transaction's status (e.g. SETTLED → PROPOSED to Unsettle).
             For Unsettle, the response includes the ids of any auto-settled
-            sibling transactions (the WITHDRAWAL + DEPOSIT cash legs) so the
-            UI can prompt the user to delete them. The server does NOT
-            cascade.
+            sibling transactions (the WITHDRAWAL + DEPOSIT cash legs). They are
+            reverted to PROPOSED with the transaction. For a transaction whose
+            type does not auto-settle they are deleted instead, which needs write
+            access (403 otherwise), and the ids say only what to refresh.
         """
     )
     fun updateStatus(
@@ -286,9 +287,11 @@ class TrnSettlementController(
     @Operation(
         summary = "Unsettle settled transactions",
         description = """
-            Reverts SETTLED transactions to PROPOSED, cascade-deleting each one's
-            auto-emitted cash legs (same per-trn core as single Unsettle). Non-SETTLED
-            or missing ids are skipped, never aborting the batch.
+            Reverts SETTLED transactions to PROPOSED, and each one's auto-emitted cash
+            legs with it (same per-trn core as single Unsettle). Non-SETTLED or missing
+            ids are skipped, never aborting the batch. A transaction whose cash legs must
+            be deleted by a caller without write access is refused (403) and the whole
+            batch is rolled back.
         """
     )
     @ApiResponses(

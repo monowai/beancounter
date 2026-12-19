@@ -6,11 +6,8 @@ import com.beancounter.auth.model.Registration
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
-import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
-import com.beancounter.marketdata.Constants.Companion.EUR
-import com.beancounter.marketdata.Constants.Companion.SGD
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
@@ -155,10 +152,10 @@ internal class InstitutionControllerTest {
 
     private fun list(
         caller: RequestPostProcessor,
-        assetId: String? = null
+        country: String? = null
     ): String =
         mockMvc
-            .perform(get(INSTITUTIONS).with(caller).apply { assetId?.let { param("assetId", it) } })
+            .perform(get(INSTITUTIONS).with(caller).apply { country?.let { param("country", it) } })
             .andExpect(status().isOk)
             .andReturn()
             .response.contentAsString
@@ -182,8 +179,7 @@ internal class InstitutionControllerTest {
         user: SystemUser,
         code: String,
         institutionId: String?,
-        valuedAt: LocalDate? = null,
-        currency: Currency = USD
+        valuedAt: LocalDate? = null
     ): Asset {
         val asset =
             assetService
@@ -192,7 +188,7 @@ internal class InstitutionControllerTest {
                         mapOf(
                             code to
                                 AssetInput
-                                    .toAccount(currency, code, "Account $code", user.id)
+                                    .toAccount(USD, code, "Account $code", user.id)
                                     .copy(institutionId = institutionId)
                         )
                     )
@@ -645,11 +641,10 @@ internal class InstitutionControllerTest {
     }
 
     @Test
-    fun `should list used first, then the asset's country, then other countries, then none`() {
+    fun `should list used first, then the named country, then other countries, then none`() {
         val user = login("inst-country-order")
         val used = create(user, "Zed Used Bank", "US")
         account(user, "INST-CTRY-USED", used)
-        val home = account(user, "INST-CTRY-HOME", null, currency = SGD)
         val sgB = create(user, "beta Bank", "SG")
         val sgA = shared("Alpha Bank", "SG")
         val us = create(user, "Aardvark Bank", "US")
@@ -658,7 +653,9 @@ internal class InstitutionControllerTest {
         val none = shared("Aaa No Country Bank", null)
         val ours = listOf(used, sgB, sgA.id, us, gb, au, none.id)
 
-        assertThat(ids(list(asUser(user), home.id), ours))
+        assertThat(ids(list(asUser(user), "SG"), ours))
+            .containsExactly(used, sgA.id, sgB, au, gb, us, none.id)
+        assertThat(ids(list(asUser(user), " sg "), ours))
             .containsExactly(used, sgA.id, sgB, au, gb, us, none.id)
         assertThat(ids(list(asUser(user)), ours))
             .containsExactly(used, au, gb, sgA.id, sgB, us, none.id)
@@ -666,27 +663,14 @@ internal class InstitutionControllerTest {
     }
 
     @Test
-    fun `should give no country first for an asset whose currency names none`() {
-        val user = login("inst-country-euro")
-        val euro = account(user, "INST-CTRY-EUR", null, currency = EUR)
-        val gb = create(user, "Euro Kilo Bank", "GB")
-        val au = create(user, "Euro Mike Bank", "AU")
+    fun `should return 400 ordering by a country that is not an ISO code`() {
+        val user = login("inst-country-bad-order")
 
-        assertThat(ids(list(asUser(user), euro.id), listOf(gb, au))).containsExactly(au, gb)
-    }
-
-    @Test
-    fun `should return 404 ordering by another user's asset or one that does not exist`() {
-        val victim = login("inst-country-victim")
-        val theirs = account(victim, "INST-CTRY-VICTIM", null, currency = SGD)
-        val user = login("inst-country-snoop")
-
-        mockMvc
-            .perform(get(INSTITUTIONS).with(asUser(user)).param("assetId", theirs.id))
-            .andExpect(status().isNotFound)
-        mockMvc
-            .perform(get(INSTITUTIONS).with(asUser(user)).param("assetId", "no-such-asset"))
-            .andExpect(status().isNotFound)
+        listOf("ZZ", "SGP", "S", " ").forEach {
+            mockMvc
+                .perform(get(INSTITUTIONS).with(asUser(user)).param("country", it))
+                .andExpect(status().isBadRequest)
+        }
     }
 
     @Test

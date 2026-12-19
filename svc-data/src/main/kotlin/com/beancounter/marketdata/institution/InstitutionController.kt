@@ -30,14 +30,14 @@ class InstitutionController(
     private val institutionService: InstitutionService,
     private val systemUserService: SystemUserService
 ) {
-    /** [assetId], an asset the caller owns, puts its country's institutions first after the used ones. */
+    /** [country], an ISO 3166 alpha-2 code in any case, puts its institutions first after the used ones. */
     @GetMapping
     fun getInstitutions(
-        @RequestParam(required = false) assetId: String?,
+        @RequestParam(required = false) country: String?,
         authentication: Authentication
     ): InstitutionsResponse =
         InstitutionsResponse(
-            institutionService.list(systemUserService.getOrThrow(), isAdmin(authentication), assetId)
+            institutionService.list(systemUserService.getOrThrow(), isAdmin(authentication), country)
         )
 
     /** 201 for an institution this call made, 200 for one that already had the name. */

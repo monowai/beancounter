@@ -23,6 +23,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.Constants.Companion.EUR
 import com.beancounter.marketdata.Constants.Companion.NASDAQ
 import com.beancounter.marketdata.Constants.Companion.NZD
 import com.beancounter.marketdata.Constants.Companion.USD
@@ -347,6 +348,20 @@ internal class ValuationControllerTest {
             .containsEntry("currency", NZD.code)
             .containsEntry("institutionName", "beta Funds")
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)
+    }
+
+    @Test
+    fun `should give each listed asset the country its currency names, and null for one that names none`() {
+        val user = login("val-country")
+        val us = owned(user, "VAL-CTRY-US", name = "A Dollar")
+        val nz = owned(user, "VAL-CTRY-NZ", AssetCategory.MUTUAL_FUND, NZD, "B Kiwi")
+        val euro = owned(user, "VAL-CTRY-EUR", currency = EUR, name = "C Euro")
+
+        val body = valuations(user)
+
+        assertThat(row(body, us)).containsEntry("country", "US")
+        assertThat(row(body, nz)).containsEntry("country", "NZ")
+        assertThat(row(body, euro)).containsEntry("country", null)
     }
 
     @Test
@@ -860,9 +875,20 @@ internal class ValuationControllerTest {
                     "code" to "MISS-ACC",
                     "name" to "zeta account",
                     "category" to AssetCategory.ACCOUNT,
-                    "currency" to NZD.code
+                    "currency" to NZD.code,
+                    "country" to "NZ"
                 )
             )
+    }
+
+    @Test
+    fun `should give a null country to an asset missing an institution whose currency names none`() {
+        val user = login("miss-country")
+        val euro = owned(user, "MISS-CTRY-EUR", currency = EUR, name = "Euro Account")
+
+        assertThat(JsonPath.read<Map<String, Any>>(missing(user), "$.data.assets[0]"))
+            .containsEntry("assetId", euro.id)
+            .containsEntry("country", null)
     }
 
     @Test

@@ -24,26 +24,18 @@ class InstitutionService(
     /**
      * The shared institutions and the caller's own. The ones the caller's assets name come
      * first, the most recently valued leading and the never valued last. The rest follow by
-     * country: the country of [assetId], an asset the caller owns, first when it is given and
-     * its currency names one; then the others by code; those with no country last. Within a
-     * country they go by name, without regard to case.
+     * country: [country], an ISO 3166 alpha-2 code in any case, first when it is given; then
+     * the others by code; those with no country last. Within a country they go by name,
+     * without regard to case.
      */
     fun list(
         caller: SystemUser,
         admin: Boolean,
-        assetId: String? = null
+        country: String? = null
     ): List<InstitutionView> {
+        val home = country?.let { validCountry(it) }
         val use: Map<String, LocalDate?> =
             assetRepository.findInstitutionUse(caller.id).associate { it.institutionId to it.lastValued }
-        // Another user's asset is as good as absent.
-        val home =
-            assetId?.let { id ->
-                CountryOfCurrency.of(
-                    assetRepository
-                        .findByIdAndSystemUserId(id, caller.id)
-                        .orElseThrow { NotFoundException("Asset not found: $id") }
-                )
-            }
         return institutionRepository
             .findVisible(caller.id)
             .sortedWith(
@@ -247,7 +239,7 @@ class InstitutionService(
 
         private fun notFound(id: String) = "Institution not found: $id"
 
-        // The asset's own country, then the other countries, then none.
+        // The named country, then the other countries, then none.
         private fun countryRank(
             country: String?,
             home: String?

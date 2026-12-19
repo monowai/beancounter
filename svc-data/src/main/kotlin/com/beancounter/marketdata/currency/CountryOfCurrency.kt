@@ -1,6 +1,5 @@
 package com.beancounter.marketdata.currency
 
-import com.beancounter.common.model.Asset
 import java.util.Locale
 
 /**
@@ -40,9 +39,6 @@ object CountryOfCurrency {
 
     /** The one country [currencyCode] names, or null when it names none or several. */
     fun of(currencyCode: String): String? = byCurrency[currencyCode.uppercase()]
-
-    /** The one country an asset's currency names: its accounting type's, else its market's. */
-    fun of(asset: Asset): String? = of((asset.accountingType?.currency ?: asset.market.currency).code)
 
     /** [code] trimmed and upper-cased when it is an ISO 3166 alpha-2 country, else null. */
     fun isoCountry(code: String?): String? = code?.trim()?.uppercase()?.takeIf { it in isoCountries }

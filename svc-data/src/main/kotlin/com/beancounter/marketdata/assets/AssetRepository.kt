@@ -425,12 +425,6 @@ interface AssetRepository : JpaRepository<Asset, String> {
         @Param("ownerId") ownerId: String
     ): List<InstitutionUse>
 
-    /** The asset [id] when [ownerId] owns it; another user's is as good as absent. */
-    fun findByIdAndSystemUserId(
-        id: String,
-        ownerId: String
-    ): Optional<Asset>
-
     /** Whether any of the owner's assets names the institution. */
     fun existsByInstitutionIdAndSystemUserId(
         institutionId: String,

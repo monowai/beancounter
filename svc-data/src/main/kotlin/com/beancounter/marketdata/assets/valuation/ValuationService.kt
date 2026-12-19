@@ -7,6 +7,7 @@ import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.currency.CountryOfCurrency
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.SystemUserService
@@ -93,7 +94,8 @@ class ValuationService(
                         code = identity.code,
                         name = identity.name,
                         category = identity.category,
-                        currency = identity.currency
+                        currency = identity.currency,
+                        country = identity.country
                     )
                 }
         return MissingInstitutions(count = assets.size, assets = assets)
@@ -139,6 +141,7 @@ class ValuationService(
             name = identity.name,
             category = identity.category,
             currency = identity.currency,
+            country = identity.country,
             institutionId = asset.institutionId,
             institutionName = asset.institutionId?.let { institutionNames[it] },
             valuedAt = valuedAt,
@@ -147,22 +150,25 @@ class ValuationService(
         )
     }
 
-    /** How a client names an owned asset: code, name, category and currency. */
+    /** How a client names an owned asset: code, name, category, currency and its country. */
     private data class Identity(
         val code: String,
         val name: String,
         val category: String,
-        val currency: String
+        val currency: String,
+        val country: String?
     )
 
     private fun identity(asset: Asset): Identity {
         // Every asset here is owned, so the owner prefix is known to be there: no length guess.
         val code = AssetTraits.ownedCode(asset.code)
+        val currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
         return Identity(
             code = code,
             name = asset.name ?: code,
             category = asset.category.uppercase(),
-            currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
+            currency = currency,
+            country = CountryOfCurrency.of(currency)
         )
     }
 

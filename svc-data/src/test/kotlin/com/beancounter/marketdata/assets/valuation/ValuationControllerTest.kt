@@ -9,11 +9,16 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.AssetTraits
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.Market
+import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Status
 import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.NASDAQ
 import com.beancounter.marketdata.Constants.Companion.NZD
@@ -22,9 +27,11 @@ import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.institution.InstitutionRepository
+import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.price.OffMarketPrices
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.UserPreferencesService
+import com.beancounter.marketdata.trn.TrnRepository
 import com.jayway.jsonpath.JsonPath
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -45,10 +52,12 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 
 private const val VALUATIONS = "/assets/valuations"
 private const val DEFAULT_STALE_DAYS = 30
 private const val MAX_CONFIRM = 500
+private const val HELD_SINCE_DAYS = 400L
 
 /**
  * Which of the caller's user-valued assets are due for revaluation, and confirming
@@ -73,6 +82,12 @@ internal class ValuationControllerTest {
 
     @Autowired
     private lateinit var institutionRepository: InstitutionRepository
+
+    @Autowired
+    private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var trnRepository: TrnRepository
 
     @Autowired
     private lateinit var userPreferencesService: UserPreferencesService
@@ -101,6 +116,23 @@ internal class ValuationControllerTest {
         category: String = AssetCategory.ACCOUNT,
         currency: Currency = USD,
         name: String = "Asset $code",
+        institutionId: String? = null,
+        held: Boolean = true
+    ): Asset {
+        val asset = unheld(owner, code, category, currency, name, institutionId)
+        if (held) {
+            trn(portfolio(owner), asset)
+        }
+        return asset
+    }
+
+    /** An owned asset no portfolio holds: no trn names it. */
+    private fun unheld(
+        owner: SystemUser,
+        code: String,
+        category: String = AssetCategory.ACCOUNT,
+        currency: Currency = USD,
+        name: String = "Asset $code",
         institutionId: String? = null
     ): Asset =
         assetService
@@ -121,6 +153,39 @@ internal class ValuationControllerTest {
                 )
             ).data
             .getValue(code)
+
+    /** The owner's portfolio of that code, made on first use. */
+    private fun portfolio(
+        owner: SystemUser,
+        code: String = "main",
+        active: Boolean = true
+    ): Portfolio {
+        val id = "${owner.id}-$code"
+        return portfolioRepository
+            .findById(id)
+            .orElseGet { portfolioRepository.save(Portfolio(id = id, active = active, currency = USD, owner = owner)) }
+    }
+
+    /** A trn in [asset], or settling through it when [settles] names the asset traded. */
+    private fun trn(
+        portfolio: Portfolio,
+        asset: Asset,
+        trnType: TrnType = TrnType.DEPOSIT,
+        tradeDate: LocalDate = today.minusDays(HELD_SINCE_DAYS),
+        status: TrnStatus = TrnStatus.SETTLED,
+        settles: Asset? = null
+    ): Trn =
+        trnRepository.save(
+            Trn(
+                trnType = trnType,
+                tradeDate = tradeDate,
+                asset = settles ?: asset,
+                callerRef = CallerRef("VAL", portfolio.id, UUID.randomUUID().toString()),
+                cashAsset = if (settles == null) null else asset,
+                portfolio = portfolio,
+                status = status
+            )
+        )
 
     private fun valued(
         asset: Asset,
@@ -330,6 +395,90 @@ internal class ValuationControllerTest {
 
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(account.id)
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should leave out an asset no portfolio holds and not count it as due`() {
+        val user = login("val-unheld")
+        val held = owned(user, "VAL-UNHELD-KEPT")
+        unheld(user, "VAL-UNHELD-GONE")
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(held.id)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should list an account that only settles another trn`() {
+        val user = login("val-settles")
+        val account = unheld(user, "VAL-SETTLES")
+        val equity = assetRepository.save(Asset(code = "VAL-SETTLES-EQ", id = "val-settles-eq", market = NASDAQ))
+        trn(portfolio(user), account, TrnType.BUY, settles = equity)
+
+        assertThat(listedIds(user)).containsExactly(account.id)
+    }
+
+    @Test
+    fun `should leave out an asset held only in an inactive portfolio`() {
+        val user = login("val-inactive")
+        val account = unheld(user, "VAL-INACTIVE")
+        trn(portfolio(user, "closed", active = false), account)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).isEmpty()
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(0)
+    }
+
+    @Test
+    fun `should leave out an asset whose only trn is dated after today`() {
+        val user = login("val-future")
+        val account = unheld(user, "VAL-FUTURE")
+        trn(portfolio(user), account, tradeDate = today.plusDays(1))
+
+        assertThat(listedIds(user)).isEmpty()
+    }
+
+    @Test
+    fun `should list an asset whose first trn is dated today`() {
+        val user = login("val-today")
+        val account = unheld(user, "VAL-TODAY")
+        trn(portfolio(user), account, tradeDate = today)
+
+        assertThat(listedIds(user)).containsExactly(account.id)
+    }
+
+    @Test
+    fun `should list an asset whose only trn is proposed`() {
+        val user = login("val-proposed")
+        val account = unheld(user, "VAL-PROPOSED")
+        trn(portfolio(user), account, status = TrnStatus.PROPOSED)
+
+        assertThat(listedIds(user)).containsExactly(account.id)
+    }
+
+    @Test
+    fun `should list a private fund a portfolio bought`() {
+        val user = login("val-fund-buy")
+        val fund = unheld(user, "VAL-FUND-BUY", AssetCategory.MUTUAL_FUND)
+        trn(portfolio(user), fund, TrnType.BUY)
+
+        assertThat(listedIds(user)).containsExactly(fund.id)
+    }
+
+    @Test
+    fun `should stamp nothing when a confirmed id is an asset no portfolio holds`() {
+        val user = login("val-unheld-confirm")
+        val held = owned(user, "VAL-UNHELD-CONFIRM-KEPT")
+        val loose = unheld(user, "VAL-UNHELD-CONFIRM-GONE")
+
+        confirm(user, listOf(held.id, loose.id))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value(ValuationService.NOT_LISTED))
+
+        assertThat(storedValuedAt(held)).isNull()
+        assertThat(storedValuedAt(loose)).isNull()
     }
 
     @Test

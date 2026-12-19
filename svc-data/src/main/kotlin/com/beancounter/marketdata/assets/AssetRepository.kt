@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.assets
 
 import com.beancounter.common.model.Asset
+import com.beancounter.marketdata.portfolio.TRN_HOLDS_ASSET
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
@@ -305,7 +306,8 @@ interface AssetRepository : JpaRepository<Asset, String> {
 
     /**
      * An owner's active assets on [marketCode] in [categories] (upper case) that the owner has
-     * not taken out of valuation, longest unvalued first: by the date each was last valued
+     * not taken out of valuation and that an active portfolio holds on [heldOn] (the where-held
+     * rule, [TRN_HOLDS_ASSET]), longest unvalued first: by the date each was last valued
      * (never valued first), then by the name of the institution each names (those naming
      * none last), then by asset name. Names compare without regard to case.
      */
@@ -317,12 +319,14 @@ interface AssetRepository : JpaRepository<Asset, String> {
             "AND a.marketCode = :marketCode " +
             "AND UPPER(a.category) IN :categories " +
             "AND a.skipValuation = false " +
+            "AND EXISTS (SELECT 1 FROM Trn t LEFT JOIN t.cashAsset c WHERE " + TRN_HOLDS_ASSET + ") " +
             "ORDER BY a.valuedAt ASC NULLS FIRST, LOWER(i.name) ASC NULLS LAST, LOWER(a.name), a.id"
     )
     fun findOwnedForValuation(
         @Param("ownerId") ownerId: String,
         @Param("marketCode") marketCode: String,
-        @Param("categories") categories: Collection<String>
+        @Param("categories") categories: Collection<String>,
+        @Param("heldOn") heldOn: LocalDate
     ): List<Asset>
 
     /**

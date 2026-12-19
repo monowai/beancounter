@@ -59,6 +59,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 private const val VALUATIONS = "/assets/valuations"
+private const val MISSING = "/assets/institutions/missing"
 private const val DEFAULT_STALE_DAYS = 30
 private const val MAX_CONFIRM = 500
 private const val HELD_SINCE_DAYS = 400L
@@ -817,6 +818,71 @@ internal class ValuationControllerTest {
             ).andExpect(status().isOk)
 
         assertThat(storedValuedAt(asset)).isEqualTo(today)
+    }
+
+    private fun missing(user: SystemUser): String =
+        mockMvc
+            .perform(get(MISSING).with(jwt().jwt(mockAuthConfig.getUserToken(user))))
+            .andExpect(status().isOk)
+            .andReturn()
+            .response.contentAsString
+
+    @Test
+    fun `should list held private assets that take an institution and name none, by name`() {
+        val other = login("miss-other")
+        owned(other, "MISS-OTHER")
+        val client = login("miss-client")
+        val user = login("miss")
+        val account = owned(user, "MISS-ACC", name = "zeta account", currency = NZD)
+        val fund = owned(user, "MISS-FUND", AssetCategory.MUTUAL_FUND, name = "Alpha Fund")
+        val policy = owned(user, "MISS-POLICY", AssetCategory.POLICY, name = "Middle Policy")
+        owned(user, "MISS-RE", AssetCategory.RE, name = "A House")
+        owned(user, "MISS-CASH", AssetCategory.CASH, name = "A Cash")
+        val own = institutionRepository.save(Institution(name = "Miss Own Bank", owner = user))
+        val catalogue = institutionRepository.save(Institution(name = "Miss Shared Bank"))
+        owned(user, "MISS-NAMED", name = "A Named", institutionId = own.id)
+        owned(user, "MISS-SHARED", name = "A Shared", institutionId = catalogue.id)
+        unheld(user, "MISS-UNHELD", name = "A Unheld")
+        trn(portfolio(user, "closed", active = false), unheld(user, "MISS-CLOSED", name = "A Closed"))
+        trn(managed(client, user), unheld(user, "MISS-MANAGED", name = "A Managed"))
+        val gone = owned(user, "MISS-GONE", name = "A Gone")
+        patchStatus(user, gone.id, INACTIVE).andExpect(status().isOk)
+
+        val body = missing(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
+            .containsExactly(fund.id, policy.id, account.id)
+        assertThat(JsonPath.read<Int>(body, "$.data.count")).isEqualTo(3)
+        assertThat(JsonPath.read<Map<String, Any>>(body, "$.data.assets[2]"))
+            .containsExactlyInAnyOrderEntriesOf(
+                mapOf(
+                    "assetId" to account.id,
+                    "code" to "MISS-ACC",
+                    "name" to "zeta account",
+                    "category" to AssetCategory.ACCOUNT,
+                    "currency" to NZD.code
+                )
+            )
+    }
+
+    @Test
+    fun `should count the assets missing an institution on the valuation list`() {
+        val user = login("miss-count")
+        owned(user, "MISS-COUNT-ACC")
+        owned(user, "MISS-COUNT-POLICY", AssetCategory.POLICY)
+        val bank = institutionRepository.save(Institution(name = "Miss Count Bank", owner = user))
+        owned(user, "MISS-COUNT-NAMED", institutionId = bank.id)
+
+        assertThat(JsonPath.read<Int>(valuations(user), "$.data.needsInstitutionCount")).isEqualTo(2)
+        assertThat(JsonPath.read<Int>(valuations(login("miss-count-none")), "$.data.needsInstitutionCount"))
+            .isEqualTo(0)
+    }
+
+    @Test
+    fun `should return 403 when a system token asks for assets missing an institution`() {
+        mockMvc
+            .perform(get(MISSING).with(jwt().jwt(systemOnlyToken())))
+            .andExpect(status().isForbidden)
     }
 
     @Test

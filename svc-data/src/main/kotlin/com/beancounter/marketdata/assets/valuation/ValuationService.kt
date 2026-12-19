@@ -34,6 +34,12 @@ class ValuationService(
     fun valuations(): Valuations = valuations(systemUserService.getOrThrow())
 
     /**
+     * The caller's private assets that take an institution and name none, held by a
+     * portfolio of their own (the rule the valuation list holds by), by name.
+     */
+    fun missingInstitutions(): MissingInstitutions = missingInstitutions(systemUserService.getOrThrow())
+
+    /**
      * States that the current value of each of [assetIds] still stands today. Every id
      * must be one of the caller's user-valued assets, or nothing is stamped.
      */
@@ -71,8 +77,27 @@ class ValuationService(
         return Valuations(
             staleDays = staleDays,
             dueCount = assets.count { it.due },
+            needsInstitutionCount = missingInstitutions(owner).count,
             assets = assets
         )
+    }
+
+    private fun missingInstitutions(owner: SystemUser): MissingInstitutions {
+        val assets =
+            assetRepository
+                .findOwnedWithoutInstitution(owner.id, PrivateMarketDataProvider.ID, dateUtils.date)
+                .filter { AssetTraits.takesInstitution(it.category, it.marketCode) }
+                .map {
+                    val code = AssetTraits.ownedCode(it.code)
+                    MissingInstitutionAsset(
+                        assetId = it.id,
+                        code = code,
+                        name = it.name ?: code,
+                        category = it.category.uppercase(),
+                        currency = currency(it)
+                    )
+                }
+        return MissingInstitutions(count = assets.size, assets = assets)
     }
 
     /**
@@ -115,7 +140,7 @@ class ValuationService(
             code = code,
             name = asset.name ?: code,
             category = asset.category.uppercase(),
-            currency = asset.accountingType?.currency?.code ?: asset.market.currency.code,
+            currency = currency(asset),
             institutionId = asset.institutionId,
             institutionName = asset.institutionId?.let { institutionNames[it] },
             valuedAt = valuedAt,
@@ -123,6 +148,8 @@ class ValuationService(
             portfolioIds = portfolioIds
         )
     }
+
+    private fun currency(asset: Asset): String = asset.accountingType?.currency?.code ?: asset.market.currency.code
 
     companion object {
         /** The stale window, in days, of an owner who has not chosen one. */

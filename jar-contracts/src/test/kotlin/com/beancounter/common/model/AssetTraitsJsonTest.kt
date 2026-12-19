@@ -55,6 +55,30 @@ class AssetTraitsJsonTest {
     }
 
     @Test
+    fun `should serialize takes institution for a private account and not for real estate`() {
+        val account =
+            objectMapper.readTree(
+                objectMapper.writeValueAsString(asset("$ownerId.SAVINGS", "ACCOUNT", "PRIVATE"))
+            )
+        val house = objectMapper.readTree(objectMapper.writeValueAsString(asset("$ownerId.HOUSE", "RE", "PRIVATE")))
+        val equity = objectMapper.readTree(objectMapper.writeValueAsString(asset("MSFT", "EQUITY", "NASDAQ")))
+
+        assertThat(account.get("takesInstitution").asBoolean()).isTrue()
+        assertThat(house.get("takesInstitution").asBoolean()).isFalse()
+        assertThat(equity.get("takesInstitution").asBoolean()).isFalse()
+    }
+
+    @Test
+    fun `should ignore takes institution sent by a client`() {
+        val json =
+            """{"code":"MSFT","market":{"code":"NASDAQ"},"assetCategory":{"id":"EQUITY","name":"Equity"},
+                |"takesInstitution":true}
+            """.trimMargin()
+
+        assertThat(objectMapper.readValue(json, Asset::class.java).takesInstitution).isFalse()
+    }
+
+    @Test
     fun `should round trip asset json carrying traits`() {
         val json = objectMapper.writeValueAsString(asset("$ownerId.SAVINGS", "ACCOUNT", "PRIVATE"))
 

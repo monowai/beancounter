@@ -160,6 +160,12 @@ data class Asset(
     val cashLike: Boolean
         get() = AssetTraits.cashLike(assetCategory.id)
 
+    /** Is held at an institution the owner can name. See [AssetTraits]. Read-only in JSON. */
+    @get:Transient
+    @get:JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    val takesInstitution: Boolean
+        get() = AssetTraits.takesInstitution(assetCategory.id, market.code)
+
     /** The code a user reads, owner prefix dropped. See [AssetTraits]. Read-only in JSON. */
     @get:Transient
     @get:JsonProperty(access = JsonProperty.Access.READ_ONLY)

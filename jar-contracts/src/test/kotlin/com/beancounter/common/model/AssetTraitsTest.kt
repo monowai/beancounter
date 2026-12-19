@@ -84,6 +84,26 @@ class AssetTraitsTest {
         assertThat(AssetTraits.watchable("CASH", "CASH")).isFalse()
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["CASH", "RE", "REAL ESTATE", "cash", "re", "Real Estate"])
+    fun `should not take an institution for private cash or real estate`(category: String) {
+        assertThat(AssetTraits.takesInstitution(category, "PRIVATE")).isFalse()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["ACCOUNT", "BANK ACCOUNT", "MUTUAL FUND", "POLICY", "PENSION", "Bank Account", "policy"])
+    fun `should take an institution for any other private category`(category: String) {
+        assertThat(AssetTraits.takesInstitution(category, "PRIVATE")).isTrue()
+        assertThat(AssetTraits.takesInstitution(category, "private")).isTrue()
+    }
+
+    @Test
+    fun `should not take an institution off the private market`() {
+        assertThat(AssetTraits.takesInstitution("EQUITY", "NYSE")).isFalse()
+        assertThat(AssetTraits.takesInstitution("ACCOUNT", "NYSE")).isFalse()
+        assertThat(AssetTraits.takesInstitution("ACCOUNT", null)).isFalse()
+    }
+
     @Test
     fun `should keep a public dotted ticker whole`() {
         assertThat(AssetTraits.displayCode("BRK.B")).isEqualTo("BRK.B")

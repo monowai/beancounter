@@ -23,7 +23,10 @@ data class ValuationAsset(
 )
 
 /**
- * The caller's user-valued assets against their stale window.
+ * The caller's user-valued assets against their stale window. [assets] is ordered by
+ * [ValuationAsset.valuedAt], never valued first and most recently valued last, then by
+ * institution name (assets with no institution last), then by asset name. A client shows
+ * the list in this order and does not sort it again.
  */
 data class Valuations(
     val staleDays: Int,

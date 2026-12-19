@@ -8,6 +8,7 @@ import com.beancounter.common.contracts.UserPreferencesRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.Market
@@ -221,7 +222,7 @@ internal class ValuationControllerTest {
     }
 
     @Test
-    fun `should list accounts and private funds by institution then name with the display code and currency`() {
+    fun `should list accounts and private funds with the display code and currency`() {
         val user = login("val-shape")
         val bank = institutionRepository.save(Institution(name = "Alpha Bank", owner = user))
         val manager = institutionRepository.save(Institution(name = "beta Funds", owner = user))
@@ -233,7 +234,7 @@ internal class ValuationControllerTest {
         val body = valuations(user)
 
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
-            .containsExactly(current.id, savings.id, fund.id, loose.id)
+            .containsExactly(current.id, fund.id, loose.id, savings.id)
         assertThat(row(body, savings))
             .containsEntry("code", "VAL-SAVE")
             .containsEntry("name", "Savings")
@@ -248,6 +249,53 @@ internal class ValuationControllerTest {
             .containsEntry("currency", NZD.code)
             .containsEntry("institutionName", "beta Funds")
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)
+    }
+
+    @Test
+    fun `should list the longest unvalued first then by institution and then by name`() {
+        val user = login("val-order")
+        val alpha = institutionRepository.save(Institution(name = "alpha Bank", owner = user))
+        val beta = institutionRepository.save(Institution(name = "Beta Funds", owner = user))
+        val sameDay = 5L
+        val noInstitution = valued(owned(user, "VAL-ORD-NONE", name = "Aardvark"), sameDay)
+        val betaSameDay = valued(owned(user, "VAL-ORD-BETA", name = "Aardvark", institutionId = beta.id), sameDay)
+        val alphaBanana = valued(owned(user, "VAL-ORD-BANANA", name = "Banana", institutionId = alpha.id), sameDay)
+        val alphaApple = valued(owned(user, "VAL-ORD-APPLE", name = "apple", institutionId = alpha.id), sameDay)
+        val recent = valued(owned(user, "VAL-ORD-RECENT", name = "Aardvark", institutionId = alpha.id), 1)
+        val older = valued(owned(user, "VAL-ORD-OLDER", name = "Zebra", institutionId = beta.id), 20)
+        val oldest = valued(owned(user, "VAL-ORD-OLDEST", name = "Zebra"), 40)
+        val never = owned(user, "VAL-ORD-NEVER", name = "Zebra", institutionId = beta.id)
+
+        assertThat(JsonPath.read<List<String>>(valuations(user), "$.data.assets[*].code"))
+            .containsExactly(
+                AssetTraits.ownedCode(never.code),
+                AssetTraits.ownedCode(oldest.code),
+                AssetTraits.ownedCode(older.code),
+                AssetTraits.ownedCode(alphaApple.code),
+                AssetTraits.ownedCode(alphaBanana.code),
+                AssetTraits.ownedCode(betaSameDay.code),
+                AssetTraits.ownedCode(noInstitution.code),
+                AssetTraits.ownedCode(recent.code)
+            )
+    }
+
+    @Test
+    fun `should list an asset last once its value is confirmed`() {
+        val user = login("val-order-confirm")
+        val first = owned(user, "VAL-ORDC-FIRST", name = "Aardvark")
+        val second = owned(user, "VAL-ORDC-SECOND", name = "Badger")
+        val third = valued(owned(user, "VAL-ORDC-THIRD", name = "Civet"), 3)
+        assertThat(listedIds(user)).containsExactly(first.id, second.id, third.id)
+
+        val body =
+            confirm(user, listOf(first.id))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
+            .containsExactly(second.id, third.id, first.id)
+        assertThat(listedIds(user)).containsExactly(second.id, third.id, first.id)
     }
 
     @Test

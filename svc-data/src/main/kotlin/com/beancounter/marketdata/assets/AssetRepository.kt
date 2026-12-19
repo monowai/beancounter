@@ -305,8 +305,9 @@ interface AssetRepository : JpaRepository<Asset, String> {
 
     /**
      * An owner's active assets on [marketCode] in [categories] (upper case) that the owner has
-     * not taken out of valuation, ordered by the
-     * name of the institution each names (those naming none last) and then by asset name.
+     * not taken out of valuation, longest unvalued first: by the date each was last valued
+     * (never valued first), then by the name of the institution each names (those naming
+     * none last), then by asset name. Names compare without regard to case.
      */
     @Query(
         "SELECT a FROM Asset a LEFT JOIN FETCH a.systemUser LEFT JOIN FETCH a.accountingType " +
@@ -316,7 +317,7 @@ interface AssetRepository : JpaRepository<Asset, String> {
             "AND a.marketCode = :marketCode " +
             "AND UPPER(a.category) IN :categories " +
             "AND a.skipValuation = false " +
-            "ORDER BY LOWER(i.name) NULLS LAST, LOWER(a.name), a.id"
+            "ORDER BY a.valuedAt ASC NULLS FIRST, LOWER(i.name) ASC NULLS LAST, LOWER(a.name), a.id"
     )
     fun findOwnedForValuation(
         @Param("ownerId") ownerId: String,

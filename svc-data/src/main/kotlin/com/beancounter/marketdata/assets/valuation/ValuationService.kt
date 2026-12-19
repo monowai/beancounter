@@ -19,6 +19,7 @@ import java.time.LocalDate
  * The assets a user values themselves (bank accounts and private funds) and whether
  * each is due to be restated: never valued, or last valued before the owner's stale
  * window. The rule lives here; a client shows the answer and never recomputes it.
+ * The list comes longest unvalued first, so an asset just valued falls to the end.
  */
 @Service
 class ValuationService(
@@ -70,6 +71,7 @@ class ValuationService(
         )
     }
 
+    /** The owner's valuation list in the order the response keeps: longest unvalued first. */
     private fun valuedAssets(owner: SystemUser): List<Asset> =
         assetRepository.findOwnedForValuation(owner.id, PrivateMarketDataProvider.ID, VALUED_CATEGORIES)
 

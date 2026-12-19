@@ -479,6 +479,7 @@ internal class InstitutionControllerTest {
 
         assertThat(link(moved)).isEqualTo(target.id)
         assertThat(link(othersAsset)).isEqualTo(target.id)
+        assertThat(assetRepository.findAll().map { it.institutionId }).doesNotContain(source)
         assertThat(stored(source)).isNull()
         assertThat(stored(target.id)).isNotNull()
     }

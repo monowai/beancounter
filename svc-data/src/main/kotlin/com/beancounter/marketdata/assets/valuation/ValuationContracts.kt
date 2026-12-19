@@ -37,8 +37,6 @@ data class ValuationAsset(
 data class Valuations(
     val staleDays: Int,
     val dueCount: Int,
-    /** How many assets wait on an institution: the count [MissingInstitutions] gives. */
-    val needsInstitutionCount: Int,
     val assets: List<ValuationAsset>
 )
 

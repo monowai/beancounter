@@ -1,6 +1,7 @@
 package com.beancounter.auth.model
 
 import com.beancounter.common.model.SystemUser
+import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.jwt.Jwt
 
 /**
@@ -47,4 +48,10 @@ object AuthConstants {
         val scope = jwt.getClaimAsString("scope") ?: ""
         return scope.split(" ").contains(ADMIN)
     }
+
+    /**
+     * Check if the authenticated caller holds the admin scope.
+     */
+    fun isAdmin(authentication: Authentication): Boolean =
+        authentication.authorities.any { it.authority == SCOPE_ADMIN }
 }

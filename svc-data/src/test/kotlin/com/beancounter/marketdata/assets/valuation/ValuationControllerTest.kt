@@ -866,16 +866,13 @@ internal class ValuationControllerTest {
     }
 
     @Test
-    fun `should count the assets missing an institution on the valuation list`() {
+    fun `should leave the missing institution count to its own endpoint`() {
         val user = login("miss-count")
         owned(user, "MISS-COUNT-ACC")
-        owned(user, "MISS-COUNT-POLICY", AssetCategory.POLICY)
-        val bank = institutionRepository.save(Institution(name = "Miss Count Bank", owner = user))
-        owned(user, "MISS-COUNT-NAMED", institutionId = bank.id)
 
-        assertThat(JsonPath.read<Int>(valuations(user), "$.data.needsInstitutionCount")).isEqualTo(2)
-        assertThat(JsonPath.read<Int>(valuations(login("miss-count-none")), "$.data.needsInstitutionCount"))
-            .isEqualTo(0)
+        assertThat(JsonPath.read<Map<String, Any>>(valuations(user), "$.data"))
+            .containsKeys("staleDays", "dueCount", "assets")
+            .doesNotContainKey("needsInstitutionCount")
     }
 
     @Test

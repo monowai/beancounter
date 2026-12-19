@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.institution
 
 import com.beancounter.auth.model.AuthConstants
+import com.beancounter.auth.model.AuthConstants.isAdmin
 import com.beancounter.marketdata.registration.SystemUserService
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -71,7 +72,4 @@ class InstitutionController(
         InstitutionResponse(
             institutionService.merge(id, input.into, systemUserService.getOrThrow(), isAdmin(authentication))
         )
-
-    private fun isAdmin(authentication: Authentication): Boolean =
-        authentication.authorities.any { it.authority == AuthConstants.SCOPE_ADMIN }
 }

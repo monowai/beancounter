@@ -118,7 +118,6 @@ class InstitutionService(
                 .orElseThrow { NotFoundException(notFound(id)) }
         val target = getVisible(into, caller)
         assetRepository.moveInstitution(caller.id, source.id, target.id)
-        assetRepository.clearInstitution(source.id)
         institutionRepository.deleteById(source.id)
         return view(target, caller, admin)
     }
@@ -134,28 +133,23 @@ class InstitutionService(
         owner: SystemUser
     ): String? =
         when {
-            requested == null -> {
-                current
-            }
-            requested.isBlank() -> {
-                null
-            }
-            else -> {
-                institutionRepository
-                    .findVisibleById(requested, owner.id)
-                    .orElseThrow { BusinessException(notFound(requested)) }
-                    .id
-            }
+            requested == null -> current
+            requested.isBlank() -> null
+            else -> getVisible(requested, owner) { BusinessException(it) }.id
         }
 
-    /** The institution when the caller may see it; another user's is as good as absent. */
+    /**
+     * The institution when the caller may see it; another user's is as good as absent, and
+     * [missing] is thrown with the message.
+     */
     private fun getVisible(
         id: String,
-        caller: SystemUser
+        caller: SystemUser,
+        missing: (String) -> RuntimeException = { NotFoundException(it) }
     ): Institution =
         institutionRepository
             .findVisibleById(id, caller.id)
-            .orElseThrow { NotFoundException(notFound(id)) }
+            .orElseThrow { missing(notFound(id)) }
 
     /** The institution when the caller may change it: their own, or a shared one for an admin. */
     private fun getEditable(
@@ -195,7 +189,7 @@ class InstitutionService(
         InstitutionView.of(
             institution,
             admin,
-            assetRepository.findInstitutionUse(caller.id).any { it.institutionId == institution.id }
+            assetRepository.existsByInstitutionIdAndSystemUserId(institution.id, caller.id)
         )
 
     /** The institution a create settled on, and whether it was made by it. */

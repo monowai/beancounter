@@ -424,6 +424,12 @@ interface AssetRepository : JpaRepository<Asset, String> {
     fun findInstitutionUse(
         @Param("ownerId") ownerId: String
     ): List<InstitutionUse>
+
+    /** Whether any of the owner's assets names the institution. */
+    fun existsByInstitutionIdAndSystemUserId(
+        institutionId: String,
+        systemUserId: String
+    ): Boolean
 }
 
 /** An institution an owner's assets name, and when one of them was last valued. */

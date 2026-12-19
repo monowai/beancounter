@@ -6,6 +6,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
+import com.beancounter.marketdata.payslip.PayslipLegs
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
 import jakarta.transaction.Transactional
@@ -115,7 +116,8 @@ class TrnFinder(
     }
 
     /**
-     * PROPOSED DEPOSIT / WITHDRAWAL legs for a portfolio as at a date. Resolves
+     * PROPOSED DEPOSIT / WITHDRAWAL legs for a portfolio as at a date, payslip legs
+     * left out (see [TrnRepository.findProposedCashLegs]). Resolves
      * the portfolio for authorisation, then post-processes the legs so the
      * consumer (svc-position earmark) sees the same shape as other finders.
      */
@@ -125,7 +127,7 @@ class TrnFinder(
     ): Collection<Trn> {
         val portfolio = portfolioService.find(portfolioId)
         return trnPostProcessor.postProcess(
-            trnRepository.findProposedCashLegs(portfolio.id, asAt).toList()
+            trnRepository.findProposedCashLegs(portfolio.id, asAt, PayslipLegs.PROVIDER).toList()
         )
     }
 

@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.cash
 
 import com.beancounter.common.contracts.TrnRequest
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
@@ -187,6 +188,36 @@ class CashAutoSettleService(
             AUTO_PROVIDER,
             parentCallerId
         )
+    }
+
+    /** True when a trn of [trnType] moves cash to or from a funding portfolio. */
+    fun autoSettles(trnType: TrnType): Boolean = trnType in triggerTypes
+
+    /**
+     * Deletes the pair an earlier auto-settle emitted for [parent], and returns it. For a parent
+     * no later write would reconcile: a payslip's salary was swept to the funding portfolio
+     * while it was INCOME, and as a DEPOSIT it does not auto-settle. Only legs in the portfolios
+     * of the parent's owner are removed, so the cash returns to the parent's portfolio and no
+     * one else's legs under the same caller id are touched.
+     *
+     * Deleting needs write access to the parent's portfolio and to every portfolio holding a leg,
+     * the funding portfolio included: [mayWrite] answers for the caller, and when it refuses any
+     * of them nothing is deleted and [ForbiddenException] is thrown. Some callers get here with
+     * view access only, so the check sits with the delete.
+     */
+    fun removeSiblings(
+        parent: Trn,
+        mayWrite: (Portfolio) -> Boolean
+    ): List<Trn> {
+        val ownerId = parent.portfolio.owner.id
+        val siblings = findSiblings(parent).filter { it.portfolio.owner.id == ownerId }
+        if (siblings.isEmpty()) return siblings
+        val refused = (listOf(parent.portfolio) + siblings.map { it.portfolio }).firstOrNull { !mayWrite(it) }
+        if (refused != null) {
+            throw ForbiddenException("You cannot change portfolio ${refused.code}")
+        }
+        trnRepository.deleteAll(siblings)
+        return siblings
     }
 
     /**

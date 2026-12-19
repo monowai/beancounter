@@ -4,6 +4,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.AutoSettleResult
 import com.beancounter.marketdata.cash.CashAutoSettleService
+import com.beancounter.marketdata.portfolio.PortfolioAccessControl
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 
@@ -16,7 +17,8 @@ import java.time.LocalDate
 @Service
 class TrnChangeEffects(
     private val cashAutoSettleService: CashAutoSettleService,
-    private val cacheInvalidationProducer: CacheInvalidationProducer
+    private val cacheInvalidationProducer: CacheInvalidationProducer,
+    private val portfolioAccessControl: PortfolioAccessControl
 ) {
     /**
      * Re-sync cash for each trn, in order, then invalidate (see [invalidate]).
@@ -39,6 +41,16 @@ class TrnChangeEffects(
 
     /** The auto-settled cash legs linked to [trn]. */
     fun cashLegs(trn: Trn): List<Trn> = cashAutoSettleService.findSiblings(trn)
+
+    /** True when [trn]'s type auto-settles, so its cash legs follow it through later writes. */
+    fun autoSettles(trn: Trn): Boolean = cashAutoSettleService.autoSettles(trn.trnType)
+
+    /**
+     * Delete [trn]'s auto-settled cash legs and return them, for the caller to invalidate
+     * (see [CashAutoSettleService.removeSiblings]). Refused (403) when there are legs to delete
+     * and the caller lacks write access to [trn]'s portfolio or to a portfolio holding one of them.
+     */
+    fun dropCashLegs(trn: Trn): List<Trn> = cashAutoSettleService.removeSiblings(trn, portfolioAccessControl::canWrite)
 
     /**
      * Invalidate [portfolioId] from the earliest trade date in [trns], then each other

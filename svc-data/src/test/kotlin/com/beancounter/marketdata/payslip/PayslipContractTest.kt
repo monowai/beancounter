@@ -77,20 +77,20 @@ class PayslipContractTest {
             CallerRef("PAYSLIP", "rp-1", "2026-12-25-4")
         )
         assertThat(payslip.trns.map { it.trnType })
-            .containsExactly(TrnType.INCOME, TrnType.DEDUCTION, TrnType.DEDUCTION, TrnType.ADD)
+            .containsExactly(TrnType.DEPOSIT, TrnType.DEDUCTION, TrnType.DEDUCTION, TrnType.ADD)
 
-        val income = payslip.trns[0]
-        assertThat(income.assetId).isEqualTo("cash-1")
-        assertThat(income.cashAssetId).isEqualTo("cash-1")
-        assertThat(income.quantity).isEqualByComparingTo("10000.00")
-        assertThat(income.price).isEqualByComparingTo("1")
-        assertThat(income.tradeCurrency).isEqualTo("SGD")
-        assertThat(income.cashCurrency).isEqualTo("SGD")
-        assertThat(income.tradeAmount).isEqualByComparingTo("10000.00")
-        assertThat(income.cashAmount).isEqualByComparingTo("10000.00")
-        assertThat(income.tradeDate).isEqualTo(LocalDate.of(2026, 12, 25))
-        assertThat(income.status).isEqualTo(TrnStatus.SETTLED)
-        assertThat(income.comments).isEqualTo("Salary")
+        val salary = payslip.trns[0]
+        assertThat(salary.assetId).isEqualTo("cash-1")
+        assertThat(salary.cashAssetId).isEqualTo("cash-1")
+        assertThat(salary.quantity).isEqualByComparingTo("10000.00")
+        assertThat(salary.price).isEqualByComparingTo("1")
+        assertThat(salary.tradeCurrency).isEqualTo("SGD")
+        assertThat(salary.cashCurrency).isEqualTo("SGD")
+        assertThat(salary.tradeAmount).isEqualByComparingTo("10000.00")
+        assertThat(salary.cashAmount).isEqualByComparingTo("10000.00")
+        assertThat(salary.tradeDate).isEqualTo(LocalDate.of(2026, 12, 25))
+        assertThat(salary.status).isEqualTo(TrnStatus.SETTLED)
+        assertThat(salary.comments).isEqualTo("Salary")
 
         val tax = payslip.trns[2]
         assertThat(tax.tax).isEqualByComparingTo("500.00")
@@ -132,7 +132,7 @@ class PayslipContractTest {
   "trns": [
     {
       "callerRef": {"provider": "PAYSLIP", "batch": "rp-1", "callerId": "2026-12-25-1"},
-      "assetId": "cash-1", "cashAssetId": "cash-1", "trnType": "INCOME",
+      "assetId": "cash-1", "cashAssetId": "cash-1", "trnType": "DEPOSIT",
       "quantity": 10000.00, "price": 1, "tradeCurrency": "SGD", "cashCurrency": "SGD",
       "tradeAmount": 10000.00, "cashAmount": 10000.00, "tradeDate": "2026-12-25",
       "fees": 0, "tax": 0, "status": "SETTLED", "comments": "Salary"

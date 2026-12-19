@@ -17,7 +17,7 @@ enum class TrnType {
     IGNORE,
     BALANCE, // absolute impact on MV. No cash impact.
     ADD, // Same as buy but does not impact cash.
-    INCOME, // +ve Cash Impact (interest, salary, etc.)
+    INCOME, // +ve Cash Impact: a return made on the asset itself (interest, rent). Salary is a DEPOSIT.
     DEDUCTION, // -ve Cash Impact (fees, charges, etc.)
     REDUCE, // Same as sell but does not impact cash.
     COST_ADJUST, // Adjusts cost basis only. No quantity or cash impact.

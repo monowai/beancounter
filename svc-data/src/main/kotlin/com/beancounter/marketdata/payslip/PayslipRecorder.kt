@@ -7,17 +7,20 @@ import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
+import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.trn.TrnService
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.time.LocalDate
 
 /**
  * Records the transactions svc-retire calculated for a due payslip, then moves the recurring
  * payslip on to its next pay date, in one transaction. A message for a stopped payslip, for a
  * pay date other than the next one, for another portfolio or whose first leg has no complete
  * callerRef is dropped. svc-retire calculated the CPF, so its legs are recorded as CALCULATED.
+ * The salary leg is recorded as a DEPOSIT, also when an older svc-retire sends it as INCOME.
  * Every leg is recorded as PROPOSED, whatever status the message carries: a scheduled payslip
  * waits for its owner to accept it ([PayslipSettlement.settle]). A PROPOSED payslip is a payslip
  * for its pay date like any other.
@@ -77,7 +80,7 @@ class PayslipRecorder(
                     TrnRequest(
                         portfolio.id,
                         PayslipLegs
-                            .withCpfSource(trns, CpfSource.CALCULATED)
+                            .withCpfSource(withSalaryDeposit(payslip.nextPayDate, trns), CpfSource.CALCULATED)
                             .map { it.copy(status = TrnStatus.PROPOSED) }
                     )
                 )
@@ -93,6 +96,24 @@ class PayslipRecorder(
             )
         )
         return saved
+    }
+
+    /**
+     * [trns] with a salary leg sent as INCOME recorded as the DEPOSIT it is now. A svc-retire
+     * deployed before salary became a deposit still sends INCOME; the amount fields are the same.
+     */
+    private fun withSalaryDeposit(
+        payDate: LocalDate,
+        trns: List<TrnInput>
+    ): List<TrnInput> {
+        val salary = PayslipLegs.callerId(payDate, PayslipLegs.SALARY)
+        return trns.map {
+            if (it.callerRef.callerId == salary && it.trnType == TrnType.INCOME) {
+                it.copy(trnType = TrnType.DEPOSIT)
+            } else {
+                it
+            }
+        }
     }
 
     /** The duplicate check needs a batch and a callerId; a blank one would be filled with a random id. */

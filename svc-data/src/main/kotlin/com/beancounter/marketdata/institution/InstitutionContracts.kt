@@ -6,7 +6,8 @@ import com.beancounter.common.model.Institution
 /**
  * Input for creating or renaming an institution. Every field is optional on the wire
  * so a PATCH may omit it; create requires a name. [shared] asks for a shared institution
- * and is an admin's to send.
+ * and is an admin's to send on create only: a PATCH reads [name] alone and ignores it, so
+ * an institution never moves between shared and private.
  */
 data class InstitutionInput(
     val name: String? = null,

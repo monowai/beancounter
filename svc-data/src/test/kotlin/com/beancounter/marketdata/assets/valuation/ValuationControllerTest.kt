@@ -8,11 +8,20 @@ import com.beancounter.common.contracts.UserPreferencesRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.Market
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareAccessLevel
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.Status
 import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.NASDAQ
 import com.beancounter.marketdata.Constants.Companion.NZD
@@ -21,9 +30,12 @@ import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.institution.InstitutionRepository
+import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.price.OffMarketPrices
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.UserPreferencesService
+import com.beancounter.marketdata.trn.TrnRepository
 import com.jayway.jsonpath.JsonPath
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -44,10 +56,14 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 
 private const val VALUATIONS = "/assets/valuations"
 private const val DEFAULT_STALE_DAYS = 30
 private const val MAX_CONFIRM = 500
+private const val HELD_SINCE_DAYS = 400L
+private const val INACTIVE = ""","status":"Inactive""""
+private const val ACTIVE = ""","status":"Active""""
 
 /**
  * Which of the caller's user-valued assets are due for revaluation, and confirming
@@ -72,6 +88,15 @@ internal class ValuationControllerTest {
 
     @Autowired
     private lateinit var institutionRepository: InstitutionRepository
+
+    @Autowired
+    private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
+
+    @Autowired
+    private lateinit var trnRepository: TrnRepository
 
     @Autowired
     private lateinit var userPreferencesService: UserPreferencesService
@@ -100,6 +125,23 @@ internal class ValuationControllerTest {
         category: String = AssetCategory.ACCOUNT,
         currency: Currency = USD,
         name: String = "Asset $code",
+        institutionId: String? = null,
+        held: Boolean = true
+    ): Asset {
+        val asset = unheld(owner, code, category, currency, name, institutionId)
+        if (held) {
+            trn(portfolio(owner), asset)
+        }
+        return asset
+    }
+
+    /** An owned asset no portfolio holds: no trn names it. */
+    private fun unheld(
+        owner: SystemUser,
+        code: String,
+        category: String = AssetCategory.ACCOUNT,
+        currency: Currency = USD,
+        name: String = "Asset $code",
         institutionId: String? = null
     ): Asset =
         assetService
@@ -120,6 +162,62 @@ internal class ValuationControllerTest {
                 )
             ).data
             .getValue(code)
+
+    /** The owner's portfolio of that code, made on first use. */
+    private fun portfolio(
+        owner: SystemUser,
+        code: String = "main",
+        active: Boolean = true
+    ): Portfolio {
+        val id = "${owner.id}-$code"
+        return portfolioRepository
+            .findById(id)
+            .orElseGet { portfolioRepository.save(Portfolio(id = id, active = active, currency = USD, owner = owner)) }
+    }
+
+    /** A portfolio [client] owns and shares, with full access, with [manager]. */
+    private fun managed(
+        client: SystemUser,
+        manager: SystemUser
+    ): Portfolio {
+        val shared = portfolio(client, "shared")
+        portfolioShareRepository.save(
+            PortfolioShare(
+                portfolio = shared,
+                sharedWith = manager,
+                accessLevel = ShareAccessLevel.FULL,
+                status = ShareStatus.ACTIVE,
+                createdBy = client
+            )
+        )
+        return shared
+    }
+
+    private fun portfolioIds(
+        body: String,
+        asset: Asset
+    ): List<String> = JsonPath.read(body, "$.data.assets[?(@.assetId == '${asset.id}')].portfolioIds[*]")
+
+    /** A trn in [asset], or settling through it when [settles] names the asset traded. */
+    private fun trn(
+        portfolio: Portfolio,
+        asset: Asset,
+        trnType: TrnType = TrnType.DEPOSIT,
+        tradeDate: LocalDate = today.minusDays(HELD_SINCE_DAYS),
+        status: TrnStatus = TrnStatus.SETTLED,
+        settles: Asset? = null
+    ): Trn =
+        trnRepository.save(
+            Trn(
+                trnType = trnType,
+                tradeDate = tradeDate,
+                asset = settles ?: asset,
+                callerRef = CallerRef("VAL", portfolio.id, UUID.randomUUID().toString()),
+                cashAsset = if (settles == null) null else asset,
+                portfolio = portfolio,
+                status = status
+            )
+        )
 
     private fun valued(
         asset: Asset,
@@ -221,7 +319,7 @@ internal class ValuationControllerTest {
     }
 
     @Test
-    fun `should list accounts and private funds by institution then name with the display code and currency`() {
+    fun `should list accounts and private funds with the display code and currency`() {
         val user = login("val-shape")
         val bank = institutionRepository.save(Institution(name = "Alpha Bank", owner = user))
         val manager = institutionRepository.save(Institution(name = "beta Funds", owner = user))
@@ -233,7 +331,7 @@ internal class ValuationControllerTest {
         val body = valuations(user)
 
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
-            .containsExactly(current.id, savings.id, fund.id, loose.id)
+            .containsExactly(current.id, fund.id, loose.id, savings.id)
         assertThat(row(body, savings))
             .containsEntry("code", "VAL-SAVE")
             .containsEntry("name", "Savings")
@@ -248,6 +346,53 @@ internal class ValuationControllerTest {
             .containsEntry("currency", NZD.code)
             .containsEntry("institutionName", "beta Funds")
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)
+    }
+
+    @Test
+    fun `should list the longest unvalued first then by institution and then by name`() {
+        val user = login("val-order")
+        val alpha = institutionRepository.save(Institution(name = "alpha Bank", owner = user))
+        val beta = institutionRepository.save(Institution(name = "Beta Funds", owner = user))
+        val sameDay = 5L
+        val noInstitution = valued(owned(user, "VAL-ORD-NONE", name = "Aardvark"), sameDay)
+        val betaSameDay = valued(owned(user, "VAL-ORD-BETA", name = "Aardvark", institutionId = beta.id), sameDay)
+        val alphaBanana = valued(owned(user, "VAL-ORD-BANANA", name = "Banana", institutionId = alpha.id), sameDay)
+        val alphaApple = valued(owned(user, "VAL-ORD-APPLE", name = "apple", institutionId = alpha.id), sameDay)
+        val recent = valued(owned(user, "VAL-ORD-RECENT", name = "Aardvark", institutionId = alpha.id), 1)
+        val older = valued(owned(user, "VAL-ORD-OLDER", name = "Zebra", institutionId = beta.id), 20)
+        val oldest = valued(owned(user, "VAL-ORD-OLDEST", name = "Zebra"), 40)
+        val never = owned(user, "VAL-ORD-NEVER", name = "Zebra", institutionId = beta.id)
+
+        assertThat(JsonPath.read<List<String>>(valuations(user), "$.data.assets[*].code"))
+            .containsExactly(
+                AssetTraits.ownedCode(never.code),
+                AssetTraits.ownedCode(oldest.code),
+                AssetTraits.ownedCode(older.code),
+                AssetTraits.ownedCode(alphaApple.code),
+                AssetTraits.ownedCode(alphaBanana.code),
+                AssetTraits.ownedCode(betaSameDay.code),
+                AssetTraits.ownedCode(noInstitution.code),
+                AssetTraits.ownedCode(recent.code)
+            )
+    }
+
+    @Test
+    fun `should list an asset last once its value is confirmed`() {
+        val user = login("val-order-confirm")
+        val first = owned(user, "VAL-ORDC-FIRST", name = "Aardvark")
+        val second = owned(user, "VAL-ORDC-SECOND", name = "Badger")
+        val third = valued(owned(user, "VAL-ORDC-THIRD", name = "Civet"), 3)
+        assertThat(listedIds(user)).containsExactly(first.id, second.id, third.id)
+
+        val body =
+            confirm(user, listOf(first.id))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
+            .containsExactly(second.id, third.id, first.id)
+        assertThat(listedIds(user)).containsExactly(second.id, third.id, first.id)
     }
 
     @Test
@@ -282,6 +427,140 @@ internal class ValuationControllerTest {
 
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(account.id)
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should leave out an asset no portfolio holds and not count it as due`() {
+        val user = login("val-unheld")
+        val held = owned(user, "VAL-UNHELD-KEPT")
+        unheld(user, "VAL-UNHELD-GONE")
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(held.id)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should list an account that only settles another trn`() {
+        val user = login("val-settles")
+        val account = unheld(user, "VAL-SETTLES")
+        val equity = assetRepository.save(Asset(code = "VAL-SETTLES-EQ", id = "val-settles-eq", market = NASDAQ))
+        trn(portfolio(user), account, TrnType.BUY, settles = equity)
+
+        assertThat(listedIds(user)).containsExactly(account.id)
+    }
+
+    @Test
+    fun `should leave out an asset held only in an inactive portfolio`() {
+        val user = login("val-inactive")
+        val account = unheld(user, "VAL-INACTIVE")
+        trn(portfolio(user, "closed", active = false), account)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).isEmpty()
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(0)
+    }
+
+    @Test
+    fun `should leave out an asset whose only trn is dated after today`() {
+        val user = login("val-future")
+        val account = unheld(user, "VAL-FUTURE")
+        trn(portfolio(user), account, tradeDate = today.plusDays(1))
+
+        assertThat(listedIds(user)).isEmpty()
+    }
+
+    @Test
+    fun `should list an asset whose first trn is dated today`() {
+        val user = login("val-today")
+        val account = unheld(user, "VAL-TODAY")
+        trn(portfolio(user), account, tradeDate = today)
+
+        assertThat(listedIds(user)).containsExactly(account.id)
+    }
+
+    @Test
+    fun `should list an asset whose only trn is proposed`() {
+        val user = login("val-proposed")
+        val account = unheld(user, "VAL-PROPOSED")
+        trn(portfolio(user), account, status = TrnStatus.PROPOSED)
+
+        assertThat(listedIds(user)).containsExactly(account.id)
+    }
+
+    @Test
+    fun `should list a private fund a portfolio bought`() {
+        val user = login("val-fund-buy")
+        val fund = unheld(user, "VAL-FUND-BUY", AssetCategory.MUTUAL_FUND)
+        trn(portfolio(user), fund, TrnType.BUY)
+
+        assertThat(listedIds(user)).containsExactly(fund.id)
+    }
+
+    @Test
+    fun `should stamp nothing when a confirmed id is an asset no portfolio holds`() {
+        val user = login("val-unheld-confirm")
+        val held = owned(user, "VAL-UNHELD-CONFIRM-KEPT")
+        val loose = unheld(user, "VAL-UNHELD-CONFIRM-GONE")
+
+        confirm(user, listOf(held.id, loose.id))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value(ValuationService.NOT_LISTED))
+
+        assertThat(storedValuedAt(held)).isNull()
+        assertThat(storedValuedAt(loose)).isNull()
+    }
+
+    @Test
+    fun `should name only the caller's own portfolio for an asset a managed portfolio also holds`() {
+        val client = login("val-own-client")
+        val user = login("val-own")
+        val asset = unheld(user, "VAL-OWN")
+        val own = portfolio(user)
+        trn(own, asset)
+        trn(managed(client, user), asset)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(asset.id)
+        assertThat(portfolioIds(body, asset)).containsExactly(own.id)
+    }
+
+    @Test
+    fun `should leave out an asset held only in a managed portfolio and refuse to confirm it`() {
+        val client = login("val-managed-client")
+        val user = login("val-managed")
+        val asset = unheld(user, "VAL-MANAGED")
+        trn(managed(client, user), asset)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).isEmpty()
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(0)
+        confirm(user, listOf(asset.id))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value(ValuationService.NOT_LISTED))
+        assertThat(storedValuedAt(asset)).isNull()
+    }
+
+    @Test
+    fun `should name every own active portfolio that holds an asset, in id order`() {
+        val user = login("val-two")
+        val asset = unheld(user, "VAL-TWO")
+        val second = portfolio(user, "b")
+        val first = portfolio(user, "a")
+        trn(second, asset)
+        trn(first, asset)
+        trn(first, asset, tradeDate = today)
+        trn(portfolio(user, "closed", active = false), asset)
+
+        val body = valuations(user)
+
+        assertThat(portfolioIds(body, asset)).containsExactly(first.id, second.id)
+        assertThat(portfolioIds(confirm(user, listOf(asset.id)).andReturn().response.contentAsString, asset))
+            .containsExactly(first.id, second.id)
     }
 
     @Test
@@ -339,48 +618,49 @@ internal class ValuationControllerTest {
         assertThat(storedValuedAt(asset)).isNull()
     }
 
-    private fun patchSkip(
+    private fun patchStatus(
         caller: SystemUser,
-        asset: Asset,
-        skipField: String
+        assetId: String,
+        field: String
     ): ResultActions =
         mockMvc.perform(
-            patch("/assets/me/{assetId}", asset.id)
+            patch("/assets/me/{assetId}", assetId)
                 .with(jwt().jwt(mockAuthConfig.getUserToken(caller)))
                 .with(csrf())
-                .content("""{"market":"PRIVATE","code":"","category":"${AssetCategory.ACCOUNT}"$skipField}""")
+                .content("""{"market":"PRIVATE","code":"","category":"${AssetCategory.ACCOUNT}"$field}""")
                 .contentType(APPLICATION_JSON)
         )
 
     private fun listedIds(user: SystemUser): List<String> = JsonPath.read(valuations(user), "$.data.assets[*].assetId")
 
-    private fun storedSkip(asset: Asset): Boolean = assetRepository.findById(asset.id).get().skipValuation
+    private fun storedStatus(assetId: String): Status = assetRepository.findById(assetId).get().status
 
     @Test
-    fun `should leave a skipped asset out of the list and the due count`() {
-        val user = login("val-skip")
-        val kept = owned(user, "VAL-SKIP-KEPT")
-        val skipped = owned(user, "VAL-SKIP-GONE")
+    fun `should leave an asset its owner made inactive out of the list and the due count`() {
+        val user = login("val-inact")
+        val kept = owned(user, "VAL-INACT-KEPT")
+        val gone = owned(user, "VAL-INACT-GONE")
 
-        patchSkip(user, skipped, ""","skipValuation":true""")
+        patchStatus(user, gone.id, INACTIVE)
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.skipValuation").value(true))
+            .andExpect(jsonPath("$.data.status").value("Inactive"))
 
         val body = valuations(user)
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(kept.id)
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+        assertThat(storedStatus(gone.id)).isEqualTo(Status.Inactive)
     }
 
     @Test
-    fun `should list an asset again with its valued date when it is no longer skipped`() {
-        val user = login("val-unskip")
-        val asset = valued(owned(user, "VAL-UNSKIP"), 3)
-        patchSkip(user, asset, ""","skipValuation":true""").andExpect(status().isOk)
+    fun `should list an asset again with its valued date when its owner makes it active`() {
+        val user = login("val-react")
+        val asset = valued(owned(user, "VAL-REACT"), 3)
+        patchStatus(user, asset.id, INACTIVE).andExpect(status().isOk)
         assertThat(listedIds(user)).isEmpty()
 
-        patchSkip(user, asset, ""","skipValuation":false""")
+        patchStatus(user, asset.id, ACTIVE)
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.skipValuation").value(false))
+            .andExpect(jsonPath("$.data.status").value("Active"))
 
         assertThat(row(valuations(user), asset))
             .containsEntry("valuedAt", today.minusDays(3).toString())
@@ -388,68 +668,103 @@ internal class ValuationControllerTest {
     }
 
     @Test
-    fun `should leave the skip setting when an update omits it`() {
-        val user = login("val-skip-leave")
-        val asset = owned(user, "VAL-SKIP-LEAVE")
-        patchSkip(user, asset, ""","skipValuation":true""").andExpect(status().isOk)
+    fun `should leave the status when an update omits it`() {
+        val user = login("val-status-leave")
+        val asset = owned(user, "VAL-STATUS-LEAVE")
+        patchStatus(user, asset.id, INACTIVE).andExpect(status().isOk)
 
-        patchSkip(user, asset, "").andExpect(status().isOk)
+        patchStatus(user, asset.id, "").andExpect(status().isOk)
 
-        assertThat(storedSkip(asset)).isTrue()
+        assertThat(storedStatus(asset.id)).isEqualTo(Status.Inactive)
         assertThat(listedIds(user)).isEmpty()
     }
 
     @Test
-    fun `should create an asset already skipped when the input says so`() {
-        val user = login("val-skip-create")
-        val code = "VAL-SKIP-CREATE"
+    fun `should ignore the skip flag an older client still sends`() {
+        val user = login("val-old-client")
+        val asset = owned(user, "VAL-OLD-CLIENT")
+
+        patchStatus(user, asset.id, ""","skipValuation":true""").andExpect(status().isOk)
+
+        assertThat(storedStatus(asset.id)).isEqualTo(Status.Active)
+        assertThat(listedIds(user)).containsExactly(asset.id)
+    }
+
+    @Test
+    fun `should create an asset inactive when the input says so and active otherwise`() {
+        val user = login("val-status-create")
+        val code = "VAL-STATUS-CREATE"
         val asset =
             assetService
                 .handle(
                     AssetRequest(
-                        mapOf(code to AssetInput.toAccount(USD, code, code, user.id).copy(skipValuation = true))
+                        mapOf(code to AssetInput.toAccount(USD, code, code, user.id).copy(status = Status.Inactive))
                     )
                 ).data
                 .getValue(code)
+        trn(portfolio(user), asset)
+        val default = owned(user, "VAL-STATUS-CREATE-DEFAULT")
 
-        assertThat(storedSkip(asset)).isTrue()
-        assertThat(storedSkip(owned(user, "VAL-SKIP-CREATE-DEFAULT"))).isFalse()
-        assertThat(listedIds(user)).doesNotContain(asset.id)
+        assertThat(storedStatus(asset.id)).isEqualTo(Status.Inactive)
+        assertThat(storedStatus(default.id)).isEqualTo(Status.Active)
+        assertThat(listedIds(user)).containsExactly(default.id)
     }
 
     @Test
-    fun `should stamp nothing when a confirmed id is a skipped asset`() {
-        val user = login("val-skip-confirm")
-        val listed = owned(user, "VAL-SKIP-CONFIRM-LISTED")
-        val skipped = owned(user, "VAL-SKIP-CONFIRM-SKIPPED")
-        patchSkip(user, skipped, ""","skipValuation":true""").andExpect(status().isOk)
+    fun `should stamp nothing when a confirmed id is an inactive asset`() {
+        val user = login("val-inact-confirm")
+        val listed = owned(user, "VAL-INACT-CONFIRM-LISTED")
+        val inactive = owned(user, "VAL-INACT-CONFIRM-GONE")
+        patchStatus(user, inactive.id, INACTIVE).andExpect(status().isOk)
 
-        confirm(user, listOf(listed.id, skipped.id))
+        confirm(user, listOf(listed.id, inactive.id))
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.detail").value(ValuationService.NOT_LISTED))
 
         assertThat(storedValuedAt(listed)).isNull()
-        assertThat(storedValuedAt(skipped)).isNull()
+        assertThat(storedValuedAt(inactive)).isNull()
     }
 
     @Test
-    fun `should not let another user skip an asset`() {
-        val owner = login("val-skip-owner")
-        val asset = owned(owner, "VAL-SKIP-OWNED")
-        val intruder = login("val-skip-intruder")
+    fun `should not let a user change the status of another user's asset`() {
+        val owner = login("val-status-owner")
+        val asset = owned(owner, "VAL-STATUS-OWNED")
+        val intruder = login("val-status-intruder")
 
-        patchSkip(intruder, asset, ""","skipValuation":true""").andExpect(status().isBadRequest)
+        patchStatus(intruder, asset.id, INACTIVE).andExpect(status().isBadRequest)
 
-        assertThat(storedSkip(asset)).isFalse()
+        assertThat(storedStatus(asset.id)).isEqualTo(Status.Active)
         assertThat(listedIds(owner)).containsExactly(asset.id)
     }
 
     @Test
-    fun `should still take a price for a skipped asset`() {
-        val user = login("val-skip-price")
-        val asset = owned(user, "VAL-SKIP-PRICE")
-        patchSkip(user, asset, ""","skipValuation":true""").andExpect(status().isOk)
-        login("val-skip-price")
+    fun `should not let a user change the status of a public asset`() {
+        val user = login("val-status-public")
+        val listed = assetRepository.save(Asset(code = "VAL-STATUS-PUB", id = "val-status-pub", market = NASDAQ))
+
+        patchStatus(user, listed.id, INACTIVE).andExpect(status().isBadRequest)
+
+        assertThat(storedStatus(listed.id)).isEqualTo(Status.Active)
+    }
+
+    @Test
+    fun `should not let another user make an inactive asset active`() {
+        val owner = login("val-status-revive-owner")
+        val asset = owned(owner, "VAL-STATUS-REVIVE")
+        patchStatus(owner, asset.id, INACTIVE).andExpect(status().isOk)
+        val intruder = login("val-status-revive-intruder")
+
+        patchStatus(intruder, asset.id, ACTIVE).andExpect(status().isBadRequest)
+
+        assertThat(storedStatus(asset.id)).isEqualTo(Status.Inactive)
+    }
+
+    @Test
+    fun `should still take a price for an inactive asset`() {
+        val user = login("val-inact-price")
+        val asset = owned(user, "VAL-INACT-PRICE")
+        patchStatus(user, asset.id, INACTIVE).andExpect(status().isOk)
+        login("val-inact-price")
 
         val written = offMarketPrices.record(asset.id, today.minusDays(1), BigDecimal.TEN)
 

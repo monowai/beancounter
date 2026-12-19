@@ -3,6 +3,7 @@ package com.beancounter.common.input
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.Status
 import com.fasterxml.jackson.annotation.JsonIgnore
 
 /**
@@ -26,8 +27,8 @@ data class AssetInput(
     val includeInPerformance: Boolean? = null,
     // The owner's institution that holds this asset. null leaves the current setting, blank clears it.
     val institutionId: String? = null,
-    // Leave the asset out of the valuation list. null leaves the current setting.
-    val skipValuation: Boolean? = null
+    // Whether the owner still uses a PRIVATE asset. null leaves the current setting (Active on create).
+    val status: Status? = null
 ) {
     companion object {
         @JvmStatic

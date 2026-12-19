@@ -19,11 +19,20 @@ data class ValuationAsset(
     val institutionName: String? = null,
     /** The date the owner last stated this asset's value; absent when they never have. */
     val valuedAt: LocalDate? = null,
-    val due: Boolean
+    val due: Boolean,
+    /**
+     * The caller's own active portfolios that hold the asset, in id order. A client shows a
+     * balance row for each of these and for no other portfolio: one shared with the caller
+     * is never here.
+     */
+    val portfolioIds: List<String>
 )
 
 /**
- * The caller's user-valued assets against their stale window.
+ * The caller's user-valued assets that a portfolio of their own holds, against their stale
+ * window. [assets] is ordered by [ValuationAsset.valuedAt], never valued first and most recently valued last, then by
+ * institution name (assets with no institution last), then by asset name. A client shows
+ * the list in this order and does not sort it again.
  */
 data class Valuations(
     val staleDays: Int,

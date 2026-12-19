@@ -16,9 +16,12 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 
 /**
- * The assets a user values themselves (bank accounts and private funds) and whether
- * each is due to be restated: never valued, or last valued before the owner's stale
- * window. The rule lives here; a client shows the answer and never recomputes it.
+ * The assets a user values themselves (bank accounts and private funds that a portfolio
+ * of their own holds) and whether each is due to be restated: never valued, or last valued
+ * before the owner's stale window. A portfolio only shared with them never counts: restating
+ * a managed balance is a deliberate act, made elsewhere. The rule lives here; a client
+ * shows the answer and never recomputes it.
+ * The list comes longest unvalued first, so an asset just valued falls to the end.
  */
 @Service
 class ValuationService(
@@ -62,7 +65,9 @@ class ValuationService(
                 ?: DEFAULT_STALE_DAYS
         val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
         val institutionNames = institutionRepository.findByOwnerId(owner.id).associate { it.id to it.name }
-        val assets = valuedAssets(owner).map { toValuation(it, institutionNames, oldestFresh) }
+        val listed = valuedAssets(owner)
+        val holders = holdingPortfolios(owner, listed)
+        val assets = listed.map { toValuation(it, institutionNames, oldestFresh, holders[it.id].orEmpty()) }
         return Valuations(
             staleDays = staleDays,
             dueCount = assets.count { it.due },
@@ -70,13 +75,37 @@ class ValuationService(
         )
     }
 
+    /**
+     * The owner's valuation list, only what a portfolio of their own holds today, in the
+     * order the response keeps: longest unvalued first.
+     */
     private fun valuedAssets(owner: SystemUser): List<Asset> =
-        assetRepository.findOwnedForValuation(owner.id, PrivateMarketDataProvider.ID, VALUED_CATEGORIES)
+        assetRepository.findOwnedForValuation(
+            owner.id,
+            PrivateMarketDataProvider.ID,
+            VALUED_CATEGORIES,
+            dateUtils.date
+        )
+
+    /** The owner's own active portfolios holding each listed asset today, ids in order. */
+    private fun holdingPortfolios(
+        owner: SystemUser,
+        listed: List<Asset>
+    ): Map<String, List<String>> {
+        if (listed.isEmpty()) {
+            return emptyMap()
+        }
+        return assetRepository
+            .findOwnHoldingPortfolios(owner.id, listed.map { it.id }, dateUtils.date)
+            .groupBy({ it.assetId }, { it.portfolioId })
+            .mapValues { it.value.sorted() }
+    }
 
     private fun toValuation(
         asset: Asset,
         institutionNames: Map<String, String>,
-        oldestFresh: LocalDate
+        oldestFresh: LocalDate,
+        portfolioIds: List<String>
     ): ValuationAsset {
         val valuedAt = asset.valuedAt
         // Every asset here is owned, so the owner prefix is known to be there: no length guess.
@@ -90,7 +119,8 @@ class ValuationService(
             institutionId = asset.institutionId,
             institutionName = asset.institutionId?.let { institutionNames[it] },
             valuedAt = valuedAt,
-            due = valuedAt == null || valuedAt.isBefore(oldestFresh)
+            due = valuedAt == null || valuedAt.isBefore(oldestFresh),
+            portfolioIds = portfolioIds
         )
     }
 
@@ -100,7 +130,7 @@ class ValuationService(
 
         /**
          * What a confirm is told when an id is not on the caller's valuation list: another
-         * user's asset, or the caller's own that is skipped, inactive or outside the valued set.
+         * user's asset, or the caller's own that is inactive, unheld or outside the valued set.
          */
         const val NOT_LISTED = "Asset is not on your valuation list"
 

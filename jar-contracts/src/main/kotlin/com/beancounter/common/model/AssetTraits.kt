@@ -31,6 +31,9 @@ object AssetTraits {
 
     private val cashLike = setOf(AssetCategory.CASH, AssetCategory.ACCOUNT, BANK_ACCOUNT)
 
+    // Generic cash and real estate: no institution holds them.
+    private val holdsNoInstitution = setOf(AssetCategory.CASH, AssetCategory.RE, REAL_ESTATE)
+
     /** Has a market price worth charting. */
     fun chartable(category: String): Boolean = category.uppercase() !in notChartable
 
@@ -51,6 +54,15 @@ object AssetTraits {
         category: String,
         market: String?
     ): Boolean = chartable(category) && !isPrivate(market)
+
+    /**
+     * Is held at an institution the owner can name: any private asset but generic cash and
+     * real estate, which no institution holds. A client hints when one is still to be chosen.
+     */
+    fun takesInstitution(
+        category: String,
+        market: String?
+    ): Boolean = isPrivate(market) && category.uppercase() !in holdsNoInstitution
 
     /** The code a user reads: a private owner prefix dropped, a public dotted ticker left whole. */
     fun displayCode(code: String): String {

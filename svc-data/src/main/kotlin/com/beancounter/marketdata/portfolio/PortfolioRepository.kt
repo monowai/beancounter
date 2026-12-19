@@ -13,6 +13,22 @@ import java.time.LocalDate
 import java.util.Optional
 
 /**
+ * The one rule for "an active portfolio holds asset `a` on or before `:heldOn`", as a JPQL
+ * predicate over a trn `t` and the asset `c` it settles through. A trn in the asset counts;
+ * one that only settles through it does not, except for a private bank account: it is often
+ * funded only as settlement (salary, proceeds), so it is held wherever it settles. Generic
+ * currency cash stays out, or every portfolio settling in USD would hold USD. Any trn status
+ * counts. Shared by where-held ([PortfolioRepository.findDistinctPortfolioByAssetIdAndTradeDate])
+ * and the valuation list, so the two always agree.
+ */
+const val TRN_HOLDS_ASSET: String =
+    "((t.asset.id = a.id and (c.id is null or c.id <> a.id)) " +
+        "or (c.id = a.id and c.marketCode = '" + AssetTraits.PRIVATE_MARKET + "' " +
+        "and upper(c.category) = '" + AssetCategory.ACCOUNT + "')) " +
+        "and t.tradeDate <= :heldOn " +
+        "and t.portfolio.active = true"
+
+/**
  * Portfolio CRUD interface.
  */
 interface PortfolioRepository : CrudRepository<Portfolio, String> {
@@ -37,23 +53,14 @@ interface PortfolioRepository : CrudRepository<Portfolio, String> {
         sort: Sort = Sort.by(Sort.Order.asc("code"))
     ): Iterable<Portfolio>
 
-    /**
-     * Active portfolios with a trn in the asset on or before [tradeDate]. A trn that only
-     * settles through the asset does not count, except for a private bank account: it is
-     * often funded only as settlement (salary, proceeds), so it is held wherever it settles.
-     * Generic currency cash stays out, or every portfolio settling in USD would hold USD.
-     */
+    /** The active portfolios that hold the asset on or before [tradeDate]: see [TRN_HOLDS_ASSET]. */
     @Query(
-        "select distinct t.portfolio from Trn t left join t.cashAsset c " +
-            "where ((t.asset.id = ?1 and (c.id is null or c.id <> ?1)) " +
-            "or (c.id = ?1 and c.marketCode = '" + AssetTraits.PRIVATE_MARKET + "' " +
-            "and upper(c.category) = '" + AssetCategory.ACCOUNT + "')) " +
-            "and t.tradeDate <= ?2 " +
-            "and t.portfolio.active = true"
+        "select distinct t.portfolio from Trn t left join t.cashAsset c join Asset a on a.id = :assetId " +
+            "where " + TRN_HOLDS_ASSET
     )
     fun findDistinctPortfolioByAssetIdAndTradeDate(
-        assetId: String,
-        tradeDate: LocalDate
+        @Param("assetId") assetId: String,
+        @Param("heldOn") tradeDate: LocalDate
     ): Collection<Portfolio>
 
     /**

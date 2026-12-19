@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.assets
 
 import com.beancounter.common.model.Asset
+import com.beancounter.marketdata.portfolio.TRN_HOLDS_ASSET
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
@@ -304,9 +305,11 @@ interface AssetRepository : JpaRepository<Asset, String> {
     ): Int
 
     /**
-     * An owner's active assets on [marketCode] in [categories] (upper case) that the owner has
-     * not taken out of valuation, ordered by the
-     * name of the institution each names (those naming none last) and then by asset name.
+     * An owner's active assets on [marketCode] in [categories] (upper case) that an active
+     * portfolio of the owner's own holds on [heldOn] (the where-held rule, [TRN_HOLDS_ASSET];
+     * a portfolio only shared with the owner does not count), longest unvalued first: by the date each was last valued
+     * (never valued first), then by the name of the institution each names (those naming
+     * none last), then by asset name. Names compare without regard to case.
      */
     @Query(
         "SELECT a FROM Asset a LEFT JOIN FETCH a.systemUser LEFT JOIN FETCH a.accountingType " +
@@ -315,14 +318,31 @@ interface AssetRepository : JpaRepository<Asset, String> {
             "AND a.status = com.beancounter.common.model.Status.Active " +
             "AND a.marketCode = :marketCode " +
             "AND UPPER(a.category) IN :categories " +
-            "AND a.skipValuation = false " +
-            "ORDER BY LOWER(i.name) NULLS LAST, LOWER(a.name), a.id"
+            "AND EXISTS (SELECT 1 FROM Trn t LEFT JOIN t.cashAsset c WHERE " + TRN_HOLDS_ASSET +
+            " AND t.portfolio.owner.id = :ownerId) " +
+            "ORDER BY a.valuedAt ASC NULLS FIRST, LOWER(i.name) ASC NULLS LAST, LOWER(a.name), a.id"
     )
     fun findOwnedForValuation(
         @Param("ownerId") ownerId: String,
         @Param("marketCode") marketCode: String,
-        @Param("categories") categories: Collection<String>
+        @Param("categories") categories: Collection<String>,
+        @Param("heldOn") heldOn: LocalDate
     ): List<Asset>
+
+    /**
+     * Which of the owner's own active portfolios hold each of [assetIds] on [heldOn], by the
+     * rule [findOwnedForValuation] lists by: one row per asset and portfolio.
+     */
+    @Query(
+        "SELECT DISTINCT a.id AS assetId, t.portfolio.id AS portfolioId " +
+            "FROM Trn t LEFT JOIN t.cashAsset c JOIN Asset a ON a.id IN :assetIds " +
+            "WHERE " + TRN_HOLDS_ASSET + " AND t.portfolio.owner.id = :ownerId"
+    )
+    fun findOwnHoldingPortfolios(
+        @Param("ownerId") ownerId: String,
+        @Param("assetIds") assetIds: Collection<String>,
+        @Param("heldOn") heldOn: LocalDate
+    ): List<HoldingPortfolio>
 
     /**
      * Set only the date each of [ids] was last valued, and only forwards: an asset already
@@ -349,4 +369,10 @@ interface AssetRepository : JpaRepository<Asset, String> {
     fun clearInstitution(
         @Param("institutionId") institutionId: String
     ): Int
+}
+
+/** A portfolio that holds an asset. */
+interface HoldingPortfolio {
+    val assetId: String
+    val portfolioId: String
 }

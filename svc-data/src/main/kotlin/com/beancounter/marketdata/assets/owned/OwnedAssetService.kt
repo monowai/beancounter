@@ -78,7 +78,7 @@ class OwnedAssetService(
 
     /**
      * Update an asset owned by the current user.
-     * Allows updating code, name, currency (via accountingType), and category.
+     * Allows updating code, name, currency (via accountingType), category and status.
      * @throws NotFoundException if asset not found
      * @throws BusinessException if asset not owned by current user
      */
@@ -110,7 +110,7 @@ class OwnedAssetService(
             assetInput.includeInPerformance != null &&
                 assetInput.includeInPerformance != asset.includeInPerformance
         assetInput.includeInPerformance?.let { asset.includeInPerformance = it }
-        assetInput.skipValuation?.let { asset.skipValuation = it }
+        assetInput.status?.let { asset.status = it }
         asset.institutionId = institutionService.resolveLink(assetInput.institutionId, asset.institutionId, user)
         // saveAndFlush — AssetEntityListener (@PostUpdate) needs an immediate
         // flush to rehydrate transient fields on the managed instance.

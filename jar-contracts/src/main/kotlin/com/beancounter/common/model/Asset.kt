@@ -49,8 +49,12 @@ data class Asset(
             category
         ),
     @ManyToOne val systemUser: SystemUser? = null,
+    /**
+     * Whether the asset is still in use. An admin sets it for a public asset (a delisting);
+     * the owner sets it for their own private asset, which then leaves the valuation list.
+     */
     @Enumerated(EnumType.STRING)
-    val status: Status = Status.Active,
+    var status: Status = Status.Active,
     var version: String = "1",
     @Transient
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -88,12 +92,7 @@ data class Asset(
     var institutionId: String? = null,
     /** The date the owner last stated this asset's value. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    var valuedAt: LocalDate? = null,
-    /**
-     * The owner has said this asset no longer needs its value restated, so it is left out of
-     * the valuation list.
-     */
-    var skipValuation: Boolean = false
+    var valuedAt: LocalDate? = null
 ) {
     companion object {
         @JvmStatic

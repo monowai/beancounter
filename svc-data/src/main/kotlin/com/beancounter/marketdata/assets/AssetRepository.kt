@@ -305,9 +305,9 @@ interface AssetRepository : JpaRepository<Asset, String> {
     ): Int
 
     /**
-     * An owner's active assets on [marketCode] in [categories] (upper case) that the owner has
-     * not taken out of valuation and that an active portfolio holds on [heldOn] (the where-held
-     * rule, [TRN_HOLDS_ASSET]), longest unvalued first: by the date each was last valued
+     * An owner's active assets on [marketCode] in [categories] (upper case) that an active
+     * portfolio holds on [heldOn] (the where-held rule, [TRN_HOLDS_ASSET]), longest unvalued
+     * first: by the date each was last valued
      * (never valued first), then by the name of the institution each names (those naming
      * none last), then by asset name. Names compare without regard to case.
      */
@@ -318,7 +318,6 @@ interface AssetRepository : JpaRepository<Asset, String> {
             "AND a.status = com.beancounter.common.model.Status.Active " +
             "AND a.marketCode = :marketCode " +
             "AND UPPER(a.category) IN :categories " +
-            "AND a.skipValuation = false " +
             "AND EXISTS (SELECT 1 FROM Trn t LEFT JOIN t.cashAsset c WHERE " + TRN_HOLDS_ASSET + ") " +
             "ORDER BY a.valuedAt ASC NULLS FIRST, LOWER(i.name) ASC NULLS LAST, LOWER(a.name), a.id"
     )

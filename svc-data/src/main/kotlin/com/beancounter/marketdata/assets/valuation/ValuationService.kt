@@ -110,7 +110,7 @@ class ValuationService(
 
         /**
          * What a confirm is told when an id is not on the caller's valuation list: another
-         * user's asset, or the caller's own that is skipped, inactive or outside the valued set.
+         * user's asset, or the caller's own that is inactive, unheld or outside the valued set.
          */
         const val NOT_LISTED = "Asset is not on your valuation list"
 

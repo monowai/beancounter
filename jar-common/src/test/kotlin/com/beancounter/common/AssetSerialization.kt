@@ -188,7 +188,7 @@ class AssetSerialization {
             "priceSymbol",
             "includeInPerformance",
             "institutionId",
-            "skipValuation"
+            "status"
         )
     }
 

@@ -4,6 +4,7 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
+import com.beancounter.common.model.Status
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.accounting.AccountingTypeService
 import com.beancounter.marketdata.currency.CurrencyService
@@ -69,7 +70,7 @@ class PrivateMarketEnricher(
             accountingType = accountingType,
             systemUser = systemUser,
             institutionId = institutionService.resolveLink(assetInput.institutionId, null, systemUser),
-            skipValuation = assetInput.skipValuation ?: false
+            status = assetInput.status ?: Status.Active
         )
     }
 

@@ -7,8 +7,9 @@ import com.beancounter.common.model.Trn
  *
  * [siblings] are auto-settled transactions linked to the parent by
  * `callerRef.batch == parent.callerRef.callerId AND provider == BC-AUTO`.
- * The UI uses this list to prompt the user to delete the cash legs after
- * an Unsettle. Empty when the parent has no auto-emitted children.
+ * On Unsettle they are the legs the server reverted to PROPOSED, or, for a parent whose
+ * type does not auto-settle, the legs it deleted: those ids no longer resolve and say only
+ * what to refresh. Empty when the parent has no auto-emitted children.
  */
 data class TrnStatusUpdateResponse(
     val updated: Trn,

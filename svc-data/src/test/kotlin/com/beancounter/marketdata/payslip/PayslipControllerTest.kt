@@ -201,6 +201,17 @@ class PayslipControllerTest {
         assertThat(cashLegs.map { it.cashAmount })
             .usingElementComparator(BigDecimal::compareTo)
             .containsExactlyInAnyOrder(BigDecimal("10000"), BigDecimal("-2000"), BigDecimal("-500"))
+        // The salary is a deposit into the account the payslip names, in the fields any cash
+        // deposit carries: the amount in quantity at price 1, settling to the account itself.
+        val salary = legs.single { it.callerRef?.callerId == "2026-10-25-1" }
+        assertThat(salary.trnType).isEqualTo(TrnType.DEPOSIT)
+        assertThat(salary.asset.id).isEqualTo(payee.cash.id)
+        assertThat(salary.cashAsset?.id).isEqualTo(payee.cash.id)
+        assertThat(salary.quantity).isEqualByComparingTo("10000")
+        assertThat(salary.price).isEqualByComparingTo("1")
+        assertThat(salary.tradeAmount).isEqualByComparingTo("10000")
+        assertThat(salary.cashAmount).isEqualByComparingTo("10000")
+        assertThat(legs.map { it.trnType }).doesNotContain(TrnType.INCOME)
 
         val listed = list(payee).single()
         assertThat(listed.path("batch").asString()).isEqualTo(created.path("batch").asString())
@@ -438,7 +449,7 @@ class PayslipControllerTest {
             payee.portfolio,
             TrnRequest(
                 payee.portfolio.id,
-                listOf(leg(1, TrnType.INCOME, "9000", "9000"), leg(3, TrnType.DEDUCTION, "400", "-400"))
+                listOf(leg(1, TrnType.DEPOSIT, "9000", "9000"), leg(3, TrnType.DEDUCTION, "400", "-400"))
             )
         )
 

@@ -32,7 +32,8 @@ import java.math.BigDecimal
  *
  * The per-trn core ([settle] / [unsettle]) owns the transition itself: FX
  * resolution, the status flip + persist, and the compensating cash transfer
- * (reconcile on settle, revert legs to PROPOSED on unsettle). The batch entry points own the
+ * (reconcile on settle; on unsettle revert the legs to PROPOSED, or delete them when the
+ * trn's type does not auto-settle). The batch entry points own the
  * surrounding preconditions (future-date guard, auth/view checks, status checks)
  * and cache invalidation.
  */
@@ -97,9 +98,11 @@ class TrnSettlementService(
     }
 
     /**
-     * Toggle a trn from SETTLED to PROPOSED, reverting its auto-emitted cash legs
-     * to PROPOSED (see [unsettle]). `siblings` reports the affected leg ids for the
-     * UI to refresh.
+     * Toggle a trn from SETTLED to PROPOSED. Its auto-emitted cash legs revert to
+     * PROPOSED when its type auto-settles, and are deleted when it does not (see the per-trn
+     * [unsettle], which needs write access for the delete). `siblings` reports the ids of the
+     * legs reverted or deleted: after a delete they no longer exist, and say only what to
+     * refresh. Both portfolios the legs were in are invalidated here.
      *
      * Idempotency: calling unsettle on a trn that isn't SETTLED throws — there's
      * no useful "transition to PROPOSED from PROPOSED" semantic.
@@ -122,7 +125,9 @@ class TrnSettlementService(
      * [settleTransactions]. Each SETTLED trn flows through the same per-trn
      * [unsettle] core (cash-leg cascade) as the single path, so behaviour is
      * identical regardless of UI. Non-SETTLED / missing ids are skipped with a
-     * log, never aborting the batch.
+     * log, never aborting the batch. One case does abort it: a trn whose cash legs must be
+     * deleted (see [unsettle]) by a caller without write access is refused (403), and the
+     * transaction rolls back, so no trn of the batch is left unsettled.
      */
     fun unsettleTransactions(
         portfolioId: String,
@@ -223,18 +228,33 @@ class TrnSettlementService(
     /**
      * Unsettle one trn: revert the auto-emitted cash legs to PROPOSED so status
      * moves in sync with the parent, flip the parent SETTLED→PROPOSED, persist.
-     * Returns the affected cash legs. The legs stay linked (not deleted) and
-     * re-settle to SETTLED when the parent settles again.
+     * Returns the affected cash legs. For a trn whose type auto-settles the legs stay
+     * linked (not deleted) and re-settle to SETTLED when the parent settles again.
+     *
+     * A trn whose type does not auto-settle is the exception: nothing would settle its
+     * legs again, so they are deleted, and the deleted legs are returned. Only a payslip
+     * salary has such legs, emitted while salary was recorded as INCOME and swept to the
+     * funding portfolio. Deleting them needs write access to the trn's portfolio and to each
+     * leg's portfolio (403 otherwise); view access is enough to reach here.
      */
     fun unsettle(trn: Trn): List<Trn> {
-        val siblings = trnChangeEffects.cashLegs(trn)
+        val siblings =
+            if (trnChangeEffects.autoSettles(trn)) {
+                reverted(trnChangeEffects.cashLegs(trn))
+            } else {
+                trnChangeEffects.dropCashLegs(trn)
+            }
+        trn.status = TrnStatus.PROPOSED
+        trnRepository.save(trn)
+        return siblings
+    }
+
+    private fun reverted(siblings: List<Trn>): List<Trn> {
         if (siblings.isNotEmpty()) {
             siblings.forEach { it.status = TrnStatus.PROPOSED }
             trnRepository.saveAll(siblings)
-            log.info("Unsettle of {} reverted {} auto-settled cash leg(s) to PROPOSED", trn.id, siblings.size)
+            log.info("Unsettle reverted {} auto-settled cash leg(s) to PROPOSED", siblings.size)
         }
-        trn.status = TrnStatus.PROPOSED
-        trnRepository.save(trn)
         return siblings
     }
 

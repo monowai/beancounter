@@ -15,7 +15,9 @@ import java.time.LocalDate
  * svc-retire `PayslipCalculator` builds the same legs for recurring payslips, which
  * [PayslipRecorder] records as PROPOSED. Every leg carries callerRef
  * `PAYSLIP / <batch> / <payDate>-<leg>`:
- *  1. INCOME the gross salary into cash.
+ *  1. DEPOSIT the gross salary into cash. Salary is money paid in, not a return on the account,
+ *     so it is not INCOME, and it stays in the portfolio and account the payslip names: a
+ *     DEPOSIT is never swept to a funding portfolio.
  *  2. DEDUCTION the employee CPF contribution from cash (CPF asset, employee > 0).
  *  3. DEDUCTION the tax from cash (tax > 0; `tax` carries the amount).
  *  4. ADD the bucket total to the CPF asset, no cash impact, with `subAccounts` (CPF asset, buckets).
@@ -39,7 +41,7 @@ object PayslipLegs {
         val cpfAssetId = request.cpfAssetId
         val legList =
             buildList {
-                add(legs.cash(SALARY, TrnType.INCOME, money(request.grossSalary), "Salary"))
+                add(legs.cash(SALARY, TrnType.DEPOSIT, money(request.grossSalary), "Salary"))
                 if (cpfAssetId != null && request.employeeContribution.signum() > 0) {
                     add(
                         legs.cash(
@@ -134,7 +136,7 @@ object PayslipLegs {
         private val currency: String
     ) {
         /**
-         * Cash legs follow the cash convention: price 1, the amount in quantity. INCOME credits
+         * Cash legs follow the cash convention: price 1, the amount in quantity. A DEPOSIT credits
          * cash, a DEDUCTION debits it; the tax leg also carries the amount as `tax`.
          */
         fun cash(
@@ -152,7 +154,7 @@ object PayslipLegs {
             tradeCurrency = currency,
             cashCurrency = currency,
             tradeAmount = amount,
-            cashAmount = if (type == TrnType.INCOME) amount else amount.negate(),
+            cashAmount = if (TrnType.isCashCredited(type)) amount else amount.negate(),
             tradeDate = request.tradeDate,
             fees = BigDecimal.ZERO,
             tax = if (leg == TAX) amount else BigDecimal.ZERO,

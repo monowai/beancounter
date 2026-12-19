@@ -5,7 +5,7 @@ import com.beancounter.common.model.TrnType
 import org.springframework.stereotype.Service
 
 /**
- * Accumulates an income transaction (interest, salary, etc.) into a position.
+ * Accumulates an income transaction, a return made on the asset itself (interest, rent), into a position.
  * Tracks income in the dividends (income) column, like DividendBehaviour.
  */
 @Service

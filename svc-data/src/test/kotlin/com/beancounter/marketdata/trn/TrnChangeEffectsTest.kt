@@ -28,7 +28,7 @@ import java.time.LocalDate
 class TrnChangeEffectsTest {
     private val cashAutoSettleService: CashAutoSettleService = mock()
     private val cacheInvalidationProducer: CacheInvalidationProducer = mock()
-    private val effects = TrnChangeEffects(cashAutoSettleService, cacheInvalidationProducer)
+    private val effects = TrnChangeEffects(cashAutoSettleService, cacheInvalidationProducer, mock())
 
     private val portfolio =
         Portfolio(

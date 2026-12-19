@@ -17,7 +17,8 @@ import java.time.LocalDate
  * Payslips as one unit: the legs sharing callerRef `PAYSLIP / <batch> / <payDate>-N`. Access
  * and request checks are in [PayslipAccess]. Amend replaces every leg in one transaction and
  * keeps the batch and pay date; delete removes them. Both invalidate each affected portfolio
- * from its earliest affected trade date. An owner has one payslip per pay date; creating or
+ * from its earliest affected trade date, and take back a salary that was swept to a funding
+ * portfolio while salary was recorded as INCOME. An owner has one payslip per pay date; creating or
  * deleting one moves their recurring payslip to the next pay date they have none for. Settling
  * a PROPOSED payslip is in [PayslipSettlement].
  */
@@ -70,12 +71,13 @@ class PayslipService(
         val old = payslipAccess.writableLegs(key)
         val portfolio = payslipAccess.writablePortfolio(request.portfolioId)
         val currency = payslipAccess.currency(portfolio, request)
+        val swept = unsweep(key, old)
         trnRepository.deleteAll(old)
         entityManager.flush()
         val legs = save(portfolio, key, request, currency)
         // The save invalidates the new portfolio from the new trade date; the old legs may sit
         // earlier or in another portfolio.
-        invalidate(old) { portfolioId, fromDate ->
+        invalidate(old + swept) { portfolioId, fromDate ->
             portfolioId != portfolio.id || fromDate < request.tradeDate
         }
         return payslip(key, legs)
@@ -84,14 +86,30 @@ class PayslipService(
     /** Deletes every leg of the payslip. Returns the deleted trn ids. */
     fun delete(key: PayslipKey): List<String> {
         val legs = payslipAccess.writableLegs(key)
+        val swept = unsweep(key, legs)
         trnRepository.deleteAll(legs)
-        invalidate(legs) { _, _ -> true }
+        invalidate(legs + swept) { _, _ -> true }
         recurringPayslipService.resync(
             legs
                 .first()
                 .portfolio.owner.id
         )
         return legs.map { it.id }
+    }
+
+    /**
+     * Deletes the auto-settle legs of the salary leg in [legs] and returns them. A salary
+     * recorded as INCOME was swept to the funding portfolio; as a DEPOSIT it is not, so nothing
+     * else would remove the pair.
+     */
+    private fun unsweep(
+        key: PayslipKey,
+        legs: Collection<Trn>
+    ): List<Trn> {
+        val salary = PayslipLegs.callerId(key.payDate, PayslipLegs.SALARY)
+        return legs
+            .filter { it.callerRef?.callerId == salary }
+            .flatMap { trnChangeEffects.dropCashLegs(it) }
     }
 
     private fun save(

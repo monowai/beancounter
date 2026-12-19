@@ -6,8 +6,11 @@ import com.beancounter.auth.model.Registration
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
+import com.beancounter.marketdata.Constants.Companion.EUR
+import com.beancounter.marketdata.Constants.Companion.SGD
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
@@ -35,6 +38,7 @@ import java.time.LocalDate
 
 private const val INSTITUTIONS = "/institutions"
 private const val NAME_COLUMN_LENGTH = 255
+private const val US = "US"
 
 /**
  * Institutions over HTTP: a catalogue every user picks from and only an admin maintains,
@@ -96,13 +100,15 @@ internal class InstitutionControllerTest {
 
     private fun postName(
         user: SystemUser,
-        name: String
-    ): ResultActions = postBody(asUser(user), INSTITUTIONS, """{"name":"$name"}""")
+        name: String,
+        country: String = US
+    ): ResultActions = postBody(asUser(user), INSTITUTIONS, """{"name":"$name","country":"$country"}""")
 
     private fun postShared(
         caller: RequestPostProcessor,
-        name: String
-    ): ResultActions = postBody(caller, INSTITUTIONS, """{"name":"$name","shared":true}""")
+        name: String,
+        country: String = US
+    ): ResultActions = postBody(caller, INSTITUTIONS, """{"name":"$name","country":"$country","shared":true}""")
 
     private fun merge(
         user: SystemUser,
@@ -130,10 +136,11 @@ internal class InstitutionControllerTest {
 
     private fun create(
         user: SystemUser,
-        name: String
+        name: String,
+        country: String = US
     ): String {
         val body =
-            postName(user, name)
+            postName(user, name, country)
                 .andExpect(status().isCreated)
                 .andReturn()
                 .response.contentAsString
@@ -141,14 +148,25 @@ internal class InstitutionControllerTest {
     }
 
     /** A shared institution, as an admin's create leaves it. */
-    private fun shared(name: String): Institution = institutionRepository.save(Institution(name = name))
+    private fun shared(
+        name: String,
+        country: String? = US
+    ): Institution = institutionRepository.save(Institution(name = name, countryCode = country))
 
-    private fun list(caller: RequestPostProcessor): String =
+    private fun list(
+        caller: RequestPostProcessor,
+        assetId: String? = null
+    ): String =
         mockMvc
-            .perform(get(INSTITUTIONS).with(caller))
+            .perform(get(INSTITUTIONS).with(caller).apply { assetId?.let { param("assetId", it) } })
             .andExpect(status().isOk)
             .andReturn()
             .response.contentAsString
+
+    private fun ids(
+        body: String,
+        ours: Collection<String>
+    ): List<String> = JsonPath.read<List<String>>(body, "$.data[*].id").filter { it in ours }
 
     private fun names(user: SystemUser): List<String> = JsonPath.read(list(asUser(user)), "$.data[*].name")
 
@@ -163,8 +181,9 @@ internal class InstitutionControllerTest {
     private fun account(
         user: SystemUser,
         code: String,
-        institutionId: String,
-        valuedAt: LocalDate? = null
+        institutionId: String?,
+        valuedAt: LocalDate? = null,
+        currency: Currency = USD
     ): Asset {
         val asset =
             assetService
@@ -173,7 +192,7 @@ internal class InstitutionControllerTest {
                         mapOf(
                             code to
                                 AssetInput
-                                    .toAccount(USD, code, "Account $code", user.id)
+                                    .toAccount(currency, code, "Account $code", user.id)
                                     .copy(institutionId = institutionId)
                         )
                     )
@@ -195,6 +214,7 @@ internal class InstitutionControllerTest {
             postName(user, "  First Bank  ")
                 .andExpect(status().isCreated)
                 .andExpect(jsonPath("$.data.name").value("First Bank"))
+                .andExpect(jsonPath("$.data.country").value(US))
                 .andExpect(jsonPath("$.data.id").isNotEmpty)
                 .andExpect(jsonPath("$.data.shared").value(false))
                 .andExpect(jsonPath("$.data.editable").value(true))
@@ -203,7 +223,7 @@ internal class InstitutionControllerTest {
                 .response.contentAsString
 
         val fields: Map<String, Any> = JsonPath.read(body, "$.data")
-        assertThat(fields.keys).containsExactlyInAnyOrder("id", "name", "shared", "editable", "used")
+        assertThat(fields.keys).containsExactlyInAnyOrder("id", "name", "country", "shared", "editable", "used")
     }
 
     @Test
@@ -526,6 +546,147 @@ internal class InstitutionControllerTest {
         assertThat(stored(own)).isNotNull()
         assertThat(stored(catalogue.id)).isNotNull()
         assertThat(link(asset)).isEqualTo(catalogue.id)
+    }
+
+    @Test
+    fun `should reject a create without a country or with one that is not an ISO code`() {
+        val user = login("inst-country-bad")
+
+        postBody(asUser(user), INSTITUTIONS, """{"name":"No Country Bank"}""").andExpect(status().isBadRequest)
+        postName(user, "Bad Country Bank", "ZZ").andExpect(status().isBadRequest)
+        postName(user, "Bad Country Bank", "SGP").andExpect(status().isBadRequest)
+        postName(user, "Bad Country Bank", " ").andExpect(status().isBadRequest)
+
+        assertThat(ownNames(user)).isEmpty()
+    }
+
+    @Test
+    fun `should store the country upper-cased`() {
+        val user = login("inst-country-case")
+
+        val id = create(user, "Lower Country Bank", " sg ")
+
+        assertThat(stored(id)?.countryCode).isEqualTo("SG")
+        assertThat(row(list(asUser(user)), id)).containsEntry("country", "SG")
+    }
+
+    @Test
+    fun `should create the same name in another country and return the one already in that country`() {
+        val user = login("inst-country-dedupe")
+        val catalogue = shared("Twin Shared Bank", "SG")
+        val sg = create(user, "Twin Bank", "SG")
+
+        val gb = create(user, "twin bank", "GB")
+        postName(user, "TWIN BANK", "sg")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.id").value(sg))
+        postName(user, "twin shared bank", "SG")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.id").value(catalogue.id))
+        val ownGb = create(user, "Twin Shared Bank", "GB")
+
+        assertThat(gb).isNotEqualTo(sg)
+        assertThat(stored(gb)?.countryCode).isEqualTo("GB")
+        assertThat(stored(ownGb)?.countryCode).isEqualTo("GB")
+        assertThat(stored(ownGb)?.owner?.id).isEqualTo(user.id)
+    }
+
+    @Test
+    fun `should let an admin list the same shared name in two countries`() {
+        val admin = login("inst-country-admin")
+        val sg = shared("Twin Catalogue Bank", "SG")
+
+        postShared(asAdmin(admin), "Twin Catalogue Bank", "GB").andExpect(status().isCreated)
+        postShared(asAdmin(admin), "twin catalogue bank", "SG")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.id").value(sg.id))
+
+        assertThat(
+            institutionRepository.findAll().filter { it.name == "Twin Catalogue Bank" }.map { it.countryCode }
+        ).containsExactlyInAnyOrder("SG", "GB")
+    }
+
+    @Test
+    fun `should set a country on patch, and require one on an institution that has none`() {
+        val user = login("inst-country-patch")
+        val legacy = institutionRepository.save(Institution(name = "Legacy Bank", owner = user))
+        val id = create(user, "Moving Bank", "SG")
+
+        patchBody(asUser(user), legacy.id, """{"name":"Legacy Renamed"}""").andExpect(status().isBadRequest)
+        patchBody(asUser(user), legacy.id, """{"country":"nz"}""")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.country").value("NZ"))
+        patchBody(asUser(user), id, """{"country":"GB"}""").andExpect(status().isOk)
+        patchBody(asUser(user), id, """{"country":"XX"}""").andExpect(status().isBadRequest)
+        patchBody(asUser(user), id, """{"country":""}""").andExpect(status().isBadRequest)
+
+        assertThat(stored(legacy.id)?.countryCode).isEqualTo("NZ")
+        assertThat(stored(legacy.id)?.name).isEqualTo("Legacy Bank")
+        assertThat(stored(id)?.countryCode).isEqualTo("GB")
+    }
+
+    @Test
+    fun `should reject a patch that collides on name and country, and allow it in another country`() {
+        val user = login("inst-country-collide")
+        shared("Collide Shared Bank", "SG")
+        create(user, "Collide Bank", "SG")
+        val gb = create(user, "Collide Bank", "GB")
+        val other = create(user, "Other Bank", "SG")
+
+        patchBody(asUser(user), gb, """{"country":"SG"}""").andExpect(status().isBadRequest)
+        patchBody(asUser(user), other, """{"name":"collide bank"}""").andExpect(status().isBadRequest)
+        patchBody(asUser(user), other, """{"name":"collide shared bank"}""").andExpect(status().isBadRequest)
+        patchBody(asUser(user), other, """{"name":"Collide Shared Bank","country":"AU"}""")
+            .andExpect(status().isOk)
+
+        assertThat(stored(gb)?.countryCode).isEqualTo("GB")
+        assertThat(stored(other)?.name).isEqualTo("Collide Shared Bank")
+        assertThat(stored(other)?.countryCode).isEqualTo("AU")
+    }
+
+    @Test
+    fun `should list used first, then the asset's country, then other countries, then none`() {
+        val user = login("inst-country-order")
+        val used = create(user, "Zed Used Bank", "US")
+        account(user, "INST-CTRY-USED", used)
+        val home = account(user, "INST-CTRY-HOME", null, currency = SGD)
+        val sgB = create(user, "beta Bank", "SG")
+        val sgA = shared("Alpha Bank", "SG")
+        val us = create(user, "Aardvark Bank", "US")
+        val gb = create(user, "Kilo Bank", "GB")
+        val au = create(user, "Mike Bank", "AU")
+        val none = shared("Aaa No Country Bank", null)
+        val ours = listOf(used, sgB, sgA.id, us, gb, au, none.id)
+
+        assertThat(ids(list(asUser(user), home.id), ours))
+            .containsExactly(used, sgA.id, sgB, au, gb, us, none.id)
+        assertThat(ids(list(asUser(user)), ours))
+            .containsExactly(used, au, gb, sgA.id, sgB, us, none.id)
+        assertThat(row(list(asUser(user)), none.id)).containsEntry("country", null)
+    }
+
+    @Test
+    fun `should give no country first for an asset whose currency names none`() {
+        val user = login("inst-country-euro")
+        val euro = account(user, "INST-CTRY-EUR", null, currency = EUR)
+        val gb = create(user, "Euro Kilo Bank", "GB")
+        val au = create(user, "Euro Mike Bank", "AU")
+
+        assertThat(ids(list(asUser(user), euro.id), listOf(gb, au))).containsExactly(au, gb)
+    }
+
+    @Test
+    fun `should return 404 ordering by another user's asset or one that does not exist`() {
+        val victim = login("inst-country-victim")
+        val theirs = account(victim, "INST-CTRY-VICTIM", null, currency = SGD)
+        val user = login("inst-country-snoop")
+
+        mockMvc
+            .perform(get(INSTITUTIONS).with(asUser(user)).param("assetId", theirs.id))
+            .andExpect(status().isNotFound)
+        mockMvc
+            .perform(get(INSTITUTIONS).with(asUser(user)).param("assetId", "no-such-asset"))
+            .andExpect(status().isNotFound)
     }
 
     @Test

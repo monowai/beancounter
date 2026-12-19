@@ -32,17 +32,25 @@ interface InstitutionRepository : JpaRepository<Institution, String> {
         @Param("ownerId") ownerId: String
     ): Optional<Institution>
 
-    /** [ownerId]'s own institutions of that name, whatever its case. */
-    @Query("SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.owner.id = :ownerId ORDER BY i.id")
+    /** [ownerId]'s own institutions of that name, whatever its case, in [country]. */
+    @Query(
+        "SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.countryCode = :country " +
+            "AND i.owner.id = :ownerId ORDER BY i.id"
+    )
     fun findOwnByName(
         @Param("name") name: String,
+        @Param("country") country: String,
         @Param("ownerId") ownerId: String
     ): List<Institution>
 
-    /** The shared institutions of that name, whatever its case. */
-    @Query("SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.owner IS NULL ORDER BY i.id")
+    /** The shared institutions of that name, whatever its case, in [country]. */
+    @Query(
+        "SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.countryCode = :country " +
+            "AND i.owner IS NULL ORDER BY i.id"
+    )
     fun findSharedByName(
-        @Param("name") name: String
+        @Param("name") name: String,
+        @Param("country") country: String
     ): List<Institution>
 
     /**

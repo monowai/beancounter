@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 /**
@@ -29,9 +30,15 @@ class InstitutionController(
     private val institutionService: InstitutionService,
     private val systemUserService: SystemUserService
 ) {
+    /** [assetId], an asset the caller owns, puts its country's institutions first after the used ones. */
     @GetMapping
-    fun getInstitutions(authentication: Authentication): InstitutionsResponse =
-        InstitutionsResponse(institutionService.list(systemUserService.getOrThrow(), isAdmin(authentication)))
+    fun getInstitutions(
+        @RequestParam(required = false) assetId: String?,
+        authentication: Authentication
+    ): InstitutionsResponse =
+        InstitutionsResponse(
+            institutionService.list(systemUserService.getOrThrow(), isAdmin(authentication), assetId)
+        )
 
     /** 201 for an institution this call made, 200 for one that already had the name. */
     @PostMapping
@@ -51,7 +58,7 @@ class InstitutionController(
         authentication: Authentication
     ): InstitutionResponse =
         InstitutionResponse(
-            institutionService.update(id, systemUserService.getOrThrow(), isAdmin(authentication), input.name)
+            institutionService.update(id, systemUserService.getOrThrow(), isAdmin(authentication), input)
         )
 
     @DeleteMapping("/{id}")

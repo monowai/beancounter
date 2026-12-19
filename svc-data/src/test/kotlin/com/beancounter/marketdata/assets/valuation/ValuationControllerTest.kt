@@ -14,6 +14,9 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareAccessLevel
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.Status
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
@@ -28,6 +31,7 @@ import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.price.OffMarketPrices
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.UserPreferencesService
@@ -87,6 +91,9 @@ internal class ValuationControllerTest {
 
     @Autowired
     private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
 
     @Autowired
     private lateinit var trnRepository: TrnRepository
@@ -167,6 +174,29 @@ internal class ValuationControllerTest {
             .findById(id)
             .orElseGet { portfolioRepository.save(Portfolio(id = id, active = active, currency = USD, owner = owner)) }
     }
+
+    /** A portfolio [client] owns and shares, with full access, with [manager]. */
+    private fun managed(
+        client: SystemUser,
+        manager: SystemUser
+    ): Portfolio {
+        val shared = portfolio(client, "shared")
+        portfolioShareRepository.save(
+            PortfolioShare(
+                portfolio = shared,
+                sharedWith = manager,
+                accessLevel = ShareAccessLevel.FULL,
+                status = ShareStatus.ACTIVE,
+                createdBy = client
+            )
+        )
+        return shared
+    }
+
+    private fun portfolioIds(
+        body: String,
+        asset: Asset
+    ): List<String> = JsonPath.read(body, "$.data.assets[?(@.assetId == '${asset.id}')].portfolioIds[*]")
 
     /** A trn in [asset], or settling through it when [settles] names the asset traded. */
     private fun trn(
@@ -481,6 +511,56 @@ internal class ValuationControllerTest {
 
         assertThat(storedValuedAt(held)).isNull()
         assertThat(storedValuedAt(loose)).isNull()
+    }
+
+    @Test
+    fun `should name only the caller's own portfolio for an asset a managed portfolio also holds`() {
+        val client = login("val-own-client")
+        val user = login("val-own")
+        val asset = unheld(user, "VAL-OWN")
+        val own = portfolio(user)
+        trn(own, asset)
+        trn(managed(client, user), asset)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(asset.id)
+        assertThat(portfolioIds(body, asset)).containsExactly(own.id)
+    }
+
+    @Test
+    fun `should leave out an asset held only in a managed portfolio and refuse to confirm it`() {
+        val client = login("val-managed-client")
+        val user = login("val-managed")
+        val asset = unheld(user, "VAL-MANAGED")
+        trn(managed(client, user), asset)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).isEmpty()
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(0)
+        confirm(user, listOf(asset.id))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value(ValuationService.NOT_LISTED))
+        assertThat(storedValuedAt(asset)).isNull()
+    }
+
+    @Test
+    fun `should name every own active portfolio that holds an asset, in id order`() {
+        val user = login("val-two")
+        val asset = unheld(user, "VAL-TWO")
+        val second = portfolio(user, "b")
+        val first = portfolio(user, "a")
+        trn(second, asset)
+        trn(first, asset)
+        trn(first, asset, tradeDate = today)
+        trn(portfolio(user, "closed", active = false), asset)
+
+        val body = valuations(user)
+
+        assertThat(portfolioIds(body, asset)).containsExactly(first.id, second.id)
+        assertThat(portfolioIds(confirm(user, listOf(asset.id)).andReturn().response.contentAsString, asset))
+            .containsExactly(first.id, second.id)
     }
 
     @Test

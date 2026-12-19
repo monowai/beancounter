@@ -164,9 +164,10 @@ class OffboardingErasureTest {
     }
 
     @Test
-    fun `should erase only the owner's institutions with their assets`() {
+    fun `should erase only the owner's institutions with their assets and leave shared ones`() {
         val other = login("erase-inst-other")
         val kept = institutionRepository.save(Institution(name = "Kept Bank", owner = other))
+        val shared = institutionRepository.save(Institution(name = "Erase Shared Bank"))
         val owner = login("erase-inst-owner")
         val erased = institutionRepository.save(Institution(name = "Erased Bank", owner = owner))
         val code = "ERASE-INST-ACCOUNT"
@@ -190,5 +191,6 @@ class OffboardingErasureTest {
         assertThat(assetRepository.findById(linked.id)).isEmpty()
         assertThat(institutionRepository.findById(erased.id)).isEmpty()
         assertThat(institutionRepository.findById(kept.id)).isPresent()
+        assertThat(institutionRepository.findById(shared.id)).isPresent()
     }
 }

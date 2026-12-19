@@ -369,6 +369,41 @@ interface AssetRepository : JpaRepository<Asset, String> {
     fun clearInstitution(
         @Param("institutionId") institutionId: String
     ): Int
+
+    /**
+     * Move the owner's assets, and no one else's, from the institution [from] to [into].
+     * Returns the rows changed.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(
+        "UPDATE Asset a SET a.institutionId = :into " +
+            "WHERE a.institutionId = :from AND a.systemUser.id = :ownerId"
+    )
+    fun moveInstitution(
+        @Param("ownerId") ownerId: String,
+        @Param("from") from: String,
+        @Param("into") into: String
+    ): Int
+
+    /**
+     * The institutions the owner's assets name, each with the latest date one of those
+     * assets was valued (null when none has been).
+     */
+    @Query(
+        "SELECT a.institutionId AS institutionId, MAX(a.valuedAt) AS lastValued FROM Asset a " +
+            "WHERE a.systemUser.id = :ownerId AND a.institutionId IS NOT NULL " +
+            "GROUP BY a.institutionId"
+    )
+    fun findInstitutionUse(
+        @Param("ownerId") ownerId: String
+    ): List<InstitutionUse>
+}
+
+/** An institution an owner's assets name, and when one of them was last valued. */
+interface InstitutionUse {
+    val institutionId: String
+    val lastValued: LocalDate?
 }
 
 /** A portfolio that holds an asset. */

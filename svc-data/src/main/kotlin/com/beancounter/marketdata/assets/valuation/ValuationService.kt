@@ -64,7 +64,7 @@ class ValuationService(
             userPreferencesRepository.findByOwnerId(owner.id).orElse(null)?.valuationStaleDays
                 ?: DEFAULT_STALE_DAYS
         val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
-        val institutionNames = institutionRepository.findByOwnerId(owner.id).associate { it.id to it.name }
+        val institutionNames = institutionRepository.findVisible(owner.id).associate { it.id to it.name }
         val listed = valuedAssets(owner)
         val holders = holdingPortfolios(owner, listed)
         val assets = listed.map { toValuation(it, institutionNames, oldestFresh, holders[it.id].orEmpty()) }

@@ -8,8 +8,9 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 
 /**
- * A bank or fund manager that holds assets a user values themselves.
- * Each user defines their own, to group those assets.
+ * A bank or fund manager that holds assets a user values themselves. One with no [owner]
+ * is shared: every user may pick it and only an admin maintains it. One with an owner is
+ * private to that user and never shown to another.
  */
 @Entity
 @Table(
@@ -22,5 +23,5 @@ data class Institution(
     var id: String = KeyGenUtils().id,
     val name: String,
     @ManyToOne
-    val owner: SystemUser
+    val owner: SystemUser? = null
 )

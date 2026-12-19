@@ -53,3 +53,31 @@ data class ValuationsResponse(
 data class ValuationConfirmRequest(
     val assetIds: List<String> = emptyList()
 )
+
+/**
+ * One of the caller's assets that takes an institution and names none.
+ */
+data class MissingInstitutionAsset(
+    val assetId: String,
+    /** The code a user reads, owner prefix dropped. */
+    val code: String,
+    val name: String,
+    val category: String,
+    val currency: String
+)
+
+/**
+ * The caller's private assets that take an institution and name none, that a portfolio of
+ * their own holds, by name. A client lists them in this order.
+ */
+data class MissingInstitutions(
+    val count: Int,
+    val assets: List<MissingInstitutionAsset>
+)
+
+/**
+ * Missing institutions response contract.
+ */
+data class MissingInstitutionsResponse(
+    override var data: MissingInstitutions
+) : Payload<MissingInstitutions>

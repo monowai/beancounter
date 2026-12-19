@@ -34,6 +34,12 @@ class ValuationService(
     fun valuations(): Valuations = valuations(systemUserService.getOrThrow())
 
     /**
+     * The caller's private assets that take an institution and name none, held by a
+     * portfolio of their own (the rule the valuation list holds by), by name.
+     */
+    fun missingInstitutions(): MissingInstitutions = missingInstitutions(systemUserService.getOrThrow())
+
+    /**
      * States that the current value of each of [assetIds] still stands today. Every id
      * must be one of the caller's user-valued assets, or nothing is stamped.
      */
@@ -64,7 +70,7 @@ class ValuationService(
             userPreferencesRepository.findByOwnerId(owner.id).orElse(null)?.valuationStaleDays
                 ?: DEFAULT_STALE_DAYS
         val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
-        val institutionNames = institutionRepository.findByOwnerId(owner.id).associate { it.id to it.name }
+        val institutionNames = institutionRepository.findVisible(owner.id).associate { it.id to it.name }
         val listed = valuedAssets(owner)
         val holders = holdingPortfolios(owner, listed)
         val assets = listed.map { toValuation(it, institutionNames, oldestFresh, holders[it.id].orEmpty()) }
@@ -73,6 +79,24 @@ class ValuationService(
             dueCount = assets.count { it.due },
             assets = assets
         )
+    }
+
+    private fun missingInstitutions(owner: SystemUser): MissingInstitutions {
+        val assets =
+            assetRepository
+                .findOwnedWithoutInstitution(owner.id, PrivateMarketDataProvider.ID, dateUtils.date)
+                .filter { AssetTraits.takesInstitution(it.category, it.marketCode) }
+                .map {
+                    val identity = identity(it)
+                    MissingInstitutionAsset(
+                        assetId = it.id,
+                        code = identity.code,
+                        name = identity.name,
+                        category = identity.category,
+                        currency = identity.currency
+                    )
+                }
+        return MissingInstitutions(count = assets.size, assets = assets)
     }
 
     /**
@@ -108,19 +132,37 @@ class ValuationService(
         portfolioIds: List<String>
     ): ValuationAsset {
         val valuedAt = asset.valuedAt
-        // Every asset here is owned, so the owner prefix is known to be there: no length guess.
-        val code = AssetTraits.ownedCode(asset.code)
+        val identity = identity(asset)
         return ValuationAsset(
             assetId = asset.id,
-            code = code,
-            name = asset.name ?: code,
-            category = asset.category.uppercase(),
-            currency = asset.accountingType?.currency?.code ?: asset.market.currency.code,
+            code = identity.code,
+            name = identity.name,
+            category = identity.category,
+            currency = identity.currency,
             institutionId = asset.institutionId,
             institutionName = asset.institutionId?.let { institutionNames[it] },
             valuedAt = valuedAt,
             due = valuedAt == null || valuedAt.isBefore(oldestFresh),
             portfolioIds = portfolioIds
+        )
+    }
+
+    /** How a client names an owned asset: code, name, category and currency. */
+    private data class Identity(
+        val code: String,
+        val name: String,
+        val category: String,
+        val currency: String
+    )
+
+    private fun identity(asset: Asset): Identity {
+        // Every asset here is owned, so the owner prefix is known to be there: no length guess.
+        val code = AssetTraits.ownedCode(asset.code)
+        return Identity(
+            code = code,
+            name = asset.name ?: code,
+            category = asset.category.uppercase(),
+            currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
         )
     }
 

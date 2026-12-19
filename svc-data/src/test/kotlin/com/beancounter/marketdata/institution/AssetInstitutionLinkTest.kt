@@ -139,6 +139,21 @@ internal class AssetInstitutionLinkTest {
     }
 
     @Test
+    fun `should link an asset to a shared institution on create and on update`() {
+        val user = login("link-shared")
+        val catalogue = institutionRepository.save(Institution(name = "Link Shared Bank"))
+        val created = account(user, "LINK-SHARED-NEW", catalogue.id)
+        val updated = account(user, "LINK-SHARED-SET")
+
+        patchAsset(user, updated.id, update(catalogue.id))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.institutionId").value(catalogue.id))
+
+        assertThat(storedLink(created.id)).isEqualTo(catalogue.id)
+        assertThat(storedLink(updated.id)).isEqualTo(catalogue.id)
+    }
+
+    @Test
     fun `should leave the institution when an update omits it`() {
         val user = login("link-leave")
         val bank = institution(user, "Leave Bank")

@@ -13,6 +13,18 @@ import java.util.Optional
 import java.util.stream.Stream
 
 /**
+ * The one rule for "an owner's active asset on `:marketCode` that an active portfolio of the
+ * owner's own (`:ownerId`) holds on `:heldOn`", as a JPQL predicate over an asset `a`. A
+ * portfolio only shared with the owner does not count. See [TRN_HOLDS_ASSET].
+ */
+const val OWNED_HELD_ASSET: String =
+    "a.systemUser.id = :ownerId " +
+        "AND a.status = com.beancounter.common.model.Status.Active " +
+        "AND a.marketCode = :marketCode " +
+        "AND EXISTS (SELECT 1 FROM Trn t LEFT JOIN t.cashAsset c WHERE " + TRN_HOLDS_ASSET +
+        " AND t.portfolio.owner.id = :ownerId) "
+
+/**
  * CRUD interface for Asset details.
  */
 interface AssetRepository : JpaRepository<Asset, String> {
@@ -314,18 +326,32 @@ interface AssetRepository : JpaRepository<Asset, String> {
     @Query(
         "SELECT a FROM Asset a LEFT JOIN FETCH a.systemUser LEFT JOIN FETCH a.accountingType " +
             "LEFT JOIN Institution i ON i.id = a.institutionId " +
-            "WHERE a.systemUser.id = :ownerId " +
-            "AND a.status = com.beancounter.common.model.Status.Active " +
-            "AND a.marketCode = :marketCode " +
+            "WHERE " + OWNED_HELD_ASSET +
             "AND UPPER(a.category) IN :categories " +
-            "AND EXISTS (SELECT 1 FROM Trn t LEFT JOIN t.cashAsset c WHERE " + TRN_HOLDS_ASSET +
-            " AND t.portfolio.owner.id = :ownerId) " +
             "ORDER BY a.valuedAt ASC NULLS FIRST, LOWER(i.name) ASC NULLS LAST, LOWER(a.name), a.id"
     )
     fun findOwnedForValuation(
         @Param("ownerId") ownerId: String,
         @Param("marketCode") marketCode: String,
         @Param("categories") categories: Collection<String>,
+        @Param("heldOn") heldOn: LocalDate
+    ): List<Asset>
+
+    /**
+     * An owner's assets that wait on an institution: the ones that [OWNED_HELD_ASSET] holds
+     * and that name none, by name without regard to case. Which categories take one is
+     * [com.beancounter.common.model.AssetTraits.takesInstitution]'s to say, so the caller
+     * filters these by it.
+     */
+    @Query(
+        "SELECT a FROM Asset a LEFT JOIN FETCH a.systemUser LEFT JOIN FETCH a.accountingType " +
+            "WHERE " + OWNED_HELD_ASSET +
+            "AND a.institutionId IS NULL " +
+            "ORDER BY LOWER(a.name), a.id"
+    )
+    fun findOwnedWithoutInstitution(
+        @Param("ownerId") ownerId: String,
+        @Param("marketCode") marketCode: String,
         @Param("heldOn") heldOn: LocalDate
     ): List<Asset>
 
@@ -369,6 +395,47 @@ interface AssetRepository : JpaRepository<Asset, String> {
     fun clearInstitution(
         @Param("institutionId") institutionId: String
     ): Int
+
+    /**
+     * Move the owner's assets, and no one else's, from the institution [from] to [into].
+     * Returns the rows changed.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(
+        "UPDATE Asset a SET a.institutionId = :into " +
+            "WHERE a.institutionId = :from AND a.systemUser.id = :ownerId"
+    )
+    fun moveInstitution(
+        @Param("ownerId") ownerId: String,
+        @Param("from") from: String,
+        @Param("into") into: String
+    ): Int
+
+    /**
+     * The institutions the owner's assets name, each with the latest date one of those
+     * assets was valued (null when none has been).
+     */
+    @Query(
+        "SELECT a.institutionId AS institutionId, MAX(a.valuedAt) AS lastValued FROM Asset a " +
+            "WHERE a.systemUser.id = :ownerId AND a.institutionId IS NOT NULL " +
+            "GROUP BY a.institutionId"
+    )
+    fun findInstitutionUse(
+        @Param("ownerId") ownerId: String
+    ): List<InstitutionUse>
+
+    /** Whether any of the owner's assets names the institution. */
+    fun existsByInstitutionIdAndSystemUserId(
+        institutionId: String,
+        systemUserId: String
+    ): Boolean
+}
+
+/** An institution an owner's assets name, and when one of them was last valued. */
+interface InstitutionUse {
+    val institutionId: String
+    val lastValued: LocalDate?
 }
 
 /** A portfolio that holds an asset. */

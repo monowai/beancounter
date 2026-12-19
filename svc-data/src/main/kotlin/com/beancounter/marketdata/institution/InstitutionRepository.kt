@@ -8,29 +8,46 @@ import org.springframework.data.repository.query.Param
 import java.util.Optional
 
 /**
- * CRUD repo for [Institution]. Every read is scoped to one owner.
+ * CRUD repo for [Institution]. Every read a user drives is scoped to what that user may
+ * see: the shared institutions (no owner) and their own, never another user's.
  */
 interface InstitutionRepository : JpaRepository<Institution, String> {
-    @Query("SELECT i FROM Institution i WHERE i.owner.id = :ownerId ORDER BY LOWER(i.name), i.name")
-    fun findByOwnerId(
+    /** The shared institutions and [ownerId]'s own. */
+    @Query("SELECT i FROM Institution i LEFT JOIN i.owner o WHERE o IS NULL OR o.id = :ownerId")
+    fun findVisible(
         @Param("ownerId") ownerId: String
     ): List<Institution>
 
-    @Query("SELECT i FROM Institution i WHERE i.id = :id AND i.owner.id = :ownerId")
-    fun findByIdAndOwnerId(
+    /** The institution [id] when it is shared or [ownerId]'s own. */
+    @Query("SELECT i FROM Institution i LEFT JOIN i.owner o WHERE i.id = :id AND (o IS NULL OR o.id = :ownerId)")
+    fun findVisibleById(
         @Param("id") id: String,
         @Param("ownerId") ownerId: String
     ): Optional<Institution>
 
-    @Query("SELECT i FROM Institution i WHERE i.name = :name AND i.owner.id = :ownerId")
-    fun findByNameAndOwnerId(
-        @Param("name") name: String,
+    /** The institution [id] when it is [ownerId]'s own; never a shared one. */
+    @Query("SELECT i FROM Institution i WHERE i.id = :id AND i.owner.id = :ownerId")
+    fun findOwnById(
+        @Param("id") id: String,
         @Param("ownerId") ownerId: String
     ): Optional<Institution>
 
+    /** [ownerId]'s own institutions of that name, whatever its case. */
+    @Query("SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.owner.id = :ownerId ORDER BY i.id")
+    fun findOwnByName(
+        @Param("name") name: String,
+        @Param("ownerId") ownerId: String
+    ): List<Institution>
+
+    /** The shared institutions of that name, whatever its case. */
+    @Query("SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.owner IS NULL ORDER BY i.id")
+    fun findSharedByName(
+        @Param("name") name: String
+    ): List<Institution>
+
     /**
-     * Bulk idempotent delete of every institution owned by [ownerId]. Call after the
-     * owner's assets are gone, so none still names one.
+     * Bulk idempotent delete of every institution owned by [ownerId]; shared ones have no
+     * owner and stay. Call after the owner's assets are gone, so none still names one.
      */
     @Modifying
     @Query("delete from Institution i where i.owner.id = :ownerId")

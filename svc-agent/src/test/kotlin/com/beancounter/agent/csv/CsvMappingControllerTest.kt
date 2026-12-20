@@ -2,6 +2,7 @@ package com.beancounter.agent.csv
 
 import com.beancounter.agent.TurnFailure
 import com.beancounter.agent.config.AgentScopeAuthorizer
+import com.beancounter.agent.vision.ReadGate
 import com.beancounter.agent.vision.ReadRefusalAdvice
 import com.beancounter.auth.model.AuthConstants
 import com.beancounter.common.exception.GlobalExceptionHandler
@@ -9,6 +10,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.mock
 import org.springframework.ai.retry.NonTransientAiException
 import org.springframework.ai.retry.TransientAiException
 import org.springframework.http.MediaType
@@ -41,7 +43,9 @@ class CsvMappingControllerTest {
                         failure?.let { throw it }
                         reply
                     },
-                    AgentScopeAuthorizer()
+                    AgentScopeAuthorizer(),
+                    // Admission is the access test's: here every caller is admitted.
+                    mock<ReadGate>()
                 )
             ).setControllerAdvice(GlobalExceptionHandler(), ReadRefusalAdvice())
             .build()

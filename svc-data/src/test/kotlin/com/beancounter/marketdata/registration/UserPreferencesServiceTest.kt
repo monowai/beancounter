@@ -409,6 +409,40 @@ class UserPreferencesServiceTest {
         assertThat(updated.valuationStaleDays).isEqualTo(14)
     }
 
+    @Test
+    fun `should store the country upper-cased and read it back from the store`() {
+        val user = createAndAuthenticateUser("prefs-country-save@email.com")
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isNull()
+
+        val updated = userPreferencesService.update(user, UserPreferencesRequest(countryCode = " sg "))
+
+        assertThat(updated.countryCode).isEqualTo("SG")
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isEqualTo("SG")
+    }
+
+    @Test
+    fun `should reject a country that is not an ISO code and keep the stored one`() {
+        val user = createAndAuthenticateUser("prefs-country-bad@email.com")
+        userPreferencesService.update(user, UserPreferencesRequest(countryCode = "NZ"))
+
+        assertThatThrownBy { userPreferencesService.update(user, UserPreferencesRequest(countryCode = "XX")) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isEqualTo("NZ")
+    }
+
+    @Test
+    fun `should leave the country when a request omits it and clear it when blank`() {
+        val user = createAndAuthenticateUser("prefs-country-clear@email.com")
+        userPreferencesService.update(user, UserPreferencesRequest(countryCode = "GB"))
+
+        val omitted = userPreferencesService.update(user, UserPreferencesRequest(preferredName = "Sam"))
+        assertThat(omitted.countryCode).isEqualTo("GB")
+
+        userPreferencesService.update(user, UserPreferencesRequest(countryCode = " "))
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isNull()
+    }
+
     private fun createAndAuthenticateUser(email: String): SystemUser {
         val user = SystemUser(email = email, auth0 = "auth0-$email")
         authUtilService.authenticate(user, AuthUtilService.AuthProvider.AUTH0)

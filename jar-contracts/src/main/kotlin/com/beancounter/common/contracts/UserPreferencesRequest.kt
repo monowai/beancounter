@@ -8,6 +8,7 @@ import com.beancounter.common.model.ValueInPreference
 /**
  * Request to update user preferences.
  * All fields are optional - only provided fields will be updated.
+ * [countryCode] is an ISO 3166 alpha-2 code in any case; blank clears it.
  */
 data class UserPreferencesRequest(
     val preferredName: String? = null,
@@ -27,5 +28,6 @@ data class UserPreferencesRequest(
     val lifeExpectancy: Int? = null,
     val defaultPayslipPortfolioId: String? = null,
     val defaultPayslipCashAssetId: String? = null,
-    val valuationStaleDays: Int? = null
+    val valuationStaleDays: Int? = null,
+    val countryCode: String? = null
 )

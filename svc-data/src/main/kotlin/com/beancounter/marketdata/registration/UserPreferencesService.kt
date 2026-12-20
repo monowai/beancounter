@@ -3,6 +3,7 @@ package com.beancounter.marketdata.registration
 import com.beancounter.common.contracts.UserPreferencesRequest
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.UserPreferences
+import com.beancounter.marketdata.currency.CountryOfCurrency
 import com.beancounter.marketdata.markets.MarketService
 import jakarta.transaction.Transactional
 import org.springframework.dao.DataIntegrityViolationException
@@ -94,6 +95,15 @@ class UserPreferencesService(
         request.lifeExpectancy?.let { preferences.lifeExpectancy = it }
         request.defaultPayslipPortfolioId?.let { preferences.defaultPayslipPortfolioId = it }
         request.defaultPayslipCashAssetId?.let { preferences.defaultPayslipCashAssetId = it }
+        request.countryCode?.let { preferences.countryCode = countryOrClear(it) }
+    }
+
+    /** Blank clears the country; anything else must be an ISO 3166 alpha-2 code, stored upper case. */
+    private fun countryOrClear(code: String): String? {
+        if (code.isBlank()) return null
+        return requireNotNull(CountryOfCurrency.isoCountry(code)) {
+            "countryCode must be an ISO 3166 two-letter code"
+        }
     }
 
     private companion object {

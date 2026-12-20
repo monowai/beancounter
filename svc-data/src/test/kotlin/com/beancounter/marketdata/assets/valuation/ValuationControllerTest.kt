@@ -23,6 +23,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.Constants.Companion.EUR
 import com.beancounter.marketdata.Constants.Companion.NASDAQ
 import com.beancounter.marketdata.Constants.Companion.NZD
 import com.beancounter.marketdata.Constants.Companion.USD
@@ -347,6 +348,42 @@ internal class ValuationControllerTest {
             .containsEntry("currency", NZD.code)
             .containsEntry("institutionName", "beta Funds")
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)
+    }
+
+    @Test
+    fun `should give each listed asset the country its currency names, and null for one that names none`() {
+        val user = login("val-country")
+        val us = owned(user, "VAL-CTRY-US", name = "A Dollar")
+        val nz = owned(user, "VAL-CTRY-NZ", AssetCategory.MUTUAL_FUND, NZD, "B Kiwi")
+        val euro = owned(user, "VAL-CTRY-EUR", currency = EUR, name = "C Euro")
+
+        val body = valuations(user)
+
+        assertThat(row(body, us)).containsEntry("country", "US")
+        assertThat(row(body, nz)).containsEntry("country", "NZ")
+        assertThat(row(body, euro)).containsEntry("country", null)
+    }
+
+    @Test
+    fun `should carry the institution's country, and null for an asset with no institution or no country`() {
+        val user = login("val-inst-country")
+        val bank = institutionRepository.save(Institution(name = "Gamma Bank", owner = user, countryCode = "NZ"))
+        val bare = institutionRepository.save(Institution(name = "Delta Bank", owner = user))
+        val banked = owned(user, "VAL-ICTRY-NZ", name = "A Banked", institutionId = bank.id)
+        val noCountry = owned(user, "VAL-ICTRY-NONE", name = "B Bare", institutionId = bare.id)
+        val loose = owned(user, "VAL-ICTRY-LOOSE", name = "C Loose")
+
+        val body = valuations(user)
+
+        assertThat(row(body, banked))
+            .containsEntry("institutionName", "Gamma Bank")
+            .containsEntry("institutionCountry", "NZ")
+        assertThat(row(body, noCountry))
+            .containsEntry("institutionName", "Delta Bank")
+            .containsEntry("institutionCountry", null)
+        assertThat(row(body, loose))
+            .doesNotContainKey("institutionName")
+            .containsEntry("institutionCountry", null)
     }
 
     @Test
@@ -860,9 +897,20 @@ internal class ValuationControllerTest {
                     "code" to "MISS-ACC",
                     "name" to "zeta account",
                     "category" to AssetCategory.ACCOUNT,
-                    "currency" to NZD.code
+                    "currency" to NZD.code,
+                    "country" to "NZ"
                 )
             )
+    }
+
+    @Test
+    fun `should give a null country to an asset missing an institution whose currency names none`() {
+        val user = login("miss-country")
+        val euro = owned(user, "MISS-CTRY-EUR", currency = EUR, name = "Euro Account")
+
+        assertThat(JsonPath.read<Map<String, Any>>(missing(user), "$.data.assets[0]"))
+            .containsEntry("assetId", euro.id)
+            .containsEntry("country", null)
     }
 
     @Test

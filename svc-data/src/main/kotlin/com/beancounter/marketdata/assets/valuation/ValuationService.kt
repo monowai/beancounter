@@ -4,9 +4,11 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.AssetTraits
+import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.currency.CountryOfCurrency
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import com.beancounter.marketdata.registration.SystemUserService
@@ -70,10 +72,10 @@ class ValuationService(
             userPreferencesRepository.findByOwnerId(owner.id).orElse(null)?.valuationStaleDays
                 ?: DEFAULT_STALE_DAYS
         val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
-        val institutionNames = institutionRepository.findVisible(owner.id).associate { it.id to it.name }
+        val institutions = institutionRepository.findVisible(owner.id).associateBy { it.id }
         val listed = valuedAssets(owner)
         val holders = holdingPortfolios(owner, listed)
-        val assets = listed.map { toValuation(it, institutionNames, oldestFresh, holders[it.id].orEmpty()) }
+        val assets = listed.map { toValuation(it, institutions, oldestFresh, holders[it.id].orEmpty()) }
         return Valuations(
             staleDays = staleDays,
             dueCount = assets.count { it.due },
@@ -93,7 +95,8 @@ class ValuationService(
                         code = identity.code,
                         name = identity.name,
                         category = identity.category,
-                        currency = identity.currency
+                        currency = identity.currency,
+                        country = identity.country
                     )
                 }
         return MissingInstitutions(count = assets.size, assets = assets)
@@ -127,42 +130,48 @@ class ValuationService(
 
     private fun toValuation(
         asset: Asset,
-        institutionNames: Map<String, String>,
+        institutions: Map<String, Institution>,
         oldestFresh: LocalDate,
         portfolioIds: List<String>
     ): ValuationAsset {
         val valuedAt = asset.valuedAt
         val identity = identity(asset)
+        val institution = asset.institutionId?.let { institutions[it] }
         return ValuationAsset(
             assetId = asset.id,
             code = identity.code,
             name = identity.name,
             category = identity.category,
             currency = identity.currency,
+            country = identity.country,
             institutionId = asset.institutionId,
-            institutionName = asset.institutionId?.let { institutionNames[it] },
+            institutionName = institution?.name,
+            institutionCountry = institution?.countryCode,
             valuedAt = valuedAt,
             due = valuedAt == null || valuedAt.isBefore(oldestFresh),
             portfolioIds = portfolioIds
         )
     }
 
-    /** How a client names an owned asset: code, name, category and currency. */
+    /** How a client names an owned asset: code, name, category, currency and its country. */
     private data class Identity(
         val code: String,
         val name: String,
         val category: String,
-        val currency: String
+        val currency: String,
+        val country: String?
     )
 
     private fun identity(asset: Asset): Identity {
         // Every asset here is owned, so the owner prefix is known to be there: no length guess.
         val code = AssetTraits.ownedCode(asset.code)
+        val currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
         return Identity(
             code = code,
             name = asset.name ?: code,
             category = asset.category.uppercase(),
-            currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
+            currency = currency,
+            country = CountryOfCurrency.of(currency)
         )
     }
 

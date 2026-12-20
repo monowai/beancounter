@@ -32,17 +32,34 @@ interface InstitutionRepository : JpaRepository<Institution, String> {
         @Param("ownerId") ownerId: String
     ): Optional<Institution>
 
-    /** [ownerId]'s own institutions of that name, whatever its case. */
-    @Query("SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.owner.id = :ownerId ORDER BY i.id")
+    /**
+     * [ownerId]'s own institutions of that name, whatever its case, in [country] or in none:
+     * one made before countries were required is the same institution. Those in [country]
+     * come first.
+     */
+    @Query(
+        "SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) " +
+            "AND (i.countryCode = :country OR i.countryCode IS NULL) " +
+            "AND i.owner.id = :ownerId ORDER BY CASE WHEN i.countryCode IS NULL THEN 1 ELSE 0 END, i.id"
+    )
     fun findOwnByName(
         @Param("name") name: String,
+        @Param("country") country: String,
         @Param("ownerId") ownerId: String
     ): List<Institution>
 
-    /** The shared institutions of that name, whatever its case. */
-    @Query("SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) AND i.owner IS NULL ORDER BY i.id")
+    /**
+     * The shared institutions of that name, whatever its case, in [country] or in none, as
+     * [findOwnByName]. Those in [country] come first.
+     */
+    @Query(
+        "SELECT i FROM Institution i WHERE LOWER(i.name) = LOWER(:name) " +
+            "AND (i.countryCode = :country OR i.countryCode IS NULL) " +
+            "AND i.owner IS NULL ORDER BY CASE WHEN i.countryCode IS NULL THEN 1 ELSE 0 END, i.id"
+    )
     fun findSharedByName(
-        @Param("name") name: String
+        @Param("name") name: String,
+        @Param("country") country: String
     ): List<Institution>
 
     /**

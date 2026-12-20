@@ -6,6 +6,7 @@ import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.currency.CountryOfCurrency
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
@@ -22,13 +23,17 @@ class InstitutionService(
 ) {
     /**
      * The shared institutions and the caller's own. The ones the caller's assets name come
-     * first, the most recently valued leading and the never valued last; then the rest by
-     * name, without regard to case.
+     * first, the most recently valued leading and the never valued last. The rest follow by
+     * country: [country], an ISO 3166 alpha-2 code in any case, first when it is given; then
+     * the others by code; those with no country last. Within a country they go by name,
+     * without regard to case.
      */
     fun list(
         caller: SystemUser,
-        admin: Boolean
+        admin: Boolean,
+        country: String? = null
     ): List<InstitutionView> {
+        val home = country?.let { validCountry(it) }
         val use: Map<String, LocalDate?> =
             assetRepository.findInstitutionUse(caller.id).associate { it.institutionId to it.lastValued }
         return institutionRepository
@@ -36,6 +41,8 @@ class InstitutionService(
             .sortedWith(
                 compareByDescending<Institution> { it.id in use }
                     .thenComparing({ use[it.id] }, nullsLast(reverseOrder()))
+                    .thenBy { countryRank(it.countryCode, home) }
+                    .thenBy { it.countryCode.orEmpty() }
                     .thenBy { it.name.lowercase() }
                     .thenBy { it.name }
                     .thenBy { it.id }
@@ -43,9 +50,11 @@ class InstitutionService(
     }
 
     /**
-     * The institution of that name for the caller: a new private one, unless a shared one
-     * or one of their own already has the name (whatever its case), which is then returned
-     * in its place. An admin asking for [shared] gets a new shared one on the same terms.
+     * The institution of that name and country for the caller: a new private one, unless a
+     * shared one or one of their own already has the name (whatever its case) in that
+     * country, or in none, which is then returned in its place. One with no country takes
+     * this one when the caller may edit it. An admin asking for [shared] gets a new shared
+     * one on the same terms.
      */
     @Transactional
     fun create(
@@ -54,31 +63,60 @@ class InstitutionService(
         input: InstitutionInput
     ): Created {
         val name = validName(input.name)
+        val country = validCountry(input.country)
         val wantsShared = input.shared == true
         if (wantsShared && !admin) {
             throw ForbiddenException(ADMIN_ONLY)
         }
         val existing =
-            institutionRepository.findSharedByName(name).firstOrNull()
-                ?: if (wantsShared) null else institutionRepository.findOwnByName(name, caller.id).firstOrNull()
+            institutionRepository.findSharedByName(name, country).firstOrNull()
+                ?: if (wantsShared) {
+                    null
+                } else {
+                    institutionRepository.findOwnByName(name, country, caller.id).firstOrNull()
+                }
         val institution =
-            existing ?: institutionRepository.save(Institution(name = name, owner = if (wantsShared) null else caller))
+            when {
+                existing == null -> {
+                    institutionRepository.save(
+                        Institution(name = name, owner = if (wantsShared) null else caller, countryCode = country)
+                    )
+                }
+                // One made before countries were required takes the country, when the caller may edit it.
+                existing.countryCode == null && (existing.owner != null || admin) -> {
+                    institutionRepository.save(existing.copy(countryCode = country))
+                }
+                else -> {
+                    existing
+                }
+            }
         return Created(view(institution, caller, admin), existing == null)
     }
 
-    /** Renames the institution when [name] is given; an absent name leaves it as it is. */
+    /**
+     * Renames the institution and moves it to another country. An absent field leaves it as
+     * it is, but the result must have a country: editing one made before countries were
+     * required means giving it one.
+     */
     @Transactional
     fun update(
         id: String,
         caller: SystemUser,
         admin: Boolean,
-        name: String?
+        input: InstitutionInput
     ): InstitutionView {
         val institution = getEditable(id, caller, admin)
-        val newName = name?.let { validName(it) } ?: institution.name
-        if (newName == institution.name) return view(institution, caller, admin)
-        requireUnused(newName, institution, caller)
-        return view(institutionRepository.save(institution.copy(name = newName)), caller, admin)
+        val newName = input.name?.let { validName(it) } ?: institution.name
+        val newCountry = validCountry(input.country ?: institution.countryCode)
+        if (newName == institution.name && newCountry == institution.countryCode) {
+            return view(institution, caller, admin)
+        }
+        requireUnused(newName, newCountry, institution, caller)
+        return view(
+            institutionRepository.save(institution.copy(name = newName, countryCode = newCountry)),
+            caller,
+            admin
+        )
     }
 
     /**
@@ -165,18 +203,25 @@ class InstitutionService(
     }
 
     /**
-     * A name is taken when a shared institution has it or, for a private institution, when
-     * another of the caller's does. Case is ignored.
+     * A name is taken in a country when a shared institution there, or with no country, has
+     * it or, for a private institution, when another of the caller's there or with no country
+     * does. Case is ignored.
      */
     private fun requireUnused(
         name: String,
+        country: String,
         institution: Institution,
         caller: SystemUser
     ) {
-        val own = if (institution.owner == null) emptyList() else institutionRepository.findOwnByName(name, caller.id)
-        val taken = (institutionRepository.findSharedByName(name) + own).any { it.id != institution.id }
+        val own =
+            if (institution.owner == null) {
+                emptyList()
+            } else {
+                institutionRepository.findOwnByName(name, country, caller.id)
+            }
+        val taken = (institutionRepository.findSharedByName(name, country) + own).any { it.id != institution.id }
         if (taken) {
-            throw BusinessException("Institution with name '$name' already exists")
+            throw BusinessException("Institution with name '$name' already exists in $country")
         }
     }
 
@@ -206,6 +251,25 @@ class InstitutionService(
         private const val MAX_NAME_LENGTH = 255
 
         private fun notFound(id: String) = "Institution not found: $id"
+
+        // The named country, then the other countries, then none.
+        private fun countryRank(
+            country: String?,
+            home: String?
+        ): Int =
+            when {
+                country == null -> 2
+                country == home -> 0
+                else -> 1
+            }
+
+        private fun validCountry(country: String?): String {
+            if (country.isNullOrBlank()) {
+                throw BusinessException("Institution country is required")
+            }
+            return CountryOfCurrency.isoCountry(country)
+                ?: throw BusinessException("Institution country must be an ISO 3166 two-letter code")
+        }
 
         private fun validName(name: String?): String {
             val trimmed = name.orEmpty().trim()

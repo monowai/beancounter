@@ -20,6 +20,9 @@ data class ValuationAsset(
     val country: String?,
     val institutionId: String? = null,
     val institutionName: String? = null,
+    /** The institution's country; null, and still sent, when there is no institution or it has none. */
+    @get:JsonInclude(JsonInclude.Include.ALWAYS)
+    val institutionCountry: String? = null,
     /** The date the owner last stated this asset's value; absent when they never have. */
     val valuedAt: LocalDate? = null,
     val due: Boolean,

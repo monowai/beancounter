@@ -6,8 +6,8 @@ import java.util.Locale
  * The country a currency names, for the currencies that name exactly one. EUR and any
  * currency not listed are ambiguous: they name no country, so nothing is inferred from them.
  *
- * V66__institution_country.sql carries the same list to backfill institutions;
- * CountryOfCurrencyTest fails when the two disagree.
+ * V66__institution_country.sql backfilled institutions from this list as it stood then.
+ * The list may grow; CountryOfCurrencyTest fails if it drops or changes a V66 pair.
  */
 object CountryOfCurrency {
     val byCurrency: Map<String, String> =

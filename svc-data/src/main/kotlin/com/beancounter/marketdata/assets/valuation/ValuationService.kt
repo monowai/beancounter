@@ -4,6 +4,7 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.AssetTraits
+import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetRepository
@@ -71,10 +72,10 @@ class ValuationService(
             userPreferencesRepository.findByOwnerId(owner.id).orElse(null)?.valuationStaleDays
                 ?: DEFAULT_STALE_DAYS
         val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
-        val institutionNames = institutionRepository.findVisible(owner.id).associate { it.id to it.name }
+        val institutions = institutionRepository.findVisible(owner.id).associateBy { it.id }
         val listed = valuedAssets(owner)
         val holders = holdingPortfolios(owner, listed)
-        val assets = listed.map { toValuation(it, institutionNames, oldestFresh, holders[it.id].orEmpty()) }
+        val assets = listed.map { toValuation(it, institutions, oldestFresh, holders[it.id].orEmpty()) }
         return Valuations(
             staleDays = staleDays,
             dueCount = assets.count { it.due },
@@ -129,12 +130,13 @@ class ValuationService(
 
     private fun toValuation(
         asset: Asset,
-        institutionNames: Map<String, String>,
+        institutions: Map<String, Institution>,
         oldestFresh: LocalDate,
         portfolioIds: List<String>
     ): ValuationAsset {
         val valuedAt = asset.valuedAt
         val identity = identity(asset)
+        val institution = asset.institutionId?.let { institutions[it] }
         return ValuationAsset(
             assetId = asset.id,
             code = identity.code,
@@ -143,7 +145,8 @@ class ValuationService(
             currency = identity.currency,
             country = identity.country,
             institutionId = asset.institutionId,
-            institutionName = asset.institutionId?.let { institutionNames[it] },
+            institutionName = institution?.name,
+            institutionCountry = institution?.countryCode,
             valuedAt = valuedAt,
             due = valuedAt == null || valuedAt.isBefore(oldestFresh),
             portfolioIds = portfolioIds

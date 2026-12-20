@@ -365,6 +365,28 @@ internal class ValuationControllerTest {
     }
 
     @Test
+    fun `should carry the institution's country, and null for an asset with no institution or no country`() {
+        val user = login("val-inst-country")
+        val bank = institutionRepository.save(Institution(name = "Gamma Bank", owner = user, countryCode = "NZ"))
+        val bare = institutionRepository.save(Institution(name = "Delta Bank", owner = user))
+        val banked = owned(user, "VAL-ICTRY-NZ", name = "A Banked", institutionId = bank.id)
+        val noCountry = owned(user, "VAL-ICTRY-NONE", name = "B Bare", institutionId = bare.id)
+        val loose = owned(user, "VAL-ICTRY-LOOSE", name = "C Loose")
+
+        val body = valuations(user)
+
+        assertThat(row(body, banked))
+            .containsEntry("institutionName", "Gamma Bank")
+            .containsEntry("institutionCountry", "NZ")
+        assertThat(row(body, noCountry))
+            .containsEntry("institutionName", "Delta Bank")
+            .containsEntry("institutionCountry", null)
+        assertThat(row(body, loose))
+            .doesNotContainKey("institutionName")
+            .containsEntry("institutionCountry", null)
+    }
+
+    @Test
     fun `should list the longest unvalued first then by institution and then by name`() {
         val user = login("val-order")
         val alpha = institutionRepository.save(Institution(name = "alpha Bank", owner = user))

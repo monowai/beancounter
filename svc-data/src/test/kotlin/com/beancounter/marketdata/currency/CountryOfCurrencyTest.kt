@@ -6,8 +6,9 @@ import org.springframework.core.io.ClassPathResource
 import java.nio.charset.StandardCharsets
 
 /**
- * The currency to country table is kept twice: in Kotlin for the service and in the
- * migration that backfilled institutions. They must say the same thing.
+ * The migration that backfilled institutions carries the currency to country table as it
+ * stood then. The live table may grow, but must still name the same country for every pair
+ * the migration used: the migration is history and is never edited.
  */
 class CountryOfCurrencyTest {
     private val pair = Regex("""\('([A-Z]{3})',\s*'([A-Z]{2})'\)""")
@@ -22,8 +23,10 @@ class CountryOfCurrencyTest {
     }
 
     @Test
-    fun `should hold the same currency to country table as the backfill migration`() {
-        assertThat(migrationTable()).isNotEmpty.isEqualTo(CountryOfCurrency.byCurrency)
+    fun `should name the same country for every currency the backfill migration used`() {
+        val migration = migrationTable()
+        assertThat(migration).isNotEmpty
+        assertThat(CountryOfCurrency.byCurrency).containsAllEntriesOf(migration)
     }
 
     @Test

@@ -260,4 +260,59 @@ class HeldSinceServiceTest {
         }.isInstanceOf(BusinessException::class.java)
             .hasMessageContaining("cost per share, or cost and quantity")
     }
+
+    private fun refusal(query: HeldSinceQuery) =
+        assertThatThrownBy { service.suggest(HeldSinceRequest(listOf(query))) }
+            .isInstanceOf(BusinessException::class.java)
+
+    @Test
+    fun `should refuse a cost whose scale is out of range`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("1E-999999999"), quantity = BigDecimal("3")))
+            .hasMessageContaining("cost")
+    }
+
+    @Test
+    fun `should refuse a quantity whose scale is out of range`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("10"), quantity = BigDecimal("1E+999999999")))
+            .hasMessageContaining("quantity")
+    }
+
+    @Test
+    fun `should refuse a cost per share whose scale is out of range`() {
+        refusal(HeldSinceQuery(asset.id, costPerShare = BigDecimal("1E-21")))
+            .hasMessageContaining("cost per share")
+    }
+
+    @Test
+    fun `should refuse a cost with more digits than any amount has`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("1".repeat(31)), quantity = BigDecimal("3")))
+            .hasMessageContaining("cost")
+    }
+
+    @Test
+    fun `should refuse a negative quantity`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("1000"), quantity = BigDecimal("-100")))
+            .hasMessageContaining("quantity")
+    }
+
+    @Test
+    fun `should accept amounts at the edge of the range`() {
+        closesNearTen()
+
+        val suggestion =
+            service
+                .suggest(
+                    HeldSinceRequest(
+                        listOf(
+                            HeldSinceQuery(
+                                asset.id,
+                                cost = BigDecimal("1000.00000000000000000000"),
+                                quantity = BigDecimal("100")
+                            )
+                        )
+                    )
+                ).single()
+
+        assertThat(suggestion.heldSince).isNotNull()
+    }
 }

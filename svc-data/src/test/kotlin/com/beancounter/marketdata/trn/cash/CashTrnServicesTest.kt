@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.trn.cash
 
+import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
@@ -7,6 +8,7 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Broker
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Market
+import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.Constants.Companion.CASH_MARKET
 import com.beancounter.marketdata.Constants.Companion.MSFT
@@ -22,6 +24,7 @@ import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.currency.CurrencyService
 import com.beancounter.marketdata.trn.CashTrnServices
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import java.math.BigDecimal
@@ -315,5 +318,55 @@ internal class CashTrnServicesTest {
         assertThat(cashTrnServices.getCashImpact(balanceInput)).isEqualTo(
             BigDecimal.ZERO
         )
+    }
+
+    private fun ownedAccount(owner: SystemUser) =
+        Asset(
+            code = "${owner.id}.BANK-USD",
+            id = "bank-usd-${owner.id}",
+            name = "Bank USD",
+            market = Market("PRIVATE", USD.code),
+            priceSymbol = USD.code,
+            category = "CASH",
+            systemUser = owner
+        )
+
+    @Test
+    fun `should refuse another user's private account named by id`() {
+        val theirs = ownedAccount(SystemUser(id = "someone-else"))
+        Mockito.`when`(assetFinder.findOrNull(theirs.id)).thenReturn(theirs)
+
+        assertThatThrownBy {
+            cashTrnServices.getCashAsset(TrnType.BUY, theirs.id, USD.code, ownerId = systemUser.id)
+        }.isInstanceOf(NotFoundException::class.java)
+            .hasMessageContaining("Cash account not found")
+        Mockito.verifyNoInteractions(assetService)
+    }
+
+    @Test
+    fun `should refuse a private account named by id when no owner is known`() {
+        val theirs = ownedAccount(SystemUser(id = "someone-else"))
+        Mockito.`when`(assetFinder.findOrNull(theirs.id)).thenReturn(theirs)
+
+        assertThatThrownBy {
+            cashTrnServices.getCashAsset(TrnType.BUY, theirs.id, USD.code, ownerId = null)
+        }.isInstanceOf(NotFoundException::class.java)
+    }
+
+    @Test
+    fun `should settle to the owner's own private account named by id`() {
+        val mine = ownedAccount(systemUser)
+        Mockito.`when`(assetFinder.findOrNull(mine.id)).thenReturn(mine)
+
+        assertThat(cashTrnServices.getCashAsset(TrnType.BUY, mine.id, USD.code, ownerId = systemUser.id))
+            .isEqualTo(mine)
+    }
+
+    @Test
+    fun `should settle to a public cash asset named by id for any owner`() {
+        Mockito.`when`(assetFinder.findOrNull(usdCashBalance.id)).thenReturn(usdCashBalance)
+
+        assertThat(cashTrnServices.getCashAsset(TrnType.BUY, usdCashBalance.id, USD.code, ownerId = "anyone"))
+            .isEqualTo(usdCashBalance)
     }
 }

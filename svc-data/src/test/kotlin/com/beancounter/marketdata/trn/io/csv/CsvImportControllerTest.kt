@@ -3,6 +3,7 @@ package com.beancounter.marketdata.trn.io.csv
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.client.ingest.FxTransactions
 import com.beancounter.common.contracts.AssetRequest
+import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.BrokerInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.model.Portfolio
@@ -81,6 +82,60 @@ internal class CsvImportControllerTest {
             dateFormat = CsvDateFormat.DAY_FIRST,
             market = "NASDAQ"
         )
+
+    private val bcHeaders =
+        listOf(
+            "Batch",
+            "CallerId",
+            "Type",
+            "Market",
+            "Code",
+            "Name",
+            "CashAccount",
+            "CashCurrency",
+            "Date",
+            "Quantity",
+            "BaseRate",
+            "TradeCurrency",
+            "Price",
+            "Fees",
+            "PortfolioRate",
+            "TradeAmount",
+            "CashAmount",
+            "Comments"
+        )
+
+    /** One BUY in Beancounter's own format, settling into [cashAccount] when it names one. */
+    private fun bcRow(
+        cashAccount: String = "",
+        callerId: String = "C-1"
+    ) = listOf(
+        "B-1",
+        callerId,
+        "BUY",
+        "NASDAQ",
+        "MSFT",
+        "",
+        cashAccount,
+        "USD",
+        "2024-02-13",
+        "5",
+        "",
+        "USD",
+        "100",
+        "0",
+        "",
+        "",
+        "",
+        ""
+    )
+
+    private fun account(
+        owner: Jwt,
+        code: String
+    ) = BcMvcHelper(mockMvc, owner).asset(
+        AssetRequest(AssetInput.toAccount(USD, code, "$code account", owner = ""))
+    )
 
     /**
      * A caller reference is unique per owner, not per portfolio, so each test that records
@@ -341,50 +396,8 @@ internal class CsvImportControllerTest {
     @Test
     fun `should record a file in Beancounter's own format as it is`() {
         val portfolio = portfolio("CSV-BC")
-        val bcHeaders =
-            listOf(
-                "Batch",
-                "CallerId",
-                "Type",
-                "Market",
-                "Code",
-                "Name",
-                "CashAccount",
-                "CashCurrency",
-                "Date",
-                "Quantity",
-                "BaseRate",
-                "TradeCurrency",
-                "Price",
-                "Fees",
-                "PortfolioRate",
-                "TradeAmount",
-                "CashAmount",
-                "Comments"
-            )
-        val bcRow =
-            listOf(
-                "B-1",
-                "C-1",
-                "BUY",
-                "NASDAQ",
-                "MSFT",
-                "",
-                "",
-                "USD",
-                "2024-02-13",
-                "5",
-                "",
-                "USD",
-                "100",
-                "0",
-                "",
-                "",
-                "",
-                ""
-            )
 
-        post(request(portfolio, record = true, csvHeaders = bcHeaders, csvRows = listOf(bcRow), csvMapping = null))
+        post(request(portfolio, record = true, csvHeaders = bcHeaders, csvRows = listOf(bcRow()), csvMapping = null))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.recorded").value(1))
             .andExpect(jsonPath("$.data.dateFormat.status").value("NONE"))
@@ -411,5 +424,32 @@ internal class CsvImportControllerTest {
         val tooMany = List(CsvImportService.MAX_ROWS + 1) { rows()[0] }
 
         post(request(portfolio("CSV-MANY"), csvRows = tooMany)).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `should not settle into another user's account named by its id`() {
+        val portfolio = portfolio("CSV-THEIR-CASH")
+        val theirs = account(user("cash-owner"), "THEIR-USD")
+        val row = bcRow(cashAccount = theirs.id, callerId = "C-THEIRS")
+
+        post(request(portfolio, record = true, csvHeaders = bcHeaders, csvRows = listOf(row), csvMapping = null))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value(startsWith("Row 1:")))
+
+        assertThat(trnsOf(portfolio)).isEmpty()
+        assertThat(trnRepository.findAll().filter { it.cashAsset?.id == theirs.id }).isEmpty()
+    }
+
+    @Test
+    fun `should settle into the owner's own account named by its id`() {
+        val portfolio = portfolio("CSV-MY-CASH")
+        val mine = account(token, "MY-USD")
+        val row = bcRow(cashAccount = mine.id, callerId = "C-MINE")
+
+        post(request(portfolio, record = true, csvHeaders = bcHeaders, csvRows = listOf(row), csvMapping = null))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.recorded").value(1))
+
+        assertThat(trnsOf(portfolio).single().cashAsset?.id).isEqualTo(mine.id)
     }
 }

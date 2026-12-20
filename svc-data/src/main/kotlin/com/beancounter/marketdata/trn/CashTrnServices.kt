@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
@@ -98,7 +99,24 @@ class CashTrnServices(
         // rollback-only. Catching it does not undo that — TrnService.saveWithResult
         // then died at commit with UnexpectedRollbackException (a 500 on a trn
         // that had otherwise saved cleanly).
-        return assetFinder.findOrNull(cashAccountCode) ?: findPrivateCashAccount(cashAccountCode, ownerId)
+        val byId = assetFinder.findOrNull(cashAccountCode) ?: return findPrivateCashAccount(cashAccountCode, ownerId)
+        return ownedOrPublic(byId, ownerId)
+    }
+
+    /**
+     * An asset found by id is anyone's, so a private one (it has a [Asset.systemUser]) must be
+     * [ownerId]'s: settling into another user's account is refused, never redirected to another
+     * account. Thrown here, outside AssetFinder's transaction, so the caller decides the outcome.
+     */
+    private fun ownedOrPublic(
+        asset: Asset,
+        ownerId: String?
+    ): Asset {
+        val owner = asset.systemUser ?: return asset
+        if (ownerId.isNullOrEmpty() || owner.id != ownerId) {
+            throw NotFoundException("Cash account not found: ${asset.id}")
+        }
+        return asset
     }
 
     // Try to find as a private asset by code

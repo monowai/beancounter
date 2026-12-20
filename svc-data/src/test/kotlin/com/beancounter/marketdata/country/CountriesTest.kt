@@ -1,21 +1,39 @@
 package com.beancounter.marketdata.country
 
+import com.beancounter.marketdata.currency.Continents
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.text.Collator
 import java.util.Locale
 
 /**
- * The order a country picker shows: the caller's own country, then the rest by continent.
+ * The order a country picker shows: the caller's own country, then the rest by continent,
+ * the key markets of each continent first.
  */
 class CountriesTest {
+    private val pickable = Locale.getISOCountries().size - 1 // Antarctica is never listed
+
+    private fun continent(
+        name: String,
+        own: String? = null
+    ): List<String> = Countries.ordered(own).filter { it.continent == name && !it.own }.map { it.code }
+
     @Test
     fun `should put the own country first and never repeat it`() {
         val countries = Countries.ordered("SG")
 
-        assertThat(countries.first()).isEqualTo(Country("SG", "Singapore", "Asia", own = true))
+        assertThat(countries.first()).isEqualTo(Country("SG", "Singapore", "Asia", own = true, sortOrder = 4))
         assertThat(countries.filter { it.code == "SG" }).hasSize(1)
         assertThat(countries.drop(1).none { it.own }).isTrue()
-        assertThat(countries).hasSize(Locale.getISOCountries().size)
+        assertThat(countries).hasSize(pickable)
+    }
+
+    @Test
+    fun `should take the own country out of its ranked place`() {
+        val asia = continent("Asia", own = "HK")
+
+        assertThat(asia).doesNotContain("HK")
+        assertThat(asia.take(3)).containsExactly("JP", "CN", "SG")
     }
 
     @Test
@@ -23,17 +41,17 @@ class CountriesTest {
         val countries = Countries.ordered(null)
 
         assertThat(countries.none { it.own }).isTrue()
-        assertThat(countries).hasSize(Locale.getISOCountries().size)
-        assertThat(countries.first().continent).isEqualTo("Africa")
+        assertThat(countries).hasSize(pickable)
+        assertThat(countries.first().code).isEqualTo("ZA")
     }
 
     @Test
-    fun `should group the rest by continent A-Z`() {
-        val continents = Countries.ordered("NZ").drop(1).map { it.continent }
+    fun `should group the rest by continent A-Z with no Antarctica`() {
+        val countries = Countries.ordered("NZ").drop(1)
+        val continents = countries.map { it.continent }
 
         assertThat(continents.distinct()).containsExactly(
             "Africa",
-            "Antarctica",
             "Asia",
             "Europe",
             "North America",
@@ -41,22 +59,40 @@ class CountriesTest {
             "South America"
         )
         // Adjacent runs: each continent appears as one block.
-        assertThat(continents.zipWithNext().count { (a, b) -> a != b }).isEqualTo(6)
+        assertThat(continents.zipWithNext().count { (a, b) -> a != b }).isEqualTo(5)
+        assertThat(countries.map { it.code }).doesNotContain("AQ")
     }
 
     @Test
-    fun `should sort countries A-Z by English name within a continent`() {
-        val oceania = Countries.ordered(null).filter { it.continent == "Oceania" }.map { it.name }
+    fun `should list the key markets of a continent first in rank order`() {
+        val asia = continent("Asia")
+        assertThat(asia.indexOf("HK")).isLessThan(asia.indexOf("ID"))
+        assertThat(asia.indexOf("SG")).isLessThan(asia.indexOf("ID"))
+        assertThat(asia.take(Continents.RANKED.getValue("Asia").size))
+            .containsExactlyElementsOf(Continents.RANKED.getValue("Asia"))
 
-        assertThat(oceania).isSortedAccordingTo(String.CASE_INSENSITIVE_ORDER)
-        assertThat(oceania).contains("Australia", "New Zealand")
+        assertThat(continent("North America").take(2)).containsExactly("US", "CA")
     }
 
     @Test
-    fun `should sort an accented name by its letters, not after Z`() {
-        val europe = Countries.ordered(null).filter { it.continent == "Europe" }.map { it.name }
+    fun `should follow the ranked countries with the rest A-Z by English name`() {
+        val europe = Countries.ordered(null).filter { it.continent == "Europe" }
+        val ranked = Continents.RANKED.getValue("Europe").size
+        val rest = europe.drop(ranked)
 
-        assertThat(europe.take(2)).containsExactly("Åland Islands", "Albania")
+        assertThat(rest.none { it.sortOrder != null }).isTrue()
+        assertThat(rest.map { it.name }).isSortedAccordingTo(Collator.getInstance(Locale.ENGLISH))
+        // An accented name sorts by its letters, not after Z.
+        assertThat(rest.take(2).map { it.name }).containsExactly("Åland Islands", "Albania")
+    }
+
+    @Test
+    fun `should carry each ranked country's sort order`() {
+        val byCode = Countries.ordered(null).associateBy { it.code }
+
+        assertThat(byCode.getValue("US").sortOrder).isEqualTo(1)
+        assertThat(byCode.getValue("CA").sortOrder).isEqualTo(2)
+        assertThat(byCode.getValue("FJ").sortOrder).isNull()
     }
 
     @Test

@@ -5,21 +5,31 @@ import org.junit.jupiter.api.Test
 import java.util.Locale
 
 /**
- * Every country the JDK knows sits on one of seven continents, by the UN geoscheme.
+ * Every country the JDK knows but Antarctica sits on one of six continents, by the UN geoscheme.
  */
 class ContinentsTest {
     @Test
-    fun `should map every ISO country to a continent`() {
+    fun `should map every ISO country except Antarctica to a continent`() {
         val unmapped = Locale.getISOCountries().filter { Continents.of(it) == null }
 
-        assertThat(unmapped).isEmpty()
+        assertThat(unmapped).containsExactly("AQ")
     }
 
     @Test
-    fun `should name only the seven continents in A-Z order`() {
+    fun `should rank only countries on their own continent, each once`() {
+        Continents.RANKED.forEach { (continent, codes) ->
+            assertThat(codes).doesNotHaveDuplicates()
+            assertThat(codes).allMatch { Continents.of(it) == continent }
+        }
+        assertThat(Continents.sortOrder("US")).isEqualTo(1)
+        assertThat(Continents.sortOrder("SG")).isEqualTo(4)
+        assertThat(Continents.sortOrder("FJ")).isNull()
+    }
+
+    @Test
+    fun `should name only the six continents in A-Z order`() {
         assertThat(Continents.ORDER).containsExactly(
             "Africa",
-            "Antarctica",
             "Asia",
             "Europe",
             "North America",
@@ -37,7 +47,7 @@ class ContinentsTest {
         assertThat(Continents.of("US")).isEqualTo("North America")
         assertThat(Continents.of("BR")).isEqualTo("South America")
         assertThat(Continents.of("ZA")).isEqualTo("Africa")
-        assertThat(Continents.of("AQ")).isEqualTo("Antarctica")
+        assertThat(Continents.of("AQ")).isNull()
         assertThat(Continents.of("MX")).isEqualTo("North America")
         assertThat(Continents.of("TR")).isEqualTo("Asia")
         assertThat(Continents.of("RU")).isEqualTo("Europe")

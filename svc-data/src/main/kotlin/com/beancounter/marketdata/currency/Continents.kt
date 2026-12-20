@@ -1,14 +1,18 @@
 package com.beancounter.marketdata.currency
 
 /**
- * The continent each ISO 3166 country is on, by the UN geoscheme (M49) folded into seven
+ * The continent each ISO 3166 country is on, by the UN geoscheme (M49) folded into six
  * continents: Oceania holds Australia, New Zealand and the Pacific; North America holds
- * Central America and the Caribbean; Asia holds the Middle East. ContinentsTest fails if a
- * code the JDK knows is missing.
+ * Central America and the Caribbean; Asia holds the Middle East. Antarctica (AQ) is on none:
+ * no one lives or invests there, so a picker never lists it. ContinentsTest fails if any
+ * other code the JDK knows is missing.
+ *
+ * [RANKED] is the custom sort order within a continent: its key markets by weight as a
+ * financial market (exchange size, financial centre, investor relevance), not population or
+ * GDP. Unranked countries follow A-Z.
  */
 object Continents {
     const val AFRICA = "Africa"
-    const val ANTARCTICA = "Antarctica"
     const val ASIA = "Asia"
     const val EUROPE = "Europe"
     const val NORTH_AMERICA = "North America"
@@ -17,7 +21,7 @@ object Continents {
 
     /** The continents A-Z, the order a picker groups them in. */
     val ORDER: List<String> =
-        listOf(AFRICA, ANTARCTICA, ASIA, EUROPE, NORTH_AMERICA, OCEANIA, SOUTH_AMERICA)
+        listOf(AFRICA, ASIA, EUROPE, NORTH_AMERICA, OCEANIA, SOUTH_AMERICA)
 
     private val countries: Map<String, List<String>> =
         mapOf(
@@ -87,7 +91,6 @@ object Continents {
                     // French Southern Territories: UN Eastern Africa, not Antarctica.
                     "TF"
                 ),
-            ANTARCTICA to listOf("AQ"),
             ASIA to
                 listOf(
                     "AE",
@@ -302,6 +305,23 @@ object Continents {
                 )
         )
 
+    /** Each continent's key markets, most important first. */
+    val RANKED: Map<String, List<String>> =
+        mapOf(
+            AFRICA to listOf("ZA", "EG", "NG", "MA", "KE"),
+            ASIA to
+                listOf("JP", "CN", "HK", "SG", "IN", "KR", "TW", "AE", "SA", "IL", "MY", "TH", "ID", "PH", "VN"),
+            EUROPE to
+                listOf("GB", "DE", "FR", "CH", "NL", "IE", "LU", "SE", "IT", "ES", "DK", "NO", "BE", "FI", "AT", "PL"),
+            // Bermuda and Cayman: reinsurance and fund domiciles.
+            NORTH_AMERICA to listOf("US", "CA", "MX", "BM", "KY", "PA"),
+            OCEANIA to listOf("AU", "NZ"),
+            SOUTH_AMERICA to listOf("BR", "CL", "CO", "AR", "PE")
+        )
+
+    private val ranks: Map<String, Int> =
+        RANKED.values.flatMap { codes -> codes.mapIndexed { index, code -> code to index + 1 } }.toMap()
+
     /** Each country code to its continent. */
     val byCountry: Map<String, String> =
         countries.flatMap { (continent, codes) -> codes.map { it to continent } }.toMap()
@@ -311,6 +331,9 @@ object Continents {
         check(listed == byCountry.size) { "A country is listed on two continents" }
     }
 
-    /** The continent of [countryCode] in any case, or null for a code that is not a country. */
+    /** The rank of [countryCode] among its continent's key markets, from 1, or null when unranked. */
+    fun sortOrder(countryCode: String): Int? = ranks[countryCode.uppercase()]
+
+    /** The continent of [countryCode] in any case, or null for Antarctica or a code that is not a country. */
     fun of(countryCode: String): String? = byCountry[countryCode.uppercase()]
 }

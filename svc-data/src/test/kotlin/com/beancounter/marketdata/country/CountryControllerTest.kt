@@ -41,7 +41,7 @@ class CountryControllerTest {
 
         val countries = countries(token)
 
-        assertThat(countries.first()).isEqualTo(Country("SG", "Singapore", "Asia", own = true))
+        assertThat(countries.first()).isEqualTo(Country("SG", "Singapore", "Asia", own = true, sortOrder = 4))
         assertThat(countries.count { it.code == "SG" }).isEqualTo(1)
         assertThat(countries.count { it.own }).isEqualTo(1)
     }
@@ -52,7 +52,7 @@ class CountryControllerTest {
 
         val countries = countries(token)
 
-        assertThat(countries.first()).isEqualTo(Country("NZ", "New Zealand", "Oceania", own = true))
+        assertThat(countries.first()).isEqualTo(Country("NZ", "New Zealand", "Oceania", own = true, sortOrder = 2))
         assertThat(countries.count { it.code == "NZ" }).isEqualTo(1)
     }
 

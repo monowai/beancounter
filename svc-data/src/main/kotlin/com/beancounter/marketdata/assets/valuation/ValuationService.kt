@@ -24,7 +24,8 @@ import java.time.LocalDate
  * before the owner's stale window. A portfolio only shared with them never counts: restating
  * a managed balance is a deliberate act, made elsewhere. The rule lives here; a client
  * shows the answer and never recomputes it, nor how a value is entered ([ValuationEntry]).
- * The list comes longest unvalued first, so an asset just valued falls to the end.
+ * The list keeps each institution's assets together, in the owner's stored order and then
+ * longest unvalued first, so an asset just valued and not ordered falls to its group's end.
  */
 @Service
 class ValuationService(
@@ -52,11 +53,27 @@ class ValuationService(
         requireConfirmable(assetIds)
         val owner = systemUserService.getOrThrow()
         val ids = assetIds.toSet()
-        val valued = valuedAssets(owner).map { it.id }.toSet()
-        if (!valued.containsAll(ids)) {
-            throw BusinessException(NOT_LISTED)
-        }
+        listed(valuedAssets(owner), ids)
         assetRepository.stampValuedAt(ids, dateUtils.date)
+        return valuations(owner)
+    }
+
+    /**
+     * Stores [assetIds] as the owner's order of one institution's assets, first to last.
+     * Every id must be on the caller's valuation list and name the same institution, or
+     * nothing is stored. The institution's other assets keep coming after these.
+     */
+    @Transactional
+    fun order(assetIds: List<String>): Valuations {
+        requireConfirmable(assetIds)
+        val owner = systemUserService.getOrThrow()
+        val ordered = listed(valuedAssets(owner), assetIds.toSet())
+        if (ordered.map { it.institutionId }.distinct().size > 1) {
+            throw BusinessException(ONE_INSTITUTION)
+        }
+        val byId = ordered.associateBy { it.id }
+        assetIds.forEachIndexed { place, id -> byId.getValue(id).valuationOrder = place }
+        assetRepository.saveAll(ordered)
         return valuations(owner)
     }
 
@@ -66,7 +83,7 @@ class ValuationService(
                 ?: DEFAULT_STALE_DAYS
         val oldestFresh = dateUtils.date.minusDays(staleDays.toLong())
         val institutions = institutionRepository.findVisible(owner.id).associateBy { it.id }
-        val listed = valuedAssets(owner)
+        val listed = byInstitution(valuedAssets(owner))
         val holders = holdingPortfolios(owner, listed)
         val bucketed = bucketedIds(listed)
         val assets =
@@ -167,28 +184,6 @@ class ValuationService(
         )
     }
 
-    /** How a client names an owned asset: code, name, category, currency and its country. */
-    private data class Identity(
-        val code: String,
-        val name: String,
-        val category: String,
-        val currency: String,
-        val country: String?
-    )
-
-    private fun identity(asset: Asset): Identity {
-        // Every asset here is owned, so the owner prefix is known to be there: no length guess.
-        val code = AssetTraits.ownedCode(asset.code)
-        val currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
-        return Identity(
-            code = code,
-            name = asset.name ?: code,
-            category = asset.category.uppercase(),
-            currency = currency,
-            country = CountryOfCurrency.of(currency)
-        )
-    }
-
     companion object {
         /** The stale window, in days, of an owner who has not chosen one. */
         const val DEFAULT_STALE_DAYS = 30
@@ -199,7 +194,10 @@ class ValuationService(
          */
         const val NOT_LISTED = "Asset is not on your valuation list"
 
-        /** The most assets one confirm may name. */
+        /** What an order is told when its assets name more than one institution. */
+        const val ONE_INSTITUTION = "Assets to order must share one institution"
+
+        /** The most assets one confirm or order may name. */
         const val MAX_CONFIRM = 500
 
         // Bank accounts, private funds and retirement funds: the PRIVATE assets whose value the owner states.
@@ -207,7 +205,7 @@ class ValuationService(
     }
 }
 
-/** A confirm names at least one asset and no more than [ValuationService.MAX_CONFIRM]. */
+/** A confirm or an order names at least one asset and no more than [ValuationService.MAX_CONFIRM]. */
 private fun requireConfirmable(assetIds: List<String>) {
     if (assetIds.isEmpty()) {
         throw BusinessException("No assets to confirm")
@@ -215,4 +213,49 @@ private fun requireConfirmable(assetIds: List<String>) {
     if (assetIds.size > ValuationService.MAX_CONFIRM) {
         throw BusinessException("At most ${ValuationService.MAX_CONFIRM} assets can be confirmed at once")
     }
+}
+
+/**
+ * [assets] (longest unvalued first) with each institution's together: institutions in
+ * the order of their longest unvalued asset, and within one the owner's stored order
+ * first, then the rest as they came.
+ */
+private fun byInstitution(assets: List<Asset>): List<Asset> =
+    assets
+        .groupBy { it.institutionId }
+        .values
+        .flatMap { group -> group.sortedBy { it.valuationOrder ?: Int.MAX_VALUE } }
+
+/** How a client names an owned asset: code, name, category, currency and its country. */
+private data class Identity(
+    val code: String,
+    val name: String,
+    val category: String,
+    val currency: String,
+    val country: String?
+)
+
+private fun identity(asset: Asset): Identity {
+    // Every asset here is owned, so the owner prefix is known to be there: no length guess.
+    val code = AssetTraits.ownedCode(asset.code)
+    val currency = asset.accountingType?.currency?.code ?: asset.market.currency.code
+    return Identity(
+        code = code,
+        name = asset.name ?: code,
+        category = asset.category.uppercase(),
+        currency = currency,
+        country = CountryOfCurrency.of(currency)
+    )
+}
+
+/** The [valued] assets with [ids], or a refusal when any id is not among them. */
+private fun listed(
+    valued: List<Asset>,
+    ids: Set<String>
+): List<Asset> {
+    val found = valued.filter { it.id in ids }
+    if (found.size != ids.size) {
+        throw BusinessException(ValuationService.NOT_LISTED)
+    }
+    return found
 }

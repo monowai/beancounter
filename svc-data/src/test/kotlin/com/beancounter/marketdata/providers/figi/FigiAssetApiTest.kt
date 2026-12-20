@@ -416,7 +416,8 @@ class FigiAssetApiTest {
                 "expectedReturnRate",
                 "classificationCheckedAt",
                 "institutionId",
-                "valuedAt"
+                "valuedAt",
+                "valuationOrder"
             ).isNotNull
     }
 

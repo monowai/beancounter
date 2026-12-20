@@ -111,7 +111,12 @@ class OwnedAssetService(
                 assetInput.includeInPerformance != asset.includeInPerformance
         assetInput.includeInPerformance?.let { asset.includeInPerformance = it }
         assetInput.status?.let { asset.status = it }
-        asset.institutionId = institutionService.resolveLink(assetInput.institutionId, asset.institutionId, user)
+        val institutionId = institutionService.resolveLink(assetInput.institutionId, asset.institutionId, user)
+        if (institutionId != asset.institutionId) {
+            // Its place was among its old institution's assets; it joins the new one last.
+            asset.valuationOrder = null
+        }
+        asset.institutionId = institutionId
         // saveAndFlush — AssetEntityListener (@PostUpdate) needs an immediate
         // flush to rehydrate transient fields on the managed instance.
         val saved = assetRepository.saveAndFlush(asset)

@@ -81,7 +81,8 @@ class AssetsTest {
                 "classificationCheckedAt",
                 "compositeFigi",
                 "institutionId",
-                "valuedAt"
+                "valuedAt",
+                "valuationOrder"
             )
         assertThat(result.assets[1].resolvedAsset)
             .isNotNull
@@ -95,7 +96,8 @@ class AssetsTest {
                 "classificationCheckedAt",
                 "compositeFigi",
                 "institutionId",
-                "valuedAt"
+                "valuedAt",
+                "valuationOrder"
             )
 
         // val byProviders = ProviderUtils().splitProviders(priceRequest.assets)

@@ -49,9 +49,10 @@ data class ValuationAsset(
 
 /**
  * The caller's user-valued assets that a portfolio of their own holds, against their stale
- * window. [assets] is ordered by [ValuationAsset.valuedAt], never valued first and most recently valued last, then by
- * institution name (assets with no institution last), then by asset name. A client shows
- * the list in this order and does not sort it again.
+ * window. [assets] keeps each institution's assets together (no institution counts as one).
+ * Institutions come in the order of their longest unvalued asset. Within one, the owner's
+ * stored order comes first, then the rest by [ValuationAsset.valuedAt], never valued first,
+ * then by asset name. A client shows the list in this order and does not sort it again.
  */
 data class Valuations(
     val staleDays: Int,
@@ -67,7 +68,8 @@ data class ValuationsResponse(
 ) : Payload<Valuations>
 
 /**
- * The assets whose current value the caller confirms still stands.
+ * The assets a request names: for a confirm, those whose current value still stands; for an
+ * order, one institution's assets first to last.
  */
 data class ValuationConfirmRequest(
     val assetIds: List<String> = emptyList()

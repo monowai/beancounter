@@ -53,7 +53,8 @@ class CsvMappingSuggester(
             headers.isEmpty() ||
                 headers.size > CsvMappingPrompt.MAX_COLUMNS ||
                 headers.any { it == null } ||
-                request.samples.any { row -> row.any { it == null } }
+                request.samples.size > CsvMappingPrompt.MAX_SAMPLE_ROWS ||
+                request.samples.any { row -> row.size > CsvMappingPrompt.MAX_COLUMNS || row.any { it == null } }
         if (bad) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Send the header row and sample rows")
     }
 

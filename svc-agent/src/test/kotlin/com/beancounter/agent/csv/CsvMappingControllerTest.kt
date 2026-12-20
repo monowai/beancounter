@@ -82,6 +82,7 @@ class CsvMappingControllerTest {
     fun `should reject a body without headers or with bad rows`() {
         authenticateAs(AuthConstants.SCOPE_AI)
         val tooWide = (1..61).joinToString(",", "[", "]") { "\"c$it\"" }
+        val tooMany = (1..21).joinToString(",", "[", "]") { "[\"r$it\"]" }
 
         listOf(
             """{"samples":[]}""",
@@ -89,6 +90,8 @@ class CsvMappingControllerTest {
             """{"headers":$tooWide,"samples":[]}""",
             """{"headers":["Date",null],"samples":[]}""",
             """{"headers":["Date"],"samples":[["x",null]]}""",
+            """{"headers":["Date"],"samples":$tooMany}""",
+            """{"headers":["Date"],"samples":[$tooWide]}""",
             """{"headers":["Date"],"samples":"nope"}""",
             "not json"
         ).forEach { body -> suggest(body).andExpect(status().isBadRequest) }

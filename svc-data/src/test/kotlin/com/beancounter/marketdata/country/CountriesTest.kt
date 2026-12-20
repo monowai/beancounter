@@ -1,6 +1,5 @@
 package com.beancounter.marketdata.country
 
-import com.beancounter.marketdata.currency.Continents
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.text.Collator
@@ -68,8 +67,9 @@ class CountriesTest {
         val asia = continent("Asia")
         assertThat(asia.indexOf("HK")).isLessThan(asia.indexOf("ID"))
         assertThat(asia.indexOf("SG")).isLessThan(asia.indexOf("ID"))
-        assertThat(asia.take(Continents.RANKED.getValue("Asia").size))
-            .containsExactlyElementsOf(Continents.RANKED.getValue("Asia"))
+        val ranked = asia.takeWhile { Continents.sortOrder(it) != null }
+        assertThat(ranked.map { Continents.sortOrder(it) }).isEqualTo((1..ranked.size).toList())
+        assertThat(ranked).hasSize(15)
 
         assertThat(continent("North America").take(2)).containsExactly("US", "CA")
     }
@@ -77,8 +77,9 @@ class CountriesTest {
     @Test
     fun `should follow the ranked countries with the rest A-Z by English name`() {
         val europe = Countries.ordered(null).filter { it.continent == "Europe" }
-        val ranked = Continents.RANKED.getValue("Europe").size
-        val rest = europe.drop(ranked)
+        val rest = europe.dropWhile { it.sortOrder != null }
+
+        assertThat(europe.size - rest.size).isEqualTo(16)
 
         assertThat(rest.none { it.sortOrder != null }).isTrue()
         assertThat(rest.map { it.name }).isSortedAccordingTo(Collator.getInstance(Locale.ENGLISH))
@@ -96,9 +97,13 @@ class CountriesTest {
     }
 
     @Test
-    fun `should take the stored country before the base currency's`() {
-        assertThat(Countries.ownOf("nz", "SGD")).isEqualTo("NZ")
-        assertThat(Countries.ownOf(null, "SGD")).isEqualTo("SG")
-        assertThat(Countries.ownOf(null, "EUR")).isNull()
+    fun `should upper-case and trim an ISO country and refuse anything else`() {
+        assertThat(Countries.isoCountry(" sg ")).isEqualTo("SG")
+        assertThat(Countries.isoCountry("GB")).isEqualTo("GB")
+        assertThat(Countries.isoCountry("ZZ")).isNull()
+        assertThat(Countries.isoCountry("SGP")).isNull()
+        assertThat(Countries.isoCountry("S")).isNull()
+        assertThat(Countries.isoCountry("")).isNull()
+        assertThat(Countries.isoCountry(null)).isNull()
     }
 }

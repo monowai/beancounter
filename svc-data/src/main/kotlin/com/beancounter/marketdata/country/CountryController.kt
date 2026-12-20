@@ -27,8 +27,7 @@ class CountryController(
             if (systemUserService.isServiceAccount()) {
                 null
             } else {
-                val preferences = userPreferencesService.getOrCreate(systemUserService.getOrThrow())
-                Countries.ownOf(preferences.countryCode, preferences.baseCurrencyCode)
+                userPreferencesService.countryOf(userPreferencesService.getOrCreate(systemUserService.getOrThrow()))
             }
         return CountriesResponse(Countries.ordered(own))
     }

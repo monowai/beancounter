@@ -6,7 +6,7 @@ import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.AssetRepository
-import com.beancounter.marketdata.currency.CountryOfCurrency
+import com.beancounter.marketdata.country.Countries
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
@@ -267,7 +267,7 @@ class InstitutionService(
             if (country.isNullOrBlank()) {
                 throw BusinessException("Institution country is required")
             }
-            return CountryOfCurrency.isoCountry(country)
+            return Countries.isoCountry(country)
                 ?: throw BusinessException("Institution country must be an ISO 3166 two-letter code")
         }
 

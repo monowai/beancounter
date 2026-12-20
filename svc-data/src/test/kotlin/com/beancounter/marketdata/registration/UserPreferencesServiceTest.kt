@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.UserPreferencesRequest
 import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.HoldingsView
 import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.UserPreferences
 import com.beancounter.common.model.ValueInPreference
 import com.beancounter.marketdata.SpringMvcDbTest
 import org.assertj.core.api.Assertions.assertThat
@@ -441,6 +442,20 @@ class UserPreferencesServiceTest {
 
         userPreferencesService.update(user, UserPreferencesRequest(countryCode = " "))
         assertThat(userPreferencesService.getOrCreate(user).countryCode).isNull()
+    }
+
+    @Test
+    fun `should take the stored country before the base currency's`() {
+        val owner = SystemUser(email = "prefs-country-of@email.com")
+
+        assertThat(
+            userPreferencesService.countryOf(
+                UserPreferences(owner = owner, countryCode = "NZ", baseCurrencyCode = "SGD")
+            )
+        ).isEqualTo("NZ")
+        assertThat(userPreferencesService.countryOf(UserPreferences(owner = owner, baseCurrencyCode = "SGD")))
+            .isEqualTo("SG")
+        assertThat(userPreferencesService.countryOf(UserPreferences(owner = owner, baseCurrencyCode = "EUR"))).isNull()
     }
 
     private fun createAndAuthenticateUser(email: String): SystemUser {

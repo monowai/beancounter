@@ -1,4 +1,4 @@
-package com.beancounter.marketdata.currency
+package com.beancounter.marketdata.country
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -16,10 +16,16 @@ class ContinentsTest {
     }
 
     @Test
-    fun `should rank only countries on their own continent, each once`() {
-        Continents.RANKED.forEach { (continent, codes) ->
-            assertThat(codes).doesNotHaveDuplicates()
-            assertThat(codes).allMatch { Continents.of(it) == continent }
+    fun `should rank each continent's key markets 1 to n, each once`() {
+        val ranksByContinent =
+            Locale
+                .getISOCountries()
+                .mapNotNull { code -> Continents.sortOrder(code)?.let { Continents.of(code) to it } }
+                .groupBy({ it.first }, { it.second })
+
+        assertThat(ranksByContinent.keys).doesNotContainNull()
+        ranksByContinent.values.forEach { ranks ->
+            assertThat(ranks.sorted()).isEqualTo((1..ranks.size).toList())
         }
         assertThat(Continents.sortOrder("US")).isEqualTo(1)
         assertThat(Continents.sortOrder("SG")).isEqualTo(4)
@@ -28,7 +34,14 @@ class ContinentsTest {
 
     @Test
     fun `should name only the six continents in A-Z order`() {
-        assertThat(Continents.ORDER).containsExactly(
+        val continents =
+            Locale
+                .getISOCountries()
+                .mapNotNull { Continents.of(it) }
+                .distinct()
+                .sorted()
+
+        assertThat(continents).containsExactly(
             "Africa",
             "Asia",
             "Europe",
@@ -36,7 +49,6 @@ class ContinentsTest {
             "Oceania",
             "South America"
         )
-        assertThat(Continents.byCountry.values.toSet()).containsExactlyInAnyOrderElementsOf(Continents.ORDER)
     }
 
     @Test

@@ -8,7 +8,9 @@ import com.beancounter.common.model.ValueInPreference
 /**
  * Request to update user preferences.
  * All fields are optional - only provided fields will be updated.
- * [countryCode] is an ISO 3166 alpha-2 code in any case; blank clears it.
+ * [countryCode]: null leaves the stored country unchanged; blank ("" or spaces) clears it;
+ * anything else must be an ISO 3166 alpha-2 code in any case, stored upper case, and an
+ * invalid code is a 400.
  */
 data class UserPreferencesRequest(
     val preferredName: String? = null,

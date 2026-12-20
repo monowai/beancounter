@@ -30,19 +30,26 @@ class HeldSinceService(
                 "A statement holds at most ${ReconcileService.MAX_ROWS} rows, not ${request.rows.size}"
             )
         }
+        val perShares = request.rows.map { it.perShare() }
         val ids = request.rows.map(::assetIdOf)
         // A statement can list one asset in several rows: read, or backfill, each asset once.
-        val closesByAsset = ids.filterNotNull().distinct().associateWith { closes(it) }
+        val closesByAsset =
+            ids
+                .zip(perShares)
+                .filter { (_, perShare) -> perShare != null }
+                .mapNotNull { (assetId, _) -> assetId }
+                .distinct()
+                .associateWith { closes(it) }
         val olderByAsset = mutableMapOf<String, List<Pair<LocalDate, BigDecimal>>>()
-        return request.rows.zip(ids).map { (query, assetId) ->
-            if (assetId == null) return@map HeldSinceSuggestion(null, null, null)
+        return ids.zip(perShares).map { (assetId, perShare) ->
+            if (assetId == null || perShare == null) return@map HeldSinceSuggestion(assetId, null, null)
             val closes = closesByAsset.getValue(assetId)
             val estimate =
-                HeldSince.estimate(closes, query.costPerShare).let { inWindow ->
+                HeldSince.estimate(closes, perShare).let { inWindow ->
                     // The cost is below every price in the window: the holding may be older.
                     val earliest = inWindow.before ?: return@let inWindow
                     val older = olderByAsset.getOrPut(assetId) { older(assetId, earliest) }
-                    if (older.isEmpty()) inWindow else HeldSince.estimate(older + closes, query.costPerShare)
+                    if (older.isEmpty()) inWindow else HeldSince.estimate(older + closes, perShare)
                 }
             HeldSinceSuggestion(assetId, estimate.heldSince, estimate.before)
         }

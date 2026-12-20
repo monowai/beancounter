@@ -65,5 +65,9 @@ data class UserPreferences(
     var defaultPayslipCashAssetId: String? = null,
     // Days after which a user-valued asset is due for revaluation. Null takes the server default.
     @Column(name = "valuation_stale_days")
-    var valuationStaleDays: Int? = null
+    var valuationStaleDays: Int? = null,
+    // The country the user lives in: ISO 3166 alpha-2, upper case. Null until they pick one;
+    // a country picker then falls back to the base currency's country.
+    @Column(name = "country_code")
+    var countryCode: String? = null
 )

@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.currency
 
+import com.beancounter.marketdata.country.Countries
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.core.io.ClassPathResource
@@ -44,18 +45,7 @@ class CountryOfCurrencyTest {
 
     @Test
     fun `should map every currency to a valid ISO country`() {
-        assertThat(CountryOfCurrency.byCurrency.values.map { CountryOfCurrency.isoCountry(it) })
+        assertThat(CountryOfCurrency.byCurrency.values.map { Countries.isoCountry(it) })
             .containsExactlyElementsOf(CountryOfCurrency.byCurrency.values)
-    }
-
-    @Test
-    fun `should upper-case and trim an ISO country and refuse anything else`() {
-        assertThat(CountryOfCurrency.isoCountry(" sg ")).isEqualTo("SG")
-        assertThat(CountryOfCurrency.isoCountry("GB")).isEqualTo("GB")
-        assertThat(CountryOfCurrency.isoCountry("ZZ")).isNull()
-        assertThat(CountryOfCurrency.isoCountry("SGP")).isNull()
-        assertThat(CountryOfCurrency.isoCountry("S")).isNull()
-        assertThat(CountryOfCurrency.isoCountry("")).isNull()
-        assertThat(CountryOfCurrency.isoCountry(null)).isNull()
     }
 }

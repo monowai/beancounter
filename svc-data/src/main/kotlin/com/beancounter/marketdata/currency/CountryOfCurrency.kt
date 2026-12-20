@@ -1,7 +1,5 @@
 package com.beancounter.marketdata.currency
 
-import java.util.Locale
-
 /**
  * The country a currency names, for the currencies that name exactly one. EUR and any
  * currency not listed are ambiguous: they name no country, so nothing is inferred from them.
@@ -35,11 +33,6 @@ object CountryOfCurrency {
             "DKK" to "DK"
         )
 
-    private val isoCountries: Set<String> = Locale.getISOCountries().toSet()
-
     /** The one country [currencyCode] names, or null when it names none or several. */
     fun of(currencyCode: String): String? = byCurrency[currencyCode.uppercase()]
-
-    /** [code] trimmed and upper-cased when it is an ISO 3166 alpha-2 country, else null. */
-    fun isoCountry(code: String?): String? = code?.trim()?.uppercase()?.takeIf { it in isoCountries }
 }

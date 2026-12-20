@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.UserPreferencesRequest
 import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.HoldingsView
 import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.UserPreferences
 import com.beancounter.common.model.ValueInPreference
 import com.beancounter.marketdata.SpringMvcDbTest
 import org.assertj.core.api.Assertions.assertThat
@@ -407,6 +408,54 @@ class UserPreferencesServiceTest {
         val updated = userPreferencesService.update(user, UserPreferencesRequest(preferredName = "Sam"))
 
         assertThat(updated.valuationStaleDays).isEqualTo(14)
+    }
+
+    @Test
+    fun `should store the country upper-cased and read it back from the store`() {
+        val user = createAndAuthenticateUser("prefs-country-save@email.com")
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isNull()
+
+        val updated = userPreferencesService.update(user, UserPreferencesRequest(countryCode = " sg "))
+
+        assertThat(updated.countryCode).isEqualTo("SG")
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isEqualTo("SG")
+    }
+
+    @Test
+    fun `should reject a country that is not an ISO code and keep the stored one`() {
+        val user = createAndAuthenticateUser("prefs-country-bad@email.com")
+        userPreferencesService.update(user, UserPreferencesRequest(countryCode = "NZ"))
+
+        assertThatThrownBy { userPreferencesService.update(user, UserPreferencesRequest(countryCode = "XX")) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isEqualTo("NZ")
+    }
+
+    @Test
+    fun `should leave the country when a request omits it and clear it when blank`() {
+        val user = createAndAuthenticateUser("prefs-country-clear@email.com")
+        userPreferencesService.update(user, UserPreferencesRequest(countryCode = "GB"))
+
+        val omitted = userPreferencesService.update(user, UserPreferencesRequest(preferredName = "Sam"))
+        assertThat(omitted.countryCode).isEqualTo("GB")
+
+        userPreferencesService.update(user, UserPreferencesRequest(countryCode = " "))
+        assertThat(userPreferencesService.getOrCreate(user).countryCode).isNull()
+    }
+
+    @Test
+    fun `should take the stored country before the base currency's`() {
+        val owner = SystemUser(email = "prefs-country-of@email.com")
+
+        assertThat(
+            userPreferencesService.countryOf(
+                UserPreferences(owner = owner, countryCode = "NZ", baseCurrencyCode = "SGD")
+            )
+        ).isEqualTo("NZ")
+        assertThat(userPreferencesService.countryOf(UserPreferences(owner = owner, baseCurrencyCode = "SGD")))
+            .isEqualTo("SG")
+        assertThat(userPreferencesService.countryOf(UserPreferences(owner = owner, baseCurrencyCode = "EUR"))).isNull()
     }
 
     private fun createAndAuthenticateUser(email: String): SystemUser {

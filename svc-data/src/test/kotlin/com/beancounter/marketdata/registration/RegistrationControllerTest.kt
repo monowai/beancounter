@@ -300,6 +300,41 @@ class RegistrationControllerTest {
     }
 
     @Test
+    fun `should return 400 when a user patches a country that is not an ISO code`() {
+        val token = mockAuthConfig.getUserToken(Constants.systemUser)
+        registerUser(mockMvc, token)
+        mockMvc
+            .perform(
+                MockMvcRequestBuilders
+                    .patch("/me")
+                    .with(SecurityMockMvcRequestPostProcessors.jwt().jwt(token))
+                    .with(SecurityMockMvcRequestPostProcessors.csrf())
+                    .content(objectMapper.writeValueAsString(UserPreferencesRequest(countryCode = "ZZ")))
+                    .contentType(MediaType.APPLICATION_JSON)
+            ).andExpect(MockMvcResultMatchers.status().isBadRequest)
+    }
+
+    @Test
+    fun `should return the stored country in the preferences after a patch`() {
+        val token = mockAuthConfig.getUserToken(Constants.systemUser)
+        registerUser(mockMvc, token)
+        val result =
+            mockMvc
+                .perform(
+                    MockMvcRequestBuilders
+                        .patch("/me")
+                        .with(SecurityMockMvcRequestPostProcessors.jwt().jwt(token))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .content(objectMapper.writeValueAsString(UserPreferencesRequest(countryCode = "nz")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                ).andExpect(MockMvcResultMatchers.status().isOk)
+                .andReturn()
+
+        val response = objectMapper.readValue(result.response.contentAsByteArray, RegistrationResponse::class.java)
+        assertThat(response.preferences?.countryCode).isEqualTo("NZ")
+    }
+
+    @Test
     fun `should return bad request when user token passes sub query param`() {
         val token = mockAuthConfig.getUserToken(Constants.systemUser)
         registerUser(mockMvc, token)

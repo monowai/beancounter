@@ -84,7 +84,8 @@ class CsvImportService(
             return CsvImportResult(
                 rows =
                     kept.map { (index, row) ->
-                        CsvImportRow(index, CsvRowMapping.withBroker(row, brokerId), emptyList())
+                        val read = CsvRowMapping.beancounterRow(row, brokerId)
+                        CsvImportRow(index, read.values.takeIf { read.problems.isEmpty() }, read.problems)
                     },
                 dateFormat = DateCheck(null, DateStatus.NONE),
                 missing = emptyList()

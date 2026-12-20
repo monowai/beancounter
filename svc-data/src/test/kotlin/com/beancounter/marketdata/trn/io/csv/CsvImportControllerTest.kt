@@ -409,6 +409,22 @@ internal class CsvImportControllerTest {
     }
 
     @Test
+    fun `should report a Beancounter-format row that stops before Comments and record the rest`() {
+        val portfolio = portfolio("CSV-SHORT")
+        val csvRows = listOf(bcRow().take(10), bcRow(callerId = "C-2"))
+
+        post(request(portfolio, record = true, csvHeaders = bcHeaders, csvRows = csvRows, csvMapping = null))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.recorded").value(1))
+            .andExpect(jsonPath("$.data.rows[0].row").doesNotExist())
+            .andExpect(
+                jsonPath("$.data.rows[0].problems[0]").value("The row has 10 cells; Beancounter's format needs 18")
+            )
+
+        assertThat(trnsOf(portfolio).single().callerRef?.callerId).isEqualTo("C-2")
+    }
+
+    @Test
     fun `should skip blank and comment lines`() {
         val portfolio = portfolio("CSV-BLANK")
         val csvRows = listOf(listOf("# exported", "", "", "", "", "", ""), listOf(" ", "", "", "", "", "", "")) + rows()

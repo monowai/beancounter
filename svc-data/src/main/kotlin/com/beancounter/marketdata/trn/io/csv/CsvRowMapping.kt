@@ -72,6 +72,9 @@ internal object CsvRowMapping {
             Columns.Comments
         )
 
+    /** Beancounter's own format runs at least to Comments; the import reads every cell up to there. */
+    private val BC_ROW_WIDTH = Columns.Comments.ordinal + 1
+
     private val REQUIRED = listOf(Columns.Date, Columns.Type, Columns.Code, Columns.Market, Columns.Quantity)
 
     /** The transaction types a source value can map to. */
@@ -106,8 +109,7 @@ internal object CsvRowMapping {
      * columns in order, at least up to Comments. svc-data's export, which ends with Tax, counts.
      */
     fun isBeancounterHeader(headers: List<String>): Boolean {
-        val required = Columns.Comments.ordinal + 1
-        if (headers.size < required || headers.size > Columns.entries.size) return false
+        if (headers.size < BC_ROW_WIDTH || headers.size > Columns.entries.size) return false
         return headers.withIndex().all { (index, header) ->
             normalise(header) == normalise(Columns.entries[index].name)
         }
@@ -218,6 +220,20 @@ internal object CsvRowMapping {
         }
         return MappedRow(values, problems)
     }
+
+    /**
+     * A Beancounter-format row as it is, with the brokerage account filled in, or a problem when
+     * the row stops before Comments: the import reads every cell up to there.
+     */
+    fun beancounterRow(
+        row: List<String>,
+        brokerId: String
+    ): MappedRow =
+        if (row.size < BC_ROW_WIDTH) {
+            MappedRow(row, listOf("The row has ${row.size} cells; Beancounter's format needs $BC_ROW_WIDTH"))
+        } else {
+            MappedRow(withBroker(row, brokerId), emptyList())
+        }
 
     /** A Beancounter-format row as it is, with the brokerage account filled in where it names none. */
     fun withBroker(

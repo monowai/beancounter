@@ -211,8 +211,9 @@ data class HeldSinceQuery(
     /**
      * The cost of one share; null when the quantity is zero, which has no cost per share.
      * Throws [BusinessException] unless the query gives exactly one of the two forms, or when
-     * an amount is negative where it cannot be or outside the range any amount has; a number
-     * like 1E-999999999 is refused before any arithmetic is done on it.
+     * the quantity is negative or an amount is outside the range any amount has; a number like
+     * 1E-999999999 is refused before any arithmetic is done on it. A cost at or below zero is
+     * answered, not refused: no close matches it, so its suggestion is empty.
      */
     fun perShare(): BigDecimal? {
         val total = cost

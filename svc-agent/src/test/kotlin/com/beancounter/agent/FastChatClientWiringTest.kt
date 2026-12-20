@@ -55,6 +55,8 @@ class DefaultProviderWiringTest {
         assertThat(context.containsBean("chatClient")).isTrue()
         assertThat(context.containsBean("fastChatClient")).isTrue()
         assertThat(context.containsBean("anthropicCacheOptions")).isFalse()
+        assertThat(context.containsBean("csvMappingModel")).isTrue()
+        assertThat(context.containsBean("csvMappingController")).isTrue()
     }
 
     @Autowired

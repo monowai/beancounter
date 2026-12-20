@@ -27,7 +27,9 @@ class ValuationController(
     private val valuationService: ValuationService
 ) {
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
-    @Operation(summary = "The caller's bank accounts and private funds, and which are due to be revalued")
+    @Operation(
+        summary = "The caller's bank accounts, private funds and retirement funds, and which are due to be revalued"
+    )
     fun getValuations(): ValuationsResponse = ValuationsResponse(valuationService.valuations())
 
     @PostMapping(

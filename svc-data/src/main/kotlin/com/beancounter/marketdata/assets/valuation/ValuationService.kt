@@ -8,6 +8,7 @@ import com.beancounter.common.model.Institution
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.assets.privateasset.PrivateAssetConfigRepository
 import com.beancounter.marketdata.currency.CountryOfCurrency
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
@@ -18,17 +19,18 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 
 /**
- * The assets a user values themselves (bank accounts and private funds that a portfolio
- * of their own holds) and whether each is due to be restated: never valued, or last valued
+ * The assets a user values themselves (bank accounts, private funds and retirement funds
+ * that a portfolio of their own holds) and whether each is due to be restated: never valued, or last valued
  * before the owner's stale window. A portfolio only shared with them never counts: restating
  * a managed balance is a deliberate act, made elsewhere. The rule lives here; a client
- * shows the answer and never recomputes it.
+ * shows the answer and never recomputes it, nor how a value is entered ([ValuationEntry]).
  * The list comes longest unvalued first, so an asset just valued falls to the end.
  */
 @Service
 class ValuationService(
     private val assetRepository: AssetRepository,
     private val institutionRepository: InstitutionRepository,
+    private val configRepository: PrivateAssetConfigRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val systemUserService: SystemUserService,
     private val dateUtils: DateUtils
@@ -58,15 +60,6 @@ class ValuationService(
         return valuations(owner)
     }
 
-    private fun requireConfirmable(assetIds: List<String>) {
-        if (assetIds.isEmpty()) {
-            throw BusinessException("No assets to confirm")
-        }
-        if (assetIds.size > MAX_CONFIRM) {
-            throw BusinessException("At most $MAX_CONFIRM assets can be confirmed at once")
-        }
-    }
-
     private fun valuations(owner: SystemUser): Valuations {
         val staleDays =
             userPreferencesRepository.findByOwnerId(owner.id).orElse(null)?.valuationStaleDays
@@ -75,7 +68,11 @@ class ValuationService(
         val institutions = institutionRepository.findVisible(owner.id).associateBy { it.id }
         val listed = valuedAssets(owner)
         val holders = holdingPortfolios(owner, listed)
-        val assets = listed.map { toValuation(it, institutions, oldestFresh, holders[it.id].orEmpty()) }
+        val bucketed = bucketedIds(listed)
+        val assets =
+            listed.map {
+                toValuation(it, institutions, oldestFresh, holders[it.id].orEmpty(), it.id in bucketed)
+            }
         return Valuations(
             staleDays = staleDays,
             dueCount = assets.count { it.due },
@@ -128,11 +125,27 @@ class ValuationService(
             .mapValues { it.value.sorted() }
     }
 
+    /**
+     * The listed assets whose value is the sum of their buckets (a composite config, CPF):
+     * a held one's buckets are set by a BALANCE trn, so no single value is typed for it.
+     */
+    private fun bucketedIds(listed: List<Asset>): Set<String> {
+        if (listed.isEmpty()) {
+            return emptySet()
+        }
+        return configRepository
+            .findByAssetIdIn(listed.map { it.id })
+            .filter { it.isComposite() }
+            .map { it.assetId }
+            .toSet()
+    }
+
     private fun toValuation(
         asset: Asset,
         institutions: Map<String, Institution>,
         oldestFresh: LocalDate,
-        portfolioIds: List<String>
+        portfolioIds: List<String>,
+        bucketed: Boolean
     ): ValuationAsset {
         val valuedAt = asset.valuedAt
         val identity = identity(asset)
@@ -149,6 +162,7 @@ class ValuationService(
             institutionCountry = institution?.countryCode,
             valuedAt = valuedAt,
             due = valuedAt == null || valuedAt.isBefore(oldestFresh),
+            entry = if (bucketed) ValuationEntry.EDIT else ValuationEntry.VALUE,
             portfolioIds = portfolioIds
         )
     }
@@ -188,7 +202,17 @@ class ValuationService(
         /** The most assets one confirm may name. */
         const val MAX_CONFIRM = 500
 
-        // Bank accounts and private funds: the PRIVATE assets whose value the owner states.
-        private val VALUED_CATEGORIES = setOf(AssetCategory.ACCOUNT, AssetCategory.MUTUAL_FUND)
+        // Bank accounts, private funds and retirement funds: the PRIVATE assets whose value the owner states.
+        private val VALUED_CATEGORIES = setOf(AssetCategory.ACCOUNT, AssetCategory.MUTUAL_FUND, AssetCategory.POLICY)
+    }
+}
+
+/** A confirm names at least one asset and no more than [ValuationService.MAX_CONFIRM]. */
+private fun requireConfirmable(assetIds: List<String>) {
+    if (assetIds.isEmpty()) {
+        throw BusinessException("No assets to confirm")
+    }
+    if (assetIds.size > ValuationService.MAX_CONFIRM) {
+        throw BusinessException("At most ${ValuationService.MAX_CONFIRM} assets can be confirmed at once")
     }
 }

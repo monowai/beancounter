@@ -52,8 +52,9 @@ class InstitutionService(
     /**
      * The institution of that name and country for the caller: a new private one, unless a
      * shared one or one of their own already has the name (whatever its case) in that
-     * country, which is then returned in its place. An admin asking for [shared] gets a new
-     * shared one on the same terms.
+     * country, or in none, which is then returned in its place. One with no country takes
+     * this one when the caller may edit it. An admin asking for [shared] gets a new shared
+     * one on the same terms.
      */
     @Transactional
     fun create(
@@ -75,9 +76,20 @@ class InstitutionService(
                     institutionRepository.findOwnByName(name, country, caller.id).firstOrNull()
                 }
         val institution =
-            existing ?: institutionRepository.save(
-                Institution(name = name, owner = if (wantsShared) null else caller, countryCode = country)
-            )
+            when {
+                existing == null -> {
+                    institutionRepository.save(
+                        Institution(name = name, owner = if (wantsShared) null else caller, countryCode = country)
+                    )
+                }
+                // One made before countries were required takes the country, when the caller may edit it.
+                existing.countryCode == null && (existing.owner != null || admin) -> {
+                    institutionRepository.save(existing.copy(countryCode = country))
+                }
+                else -> {
+                    existing
+                }
+            }
         return Created(view(institution, caller, admin), existing == null)
     }
 
@@ -191,8 +203,9 @@ class InstitutionService(
     }
 
     /**
-     * A name is taken in a country when a shared institution there has it or, for a private
-     * institution, when another of the caller's there does. Case is ignored.
+     * A name is taken in a country when a shared institution there, or with no country, has
+     * it or, for a private institution, when another of the caller's there or with no country
+     * does. Case is ignored.
      */
     private fun requireUnused(
         name: String,
@@ -250,9 +263,13 @@ class InstitutionService(
                 else -> 1
             }
 
-        private fun validCountry(country: String?): String =
-            CountryOfCurrency.isoCountry(country)
+        private fun validCountry(country: String?): String {
+            if (country.isNullOrBlank()) {
+                throw BusinessException("Institution country is required")
+            }
+            return CountryOfCurrency.isoCountry(country)
                 ?: throw BusinessException("Institution country must be an ISO 3166 two-letter code")
+        }
 
         private fun validName(name: String?): String {
             val trimmed = name.orEmpty().trim()

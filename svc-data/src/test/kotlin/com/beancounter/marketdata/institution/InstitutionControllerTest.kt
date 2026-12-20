@@ -548,8 +548,12 @@ internal class InstitutionControllerTest {
     fun `should reject a create without a country or with one that is not an ISO code`() {
         val user = login("inst-country-bad")
 
-        postBody(asUser(user), INSTITUTIONS, """{"name":"No Country Bank"}""").andExpect(status().isBadRequest)
-        postName(user, "Bad Country Bank", "ZZ").andExpect(status().isBadRequest)
+        postBody(asUser(user), INSTITUTIONS, """{"name":"No Country Bank"}""")
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value("Institution country is required"))
+        postName(user, "Bad Country Bank", "ZZ")
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.detail").value("Institution country must be an ISO 3166 two-letter code"))
         postName(user, "Bad Country Bank", "SGP").andExpect(status().isBadRequest)
         postName(user, "Bad Country Bank", " ").andExpect(status().isBadRequest)
 
@@ -585,6 +589,20 @@ internal class InstitutionControllerTest {
         assertThat(stored(gb)?.countryCode).isEqualTo("GB")
         assertThat(stored(ownGb)?.countryCode).isEqualTo("GB")
         assertThat(stored(ownGb)?.owner?.id).isEqualTo(user.id)
+    }
+
+    @Test
+    fun `should give the caller's institution with no country the country a create names, not a twin`() {
+        val user = login("inst-country-adopt")
+        val legacy = institutionRepository.save(Institution(name = "Adopted Bank", owner = user))
+
+        postName(user, "adopted bank", "SG")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.id").value(legacy.id))
+            .andExpect(jsonPath("$.data.country").value("SG"))
+
+        assertThat(stored(legacy.id)?.countryCode).isEqualTo("SG")
+        assertThat(ownNames(user)).containsExactly("Adopted Bank")
     }
 
     @Test

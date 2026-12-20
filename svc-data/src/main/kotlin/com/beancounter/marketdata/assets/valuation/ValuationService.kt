@@ -59,21 +59,26 @@ class ValuationService(
     }
 
     /**
-     * Stores [assetIds] as the owner's order of one institution's assets, first to last.
-     * Every id must be on the caller's valuation list and name the same institution, or
-     * nothing is stored. The institution's other assets keep coming after these.
+     * Stores [assetIds] as the owner's order of one institution's assets, first to last;
+     * a repeated id keeps its first place. Every id must be on the caller's valuation list
+     * and name the same institution, or nothing is stored. Assets with no institution count
+     * as one institution. The institution's listed assets not named lose any stored place,
+     * so they come after these.
      */
     @Transactional
     fun order(assetIds: List<String>): Valuations {
         requireConfirmable(assetIds)
         val owner = systemUserService.getOrThrow()
-        val ordered = listed(valuedAssets(owner), assetIds.toSet())
-        if (ordered.map { it.institutionId }.distinct().size > 1) {
+        val valued = valuedAssets(owner)
+        val named = assetIds.distinct()
+        val institutionIds = listed(valued, named.toSet()).map { it.institutionId }.distinct()
+        if (institutionIds.size > 1) {
             throw BusinessException(ONE_INSTITUTION)
         }
-        val byId = ordered.associateBy { it.id }
-        assetIds.forEachIndexed { place, id -> byId.getValue(id).valuationOrder = place }
-        assetRepository.saveAll(ordered)
+        val places = named.withIndex().associate { it.value to it.index }
+        val group = valued.filter { it.institutionId == institutionIds.single() }
+        group.forEach { it.valuationOrder = places[it.id] }
+        assetRepository.saveAll(group)
         return valuations(owner)
     }
 

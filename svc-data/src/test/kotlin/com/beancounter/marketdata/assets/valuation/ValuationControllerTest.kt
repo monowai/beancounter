@@ -457,6 +457,33 @@ internal class ValuationControllerTest {
     }
 
     @Test
+    fun `should put an institution's assets a later order leaves out after the ones it names`() {
+        val user = login("val-pref-partial")
+        val bank = institutionRepository.save(Institution(name = "Partial Bank", owner = user))
+        val never = owned(user, "VAL-PREFP-NEVER", institutionId = bank.id)
+        val old = valued(owned(user, "VAL-PREFP-OLD", institutionId = bank.id), 20)
+        val recent = valued(owned(user, "VAL-PREFP-RECENT", institutionId = bank.id), 1)
+        order(user, listOf(never.id, old.id, recent.id)).andExpect(status().isOk)
+
+        order(user, listOf(recent.id, old.id)).andExpect(status().isOk)
+
+        assertThat(listedIds(user)).containsExactly(recent.id, old.id, never.id)
+        assertThat(storedOrder(never)).isNull()
+    }
+
+    @Test
+    fun `should give a repeated id its first place in an order`() {
+        val user = login("val-pref-repeat")
+        val bank = institutionRepository.save(Institution(name = "Repeat Bank", owner = user))
+        val a = owned(user, "VAL-PREFD-A", institutionId = bank.id)
+        val b = owned(user, "VAL-PREFD-B", institutionId = bank.id)
+
+        order(user, listOf(a.id, b.id, a.id)).andExpect(status().isOk)
+
+        assertThat(listOf(a, b).map { storedOrder(it) }).containsExactly(0, 1)
+    }
+
+    @Test
     fun `should keep the stored order when an asset is confirmed`() {
         val user = login("val-pref-confirm")
         val bank = institutionRepository.save(Institution(name = "Keep Bank", owner = user))

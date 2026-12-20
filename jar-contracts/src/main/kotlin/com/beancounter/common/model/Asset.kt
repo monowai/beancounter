@@ -92,7 +92,13 @@ data class Asset(
     var institutionId: String? = null,
     /** The date the owner last stated this asset's value. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    var valuedAt: LocalDate? = null
+    var valuedAt: LocalDate? = null,
+    /**
+     * The owner's place for this asset among its institution's assets on Update values,
+     * lowest first; null until they order it. svc-data orders by it; no client reads it.
+     */
+    @get:JsonIgnore
+    var valuationOrder: Int? = null
 ) {
     companion object {
         @JvmStatic

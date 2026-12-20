@@ -45,4 +45,17 @@ class AssetJsonTest {
 
         assertThat(result.classificationCheckedAt).isEqualTo(checkedAt)
     }
+
+    @Test
+    fun `valuationOrder is neither written nor read`() {
+        val json = objectMapper.writeValueAsString(asset(null).apply { valuationOrder = 3 })
+        val bound =
+            objectMapper.readValue(
+                """{"code":"MSFT","market":{"code":"NASDAQ"},"valuationOrder":7}""",
+                Asset::class.java
+            )
+
+        assertThat(json).doesNotContain("valuationOrder")
+        assertThat(bound.valuationOrder).isNull()
+    }
 }

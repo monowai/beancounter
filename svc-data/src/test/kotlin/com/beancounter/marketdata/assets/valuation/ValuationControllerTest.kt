@@ -56,6 +56,7 @@ import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.math.BigDecimal
@@ -255,6 +256,20 @@ internal class ValuationControllerTest {
                 .contentType(APPLICATION_JSON)
         )
 
+    private fun order(
+        user: SystemUser,
+        assetIds: List<String>
+    ): ResultActions =
+        mockMvc.perform(
+            put("$VALUATIONS/order")
+                .with(jwt().jwt(mockAuthConfig.getUserToken(user)))
+                .with(csrf())
+                .content("""{"assetIds":[${assetIds.joinToString(",") { "\"$it\"" }}]}""")
+                .contentType(APPLICATION_JSON)
+        )
+
+    private fun storedOrder(asset: Asset): Int? = assetRepository.findById(asset.id).get().valuationOrder
+
     private fun row(
         body: String,
         asset: Asset
@@ -340,7 +355,7 @@ internal class ValuationControllerTest {
         val body = valuations(user)
 
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
-            .containsExactly(current.id, fund.id, loose.id, savings.id)
+            .containsExactly(current.id, savings.id, fund.id, loose.id)
         assertThat(row(body, savings))
             .containsEntry("code", "VAL-SAVE")
             .containsEntry("name", "Savings")
@@ -394,7 +409,7 @@ internal class ValuationControllerTest {
     }
 
     @Test
-    fun `should list the longest unvalued first then by institution and then by name`() {
+    fun `should list each institution's assets together, institutions by their longest unvalued asset`() {
         val user = login("val-order")
         val alpha = institutionRepository.save(Institution(name = "alpha Bank", owner = user))
         val beta = institutionRepository.save(Institution(name = "Beta Funds", owner = user))
@@ -411,14 +426,106 @@ internal class ValuationControllerTest {
         assertThat(JsonPath.read<List<String>>(valuations(user), "$.data.assets[*].code"))
             .containsExactly(
                 AssetTraits.ownedCode(never.code),
-                AssetTraits.ownedCode(oldest.code),
                 AssetTraits.ownedCode(older.code),
+                AssetTraits.ownedCode(betaSameDay.code),
+                AssetTraits.ownedCode(oldest.code),
+                AssetTraits.ownedCode(noInstitution.code),
                 AssetTraits.ownedCode(alphaApple.code),
                 AssetTraits.ownedCode(alphaBanana.code),
-                AssetTraits.ownedCode(betaSameDay.code),
-                AssetTraits.ownedCode(noInstitution.code),
                 AssetTraits.ownedCode(recent.code)
             )
+    }
+
+    @Test
+    fun `should list an institution's assets in the order its owner stored, ahead of the rest`() {
+        val user = login("val-pref-list")
+        val bank = institutionRepository.save(Institution(name = "Pref Bank", owner = user))
+        val never = owned(user, "VAL-PREF-NEVER", name = "Aardvark", institutionId = bank.id)
+        val old = valued(owned(user, "VAL-PREF-OLD", name = "Badger", institutionId = bank.id), 20)
+        val recent = valued(owned(user, "VAL-PREF-RECENT", name = "Civet", institutionId = bank.id), 1)
+        val unordered = valued(owned(user, "VAL-PREF-REST", name = "Dingo", institutionId = bank.id), 10)
+
+        val body =
+            order(user, listOf(recent.id, old.id, never.id))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId"))
+            .containsExactly(recent.id, old.id, never.id, unordered.id)
+        assertThat(listedIds(user)).containsExactly(recent.id, old.id, never.id, unordered.id)
+    }
+
+    @Test
+    fun `should put an institution's assets a later order leaves out after the ones it names`() {
+        val user = login("val-pref-partial")
+        val bank = institutionRepository.save(Institution(name = "Partial Bank", owner = user))
+        val never = owned(user, "VAL-PREFP-NEVER", institutionId = bank.id)
+        val old = valued(owned(user, "VAL-PREFP-OLD", institutionId = bank.id), 20)
+        val recent = valued(owned(user, "VAL-PREFP-RECENT", institutionId = bank.id), 1)
+        order(user, listOf(never.id, old.id, recent.id)).andExpect(status().isOk)
+
+        order(user, listOf(recent.id, old.id)).andExpect(status().isOk)
+
+        assertThat(listedIds(user)).containsExactly(recent.id, old.id, never.id)
+        assertThat(storedOrder(never)).isNull()
+    }
+
+    @Test
+    fun `should give a repeated id its first place in an order`() {
+        val user = login("val-pref-repeat")
+        val bank = institutionRepository.save(Institution(name = "Repeat Bank", owner = user))
+        val a = owned(user, "VAL-PREFD-A", institutionId = bank.id)
+        val b = owned(user, "VAL-PREFD-B", institutionId = bank.id)
+
+        order(user, listOf(a.id, b.id, a.id)).andExpect(status().isOk)
+
+        assertThat(listOf(a, b).map { storedOrder(it) }).containsExactly(0, 1)
+    }
+
+    @Test
+    fun `should keep the stored order when an asset is confirmed`() {
+        val user = login("val-pref-confirm")
+        val bank = institutionRepository.save(Institution(name = "Keep Bank", owner = user))
+        val first = owned(user, "VAL-PREFC-FIRST", institutionId = bank.id)
+        val second = owned(user, "VAL-PREFC-SECOND", institutionId = bank.id)
+        order(user, listOf(first.id, second.id)).andExpect(status().isOk)
+
+        confirm(user, listOf(first.id)).andExpect(status().isOk)
+
+        assertThat(listedIds(user)).containsExactly(first.id, second.id)
+    }
+
+    @Test
+    fun `should refuse an order across institutions or naming an asset not listed, storing nothing`() {
+        val other = login("val-pref-other")
+        val foreign = owned(other, "VAL-PREFR-FOREIGN")
+        val user = login("val-pref-refuse")
+        val bank = institutionRepository.save(Institution(name = "One Bank", owner = user))
+        val fund = institutionRepository.save(Institution(name = "Two Funds", owner = user))
+        val a = owned(user, "VAL-PREFR-A", institutionId = bank.id)
+        val b = owned(user, "VAL-PREFR-B", institutionId = bank.id)
+        val c = owned(user, "VAL-PREFR-C", institutionId = fund.id)
+
+        order(user, listOf(b.id, c.id)).andExpect(status().isBadRequest)
+        order(user, listOf(b.id, foreign.id)).andExpect(status().isBadRequest)
+        order(user, emptyList()).andExpect(status().isBadRequest)
+
+        assertThat(listOf(a, b, c, foreign).map { storedOrder(it) }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should forget an asset's place when it moves to another institution`() {
+        val user = login("val-pref-move")
+        val bank = institutionRepository.save(Institution(name = "From Bank", owner = user))
+        val fund = institutionRepository.save(Institution(name = "To Funds", owner = user))
+        val moving = owned(user, "VAL-PREFM-MOVING", institutionId = bank.id)
+        order(user, listOf(moving.id)).andExpect(status().isOk)
+        assertThat(storedOrder(moving)).isEqualTo(0)
+
+        patchStatus(user, moving.id, ""","institutionId":"${fund.id}"""").andExpect(status().isOk)
+
+        assertThat(storedOrder(moving)).isNull()
     }
 
     @Test

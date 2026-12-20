@@ -7,6 +7,7 @@ import org.springframework.http.MediaType
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
@@ -40,4 +41,13 @@ class ValuationController(
     fun confirm(
         @RequestBody request: ValuationConfirmRequest
     ): ValuationsResponse = ValuationsResponse(valuationService.confirm(request.assetIds))
+
+    @PutMapping(
+        value = ["/order"],
+        produces = [MediaType.APPLICATION_JSON_VALUE]
+    )
+    @Operation(summary = "Store the caller's order of one institution's assets")
+    fun order(
+        @RequestBody request: ValuationConfirmRequest
+    ): ValuationsResponse = ValuationsResponse(valuationService.order(request.assetIds))
 }

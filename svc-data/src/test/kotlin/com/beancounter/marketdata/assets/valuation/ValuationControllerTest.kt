@@ -30,6 +30,10 @@ import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.AssetService
+import com.beancounter.marketdata.assets.privateasset.PolicyType
+import com.beancounter.marketdata.assets.privateasset.PrivateAssetConfig
+import com.beancounter.marketdata.assets.privateasset.PrivateAssetConfigRepository
+import com.beancounter.marketdata.assets.privateasset.PrivateAssetSubAccount
 import com.beancounter.marketdata.institution.InstitutionRepository
 import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
@@ -102,6 +106,9 @@ internal class ValuationControllerTest {
 
     @Autowired
     private lateinit var userPreferencesService: UserPreferencesService
+
+    @Autowired
+    private lateinit var configRepository: PrivateAssetConfigRepository
 
     @Autowired
     private lateinit var offMarketPrices: OffMarketPrices
@@ -440,7 +447,7 @@ internal class ValuationControllerTest {
         val user = login("val-scope")
         val account = owned(user, "VAL-SCOPE-ACC")
         owned(user, "VAL-SCOPE-RE", AssetCategory.RE)
-        owned(user, "VAL-SCOPE-POLICY", AssetCategory.POLICY)
+        owned(user, "VAL-SCOPE-CASH", AssetCategory.CASH)
         assetRepository.save(
             Asset(
                 code = "VAL-SCOPE-LISTED",
@@ -465,6 +472,85 @@ internal class ValuationControllerTest {
 
         assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).containsExactly(account.id)
         assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+    }
+
+    /** Gives [asset] a config, with a bucket when [bucketed]: a composite (CPF) one. */
+    private fun configured(
+        asset: Asset,
+        bucketed: Boolean
+    ): Asset {
+        configRepository.save(
+            PrivateAssetConfig(
+                assetId = asset.id,
+                policyType = if (bucketed) PolicyType.CPF else null,
+                subAccounts =
+                    if (bucketed) {
+                        mutableListOf(PrivateAssetSubAccount(assetId = asset.id, code = "OA", balance = BigDecimal.TEN))
+                    } else {
+                        mutableListOf()
+                    }
+            )
+        )
+        return asset
+    }
+
+    @Test
+    fun `should list a retirement fund the owner holds, entered as a value`() {
+        val user = login("val-policy")
+        val plain = owned(user, "VAL-POLICY", AssetCategory.POLICY, name = "A Pension")
+        val configured = configured(owned(user, "VAL-POLICY-CFG", AssetCategory.POLICY, name = "B Pension"), false)
+        val account = owned(user, "VAL-POLICY-ACC", name = "C Account")
+
+        val body = valuations(user)
+
+        assertThat(row(body, plain))
+            .containsEntry("category", AssetCategory.POLICY)
+            .containsEntry("entry", ValuationEntry.VALUE.name)
+            .containsEntry("due", true)
+        assertThat(row(body, configured)).containsEntry("entry", ValuationEntry.VALUE.name)
+        assertThat(row(body, account)).containsEntry("entry", ValuationEntry.VALUE.name)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(3)
+    }
+
+    @Test
+    fun `should mark a bucketed retirement fund as entered through its buckets`() {
+        val user = login("val-bucketed")
+        val cpf = configured(owned(user, "VAL-BUCKETED", AssetCategory.POLICY), true)
+
+        assertThat(row(valuations(user), cpf))
+            .containsEntry("category", AssetCategory.POLICY)
+            .containsEntry("entry", ValuationEntry.EDIT.name)
+    }
+
+    @Test
+    fun `should mark a retirement fund due by its valued date and confirm it`() {
+        val user = login("val-policy-due")
+        val stale = valued(configured(owned(user, "VAL-POLICY-STALE", AssetCategory.POLICY), true), 40)
+        val fresh = valued(owned(user, "VAL-POLICY-FRESH", AssetCategory.POLICY), 2)
+
+        val body = valuations(user)
+
+        assertThat(row(body, stale)).containsEntry("due", true)
+        assertThat(row(body, fresh)).containsEntry("due", false)
+        assertThat(JsonPath.read<Int>(body, "$.data.dueCount")).isEqualTo(1)
+        confirm(user, listOf(stale.id)).andExpect(status().isOk)
+        assertThat(storedValuedAt(stale)).isEqualTo(today)
+    }
+
+    @Test
+    fun `should leave out another user's retirement fund and one held only in a managed portfolio`() {
+        val other = login("val-policy-other")
+        owned(other, "VAL-POLICY-OTHER", AssetCategory.POLICY)
+        val client = login("val-policy-client")
+        val user = login("val-policy-scope")
+        val managedFund = unheld(user, "VAL-POLICY-MANAGED", AssetCategory.POLICY)
+        trn(managed(client, user), managedFund)
+        unheld(user, "VAL-POLICY-UNHELD", AssetCategory.POLICY)
+
+        val body = valuations(user)
+
+        assertThat(JsonPath.read<List<String>>(body, "$.data.assets[*].assetId")).isEmpty()
+        confirm(user, listOf(managedFund.id)).andExpect(status().isBadRequest)
     }
 
     @Test

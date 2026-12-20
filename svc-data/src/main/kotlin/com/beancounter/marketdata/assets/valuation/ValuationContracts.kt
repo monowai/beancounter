@@ -5,6 +5,17 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import java.time.LocalDate
 
 /**
+ * How a client takes a listed asset's new value.
+ */
+enum class ValuationEntry {
+    /** One value typed on the row: a balance, or a fund's price. */
+    VALUE,
+
+    /** Its value is the sum of its buckets (CPF): entered bucket by bucket, never as one value. */
+    EDIT
+}
+
+/**
  * One user-valued asset and whether its value is due to be restated.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -26,6 +37,8 @@ data class ValuationAsset(
     /** The date the owner last stated this asset's value; absent when they never have. */
     val valuedAt: LocalDate? = null,
     val due: Boolean,
+    /** How the client takes the new value; decided here, never from the category. */
+    val entry: ValuationEntry,
     /**
      * The caller's own active portfolios that hold the asset, in id order. A client shows a
      * balance row for each of these and for no other portfolio: one shared with the caller

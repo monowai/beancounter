@@ -13,5 +13,7 @@ data class PortfolioInput(
     // Funding portfolio for cash auto-settle. See Portfolio.cashPortfolioId.
     // null = no override (fall back to owner.cashPortfolioId; null on both
     // disables auto-settle).
-    var cashPortfolioId: String? = null
+    var cashPortfolioId: String? = null,
+    // The caller's own broker preselected for imports and new trades. null = none.
+    var defaultBrokerId: String? = null
 )

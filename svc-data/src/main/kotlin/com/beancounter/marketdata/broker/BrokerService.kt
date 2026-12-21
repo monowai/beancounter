@@ -7,6 +7,7 @@ import com.beancounter.common.input.BrokerInput
 import com.beancounter.common.model.Broker
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -18,7 +19,8 @@ class BrokerService(
     private val trnRepository: TrnRepository,
     private val settlementAccountRepository: BrokerSettlementAccountRepository,
     private val assetRepository: AssetRepository,
-    private val globalBrokerService: GlobalBrokerService
+    private val globalBrokerService: GlobalBrokerService,
+    private val portfolioRepository: PortfolioRepository
 ) {
     fun findByOwner(owner: SystemUser): List<Broker> = brokerRepository.findByOwner(owner)
 
@@ -165,6 +167,7 @@ class BrokerService(
 
         // Delete settlement accounts first
         settlementAccountRepository.deleteByBrokerId(id)
+        portfolioRepository.clearDefaultBroker(id)
         brokerRepository.delete(broker)
     }
 }

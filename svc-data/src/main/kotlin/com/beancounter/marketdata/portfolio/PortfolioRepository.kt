@@ -63,6 +63,23 @@ interface PortfolioRepository : CrudRepository<Portfolio, String> {
         @Param("heldOn") tradeDate: LocalDate
     ): Collection<Portfolio>
 
+    /** Clears the default broker on every portfolio naming [brokerId], before that broker is deleted. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Portfolio p set p.defaultBrokerId = null where p.defaultBrokerId = :brokerId")
+    fun clearDefaultBroker(
+        @Param("brokerId") brokerId: String
+    ): Int
+
+    /** Clears the default broker on every portfolio naming one of [ownerId]'s brokers, before they are erased. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        "update Portfolio p set p.defaultBrokerId = null " +
+            "where p.defaultBrokerId in (select b.id from Broker b where b.owner.id = :ownerId)"
+    )
+    fun clearDefaultBrokersOfOwner(
+        @Param("ownerId") ownerId: String
+    ): Int
+
     /**
      * Bulk idempotent delete of every portfolio owned by [ownerId]. Issued as a
      * single SQL DELETE rather than a select-then-remove loop, so concurrent or

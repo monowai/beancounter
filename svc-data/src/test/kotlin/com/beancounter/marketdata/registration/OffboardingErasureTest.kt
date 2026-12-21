@@ -164,6 +164,45 @@ class OffboardingErasureTest {
     }
 
     @Test
+    fun `should clear the default broker on the owner's surviving portfolios when brokers are erased`() {
+        val other = login("erase-default-other")
+        val othersBroker = brokerRepository.save(Broker(name = "Other Default Broker", owner = other))
+        val othersPortfolio =
+            portfolioService
+                .save(
+                    listOf(
+                        PortfolioInput(
+                            code = "ERASE-DEF-KEPT",
+                            name = "Kept",
+                            currency = USD.code,
+                            defaultBrokerId = othersBroker.id
+                        )
+                    )
+                ).first()
+        val owner = login("erase-default-owner")
+        val broker = brokerRepository.save(Broker(name = "Erased Default Broker", owner = owner))
+        val portfolio =
+            portfolioService
+                .save(
+                    listOf(
+                        PortfolioInput(
+                            code = "ERASE-DEF-OWNER",
+                            name = "Owner",
+                            currency = USD.code,
+                            defaultBrokerId = broker.id
+                        )
+                    )
+                ).first()
+
+        ownedAssetErasure.erase(owner)
+
+        assertThat(brokerRepository.findById(broker.id)).isEmpty()
+        assertThat(portfolioRepository.findById(portfolio.id).get().defaultBrokerId).isNull()
+        assertThat(portfolioRepository.findById(othersPortfolio.id).get().defaultBrokerId)
+            .isEqualTo(othersBroker.id)
+    }
+
+    @Test
     fun `should erase only the owner's institutions with their assets and leave shared ones`() {
         val other = login("erase-inst-other")
         val kept = institutionRepository.save(Institution(name = "Kept Bank", owner = other))

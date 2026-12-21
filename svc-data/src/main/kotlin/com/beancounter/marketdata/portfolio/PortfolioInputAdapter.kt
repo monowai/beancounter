@@ -1,9 +1,11 @@
 package com.beancounter.marketdata.portfolio
 
+import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.KeyGenUtils
+import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.currency.CurrencyService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -15,7 +17,8 @@ import java.util.Locale
 @Service
 class PortfolioInputAdapter internal constructor(
     private val currencyService: CurrencyService,
-    private val keyGenUtils: KeyGenUtils
+    private val keyGenUtils: KeyGenUtils,
+    private val brokerRepository: BrokerRepository
 ) {
     fun prepare(
         owner: SystemUser,
@@ -41,6 +44,7 @@ class PortfolioInputAdapter internal constructor(
             "Creating for {}",
             owner.id
         )
+        verifyDefaultBroker(portfolioInput, owner)
         return Portfolio(
             keyGenUtils.id,
             portfolioInput.code.uppercase(Locale.getDefault()),
@@ -49,22 +53,42 @@ class PortfolioInputAdapter internal constructor(
             currency = currencyService.getCode(portfolioInput.currency),
             base = currencyService.getCode(portfolioInput.base),
             owner = owner,
-            cashPortfolioId = portfolioInput.cashPortfolioId
+            cashPortfolioId = portfolioInput.cashPortfolioId,
+            defaultBrokerId = portfolioInput.defaultBrokerId
         )
     }
 
+    /**
+     * [existing] replaced by [data]. A changed default broker must be one of the portfolio owner's
+     * active brokers; one kept as it was stays, even if its broker was deactivated since.
+     */
     fun fromInput(
         data: PortfolioInput,
         existing: Portfolio
-    ): Portfolio =
-        existing.copy(
+    ): Portfolio {
+        if (data.defaultBrokerId != existing.defaultBrokerId) verifyDefaultBroker(data, existing.owner)
+        return existing.copy(
             code = data.code.uppercase(Locale.getDefault()),
             name = data.name,
             active = data.active,
             currency = currencyService.getCode(data.currency),
             base = currencyService.getCode(data.base),
-            cashPortfolioId = data.cashPortfolioId
+            cashPortfolioId = data.cashPortfolioId,
+            defaultBrokerId = data.defaultBrokerId
         )
+    }
+
+    // A broker the owner does not have, or an inactive one, is refused.
+    private fun verifyDefaultBroker(
+        portfolioInput: PortfolioInput,
+        owner: SystemUser
+    ) {
+        val brokerId = portfolioInput.defaultBrokerId ?: return
+        brokerRepository
+            .findByIdAndOwner(brokerId, owner)
+            .filter { it.active }
+            .orElseThrow { BusinessException("Broker not found or inactive: $brokerId") }
+    }
 
     companion object {
         private val log = LoggerFactory.getLogger(PortfolioInputAdapter::class.java)

@@ -64,10 +64,20 @@ interface PortfolioRepository : CrudRepository<Portfolio, String> {
     ): Collection<Portfolio>
 
     /** Clears the default broker on every portfolio naming [brokerId], before that broker is deleted. */
-    @Modifying
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update Portfolio p set p.defaultBrokerId = null where p.defaultBrokerId = :brokerId")
     fun clearDefaultBroker(
         @Param("brokerId") brokerId: String
+    ): Int
+
+    /** Clears the default broker on every portfolio naming one of [ownerId]'s brokers, before they are erased. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        "update Portfolio p set p.defaultBrokerId = null " +
+            "where p.defaultBrokerId in (select b.id from Broker b where b.owner.id = :ownerId)"
+    )
+    fun clearDefaultBrokersOfOwner(
+        @Param("ownerId") ownerId: String
     ): Int
 
     /**

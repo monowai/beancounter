@@ -6,6 +6,7 @@ import com.beancounter.marketdata.assets.admin.AssetCascadeDeleter
 import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.institution.InstitutionRepository
+import com.beancounter.marketdata.portfolio.PortfolioRepository
 import jakarta.transaction.Transactional
 import org.springframework.stereotype.Component
 
@@ -19,7 +20,8 @@ import org.springframework.stereotype.Component
  *    settlement rows are gone first.
  * 2. Asset dependents (trns, prices, classifications, watchlist items, ... via
  *    [AssetCascadeDeleter]), then each asset.
- * 3. Brokers, after trns (trn.broker_id FK) and settlement accounts are gone.
+ * 3. Brokers, after trns (trn.broker_id FK) and settlement accounts are gone, and
+ *    after any surviving portfolio's default broker naming them is cleared.
  * 4. Institutions, after the assets that name them.
  */
 @Component
@@ -29,7 +31,8 @@ class OwnedAssetErasure(
     private val brokerRepository: BrokerRepository,
     private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository,
     private val assetCascadeDeleter: AssetCascadeDeleter,
-    private val institutionRepository: InstitutionRepository
+    private val institutionRepository: InstitutionRepository,
+    private val portfolioRepository: PortfolioRepository
 ) {
     fun count(owner: SystemUser): OwnedAssets =
         OwnedAssets(
@@ -47,6 +50,7 @@ class OwnedAssetErasure(
             assetCascadeDeleter.deleteDependents(asset.id)
             assetRepository.delete(asset)
         }
+        portfolioRepository.clearDefaultBrokersOfOwner(owner.id)
         val brokers = brokerRepository.deleteByOwnerId(owner.id).toInt()
         institutionRepository.deleteByOwnerId(owner.id)
         return OwnedAssets(assets = assets.size, brokers = brokers)

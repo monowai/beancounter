@@ -41,6 +41,8 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Clock
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 private val PNG = "\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(1, 2, 3)
 private val PDF = statementPdf(listOf("VISA 4111 2222 3333 1234\n02 JAN CORNER CAFE 4.50"))
@@ -53,6 +55,7 @@ private const val SCREENSHOT_REPLY =
     """{"documentType":"HOLDINGS","brokerName":"Charles Schwab","rows":[{"code":"AAPL","quantity":42}]}"""
 private const val POLLS = 250
 private const val POLL_MILLIS = 20L
+private const val HOLD_SECONDS = 10L
 
 /**
  * Kept reads end to end: the file is checked on the request, read on in the server, and its
@@ -164,6 +167,9 @@ class KeptReadControllerTest {
         }
         throw AssertionError("The read $id was still pending")
     }
+
+    // An unmetered caller: the quota plays no part in how many reads may run.
+    private fun screenshot() = multipart("/agent/reads/screenshot").file(file(PNG)).with(aiUser())
 
     private fun keptRows() = rows.findAll().filter { it.ownerId == me }
 
@@ -297,29 +303,26 @@ class KeptReadControllerTest {
     }
 
     @Test
-    fun `should refuse a new read while the owner has as many still running as are allowed`() {
-        rows.save(
-            AgentRead(
-                ownerId = me,
-                subject = "statement",
-                status = ReadStatus.PENDING,
-                createdAt = clock.instant().minus(Duration.ofMinutes(11))
-            )
-        )
-        repeat(KeptReads.MAX_PENDING) {
-            rows.save(
-                AgentRead(ownerId = me, subject = "statement", status = ReadStatus.PENDING, createdAt = clock.instant())
-            )
+    fun `should refuse a new read while the owner has as many running as are allowed until one ends`() {
+        val held = CountDownLatch(1)
+        whenever(vision.read(any(), any())).doAnswer {
+            held.await(HOLD_SECONDS, TimeUnit.SECONDS)
+            SCREENSHOT_REPLY
         }
+        val running = List(KeptReads.MAX_PENDING) { started(screenshot()) }
         val kept = keptRows().size
 
+        // Deleting a running read does not free its place: its model call still runs.
+        mockMvc.perform(delete("/agent/reads/${running.first()}").with(previewUser())).andExpect(status().isNoContent)
         mockMvc
-            .perform(statement())
+            .perform(screenshot())
             .andExpect(status().isTooManyRequests)
             .andExpect(jsonPath("$.code").value(KeptReads.READS_PENDING))
+        assertThat(keptRows()).hasSize(kept - 1)
 
-        assertThat(keptRows()).hasSize(kept)
-        assertThat(modelCalls).isEmpty()
+        held.countDown()
+        running.drop(1).forEach { settled(it) }
+        assertThat(settled(started(screenshot())).response.status).isEqualTo(HttpStatus.OK.value())
     }
 
     @Test

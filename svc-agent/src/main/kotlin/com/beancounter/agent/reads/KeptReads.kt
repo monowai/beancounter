@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
 /** What a kept read answers its owner with now: an HTTP [status] and a JSON [body]. */
 class ReadOutcome(
@@ -42,10 +43,11 @@ class KeptReads(
     @Value($$"${agent.reads.abandon-after:10m}") private val abandonAfter: Duration
 ) {
     private val log = LoggerFactory.getLogger(KeptReads::class.java)
+    private val running = RunningReads()
 
     /**
      * Keeps a pending read of [subject] for [ownerId], runs [read] off the request, and
-     * answers the read's id. An owner with [MAX_PENDING] reads still running is refused: the
+     * answers the read's id. An owner with [MAX_PENDING] reads running is refused: the
      * quota counts a read only once it is answered, so it cannot hold back a burst.
      * Resolve [ownerId] on the request thread: the lookup needs the caller's token.
      */
@@ -54,26 +56,32 @@ class KeptReads(
         subject: String,
         read: () -> Any
     ): String {
-        val running =
-            rows.countByOwnerIdAndStatusAndCreatedAtAfter(
-                ownerId,
-                ReadStatus.PENDING,
-                clock.instant().minus(abandonAfter)
-            )
-        if (running >= MAX_PENDING) {
-            throw ReadRefusal(HttpStatus.TOO_MANY_REQUESTS, READS_PENDING, "Wait for your other reads to finish")
-        }
-        val row =
-            rows.save(
-                AgentRead(
-                    ownerId = ownerId,
-                    subject = subject,
-                    status = ReadStatus.PENDING,
-                    createdAt = clock.instant()
+        running.reserve(ownerId)
+        try {
+            val row =
+                rows.save(
+                    AgentRead(
+                        ownerId = ownerId,
+                        subject = subject,
+                        status = ReadStatus.PENDING,
+                        createdAt = clock.instant()
+                    )
                 )
-            )
-        scope.launch { settle(row.id, read) }
-        return row.id
+            scope.launch {
+                try {
+                    settle(row.id, read)
+                } finally {
+                    running.release(ownerId)
+                }
+            }
+            return row.id
+        } catch (
+            @Suppress("TooGenericExceptionCaught")
+            e: Exception
+        ) {
+            running.release(ownerId)
+            throw e
+        }
     }
 
     private fun settle(
@@ -139,7 +147,7 @@ class KeptReads(
     companion object {
         const val INTERRUPTED = "The read was interrupted; share the file again"
 
-        /** Reads one owner may have running at once. */
+        /** Reads one owner may have running at once, in one replica. */
         const val MAX_PENDING = 3
 
         /** The owner has [MAX_PENDING] reads running. */
@@ -164,5 +172,40 @@ class KeptReadScopeConfig {
 
     private companion object {
         const val PARALLEL_READS = 8
+    }
+}
+
+/**
+ * Reads running now, by owner: the work itself, not its rows, so deleting a read frees nothing
+ * until its model call ends. Taken and given back atomically. Held in this instance: each
+ * replica caps its own.
+ */
+internal class RunningReads {
+    private val running = ConcurrentHashMap<String, Int>()
+
+    /** Takes one of [ownerId]'s places, or refuses when all [KeptReads.MAX_PENDING] are taken. */
+    fun reserve(ownerId: String) {
+        var reserved = false
+        running.compute(ownerId) { _, count ->
+            val now = count ?: 0
+            if (now < KeptReads.MAX_PENDING) {
+                reserved = true
+                now + 1
+            } else {
+                now
+            }
+        }
+        if (!reserved) {
+            throw ReadRefusal(
+                HttpStatus.TOO_MANY_REQUESTS,
+                KeptReads.READS_PENDING,
+                "Wait for your other reads to finish"
+            )
+        }
+    }
+
+    /** Gives back one of [ownerId]'s places. */
+    fun release(ownerId: String) {
+        running.computeIfPresent(ownerId) { _, count -> if (count > 1) count - 1 else null }
     }
 }

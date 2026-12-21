@@ -69,7 +69,8 @@ class KeptReads(
                 )
             scope.launch {
                 try {
-                    settle(row.id, read)
+                    val (status, outcome) = outcomeOf(read)
+                    rows.settle(row.id, status, outcome.status, outcome.body)
                 } finally {
                     running.release(ownerId)
                 }
@@ -82,14 +83,6 @@ class KeptReads(
             running.release(ownerId)
             throw e
         }
-    }
-
-    private fun settle(
-        id: String,
-        read: () -> Any
-    ) {
-        val (status, outcome) = outcomeOf(read)
-        rows.settle(id, status, outcome.status, outcome.body)
     }
 
     private fun outcomeOf(read: () -> Any): Pair<ReadStatus, ReadOutcome> =
@@ -114,10 +107,24 @@ class KeptReads(
     ): ReadOutcome? {
         val row = rows.findByIdAndOwnerId(id, ownerId) ?: return null
         return when {
-            row.status != ReadStatus.PENDING -> ReadOutcome(row.httpStatus ?: HttpStatus.OK.value(), row.body ?: "{}")
-            row.createdAt.isBefore(clock.instant().minus(abandonAfter)) -> unavailable(INTERRUPTED)
+            row.status != ReadStatus.PENDING -> settledOutcome(row)
+            row.createdAt.isBefore(clock.instant().minus(abandonAfter)) -> interrupted(row.id)
             else -> pending(row.id)
         }
+    }
+
+    // A settled row always holds both; one without is broken and is not answered as a success.
+    private fun settledOutcome(row: AgentRead) =
+        ReadOutcome(
+            checkNotNull(row.httpStatus) { "Kept read ${row.id} is ${row.status} with no status" },
+            checkNotNull(row.body) { "Kept read ${row.id} is ${row.status} with no body" }
+        )
+
+    // Settled as answered, so a read that ends after all cannot change the answer its owner was given.
+    private fun interrupted(id: String): ReadOutcome {
+        val outcome = unavailable(INTERRUPTED)
+        rows.settle(id, ReadStatus.FAILED, outcome.status, outcome.body)
+        return outcome
     }
 
     /** The 202 answer to a read still running. */

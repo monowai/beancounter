@@ -58,7 +58,7 @@ interface AgentReadRepository : JpaRepository<AgentRead, String> {
 
     /** Settles a pending read; a read deleted meanwhile stays deleted. */
     @Transactional
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         "update AgentRead r set r.status = :status, r.httpStatus = :httpStatus, r.body = :body " +
             "where r.id = :id and r.status = com.beancounter.agent.reads.ReadStatus.PENDING"
@@ -71,7 +71,7 @@ interface AgentReadRepository : JpaRepository<AgentRead, String> {
     ): Int
 
     @Transactional
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from AgentRead r where r.createdAt < :cutoff")
     fun deleteCreatedBefore(cutoff: Instant): Int
 }

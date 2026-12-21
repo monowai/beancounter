@@ -300,6 +300,21 @@ class KeptReadControllerTest {
             .perform(get("/agent/reads/${waiting.id}").with(previewUser()))
             .andExpect(status().isAccepted)
             .andExpect(content().json("""{"id":"${waiting.id}","status":"PENDING"}"""))
+        // Settled once answered: a read that finishes late cannot turn an interrupted answer into a proposal.
+        assertThat(rows.findById(lost.id).orElseThrow().status).isEqualTo(ReadStatus.FAILED)
+        assertThat(rows.settle(lost.id, ReadStatus.DONE, HttpStatus.OK.value(), "{}")).isZero()
+    }
+
+    @Test
+    fun `should fail loudly, not answer success, for a settled read that lost its outcome`() {
+        val broken =
+            rows.save(
+                AgentRead(ownerId = me, subject = "statement", status = ReadStatus.DONE, createdAt = clock.instant())
+            )
+
+        mockMvc
+            .perform(get("/agent/reads/${broken.id}").with(previewUser()))
+            .andExpect(status().isInternalServerError)
     }
 
     @Test

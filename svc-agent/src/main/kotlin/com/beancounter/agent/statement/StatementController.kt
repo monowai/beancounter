@@ -40,20 +40,31 @@ class StatementController(
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
     ): StatementProposal =
-        gate.read("statement", file) { bytes ->
-            val document =
-                try {
-                    StatementDocument.of(bytes, consent)
-                } catch (e: ImageConsentRequiredException) {
-                    throw ReadRefusal(HttpStatus.UNPROCESSABLE_CONTENT, IMAGE_CONSENT, e.message.orEmpty(), e)
-                } ?: throw ResponseStatusException(
-                    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                    "Upload the statement as a PDF, or an image of a page"
-                )
-            classifier.classify(reader.read(document), categories.orEmpty())
+        gate.read(SUBJECT, file) { bytes ->
+            classifier.classify(reader.read(documentOf(bytes, consent)), categories.orEmpty())
         }
 
     companion object {
+        /** What is read, as the outage message names it. */
+        const val SUBJECT = "statement"
+
+        /**
+         * The uploaded [bytes] as a statement: refused when they are neither a PDF nor an
+         * image, or an image the request has not [consent]ed to send whole.
+         */
+        fun documentOf(
+            bytes: ByteArray,
+            consent: Boolean
+        ): StatementDocument =
+            try {
+                StatementDocument.of(bytes, consent)
+            } catch (e: ImageConsentRequiredException) {
+                throw ReadRefusal(HttpStatus.UNPROCESSABLE_CONTENT, IMAGE_CONSENT, e.message.orEmpty(), e)
+            } ?: throw ResponseStatusException(
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Upload the statement as a PDF, or an image of a page"
+            )
+
         /** The statement is an image, sent whole, and the request has not consented to that. */
         const val IMAGE_CONSENT = "image-consent-required"
     }

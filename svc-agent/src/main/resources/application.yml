@@ -245,6 +245,12 @@ agent:
     # Conversations idle longer than this are purged by ConversationRetention.
     retention-days: 90
     purge-cron: "0 15 3 * * *"
+  reads:
+    # A kept read still pending after this was lost to a restart: it answers as interrupted.
+    abandon-after: 10m
+    # Kept reads carry merchants and amounts: KeptReadRetention purges them after this.
+    retention-hours: 24
+    purge-cron: "0 0 * * * *"
 
 # Security Configuration - uses same auth.* properties as all other services
 # Helm sets AUTH_URI and AUTH_AUDIENCE via spring.auth template

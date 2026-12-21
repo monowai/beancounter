@@ -29,16 +29,21 @@ class ScreenshotController(
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun read(
         @RequestPart("file") file: MultipartFile
-    ): ScreenshotProposal = gate.read("screenshot", file) { bytes -> reader.read(screenshot(bytes)) }
+    ): ScreenshotProposal = gate.read(SUBJECT, file) { bytes -> reader.read(screenshotOf(bytes)) }
 
-    /** The upload as a screenshot, its format taken from its bytes and not from the declared content type. */
-    private fun screenshot(bytes: ByteArray): Screenshot {
-        val format =
-            ImageFormat.of(bytes)
-                ?: throw ResponseStatusException(
-                    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                    "Upload a PNG, JPEG, WebP or GIF image"
-                )
-        return Screenshot(bytes, format.mediaType)
+    companion object {
+        /** What is read, as the outage message names it. */
+        const val SUBJECT = "screenshot"
+
+        /** The upload as a screenshot, its format taken from its bytes and not from the declared content type. */
+        fun screenshotOf(bytes: ByteArray): Screenshot {
+            val format =
+                ImageFormat.of(bytes)
+                    ?: throw ResponseStatusException(
+                        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "Upload a PNG, JPEG, WebP or GIF image"
+                    )
+            return Screenshot(bytes, format.mediaType)
+        }
     }
 }

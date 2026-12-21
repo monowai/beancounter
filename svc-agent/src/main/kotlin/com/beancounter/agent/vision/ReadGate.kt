@@ -36,24 +36,50 @@ class ReadGate(
         file: MultipartFile,
         reader: (ByteArray) -> T
     ): T {
+        val admitted = admit(file)
+        return answer(subject, admitted.meter) { reader(admitted.bytes) }
+    }
+
+    /**
+     * Every check made before a model is asked: the caller's agent scope, their quota, and
+     * the [file]'s size. What passes is the file's bytes and who its read counts against.
+     */
+    fun admit(file: MultipartFile): Admitted {
         scopeAuthorizer.authorize()
         val meter = admit()
-        val bytes = bytesOf(file)
-        val result =
-            try {
-                reader(bytes)
-            } catch (e: UnreadableRead) {
-                throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.message, e)
-            } catch (e: VisionUnavailableException) {
-                throw if (e.refused) {
-                    ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_REFUSED, READER_MISCONFIGURED, e)
-                } else {
-                    ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_UNAVAILABLE, "The $subject reader is unavailable", e)
-                }
-            }
+        return Admitted(bytesOf(file), meter)
+    }
+
+    /**
+     * [reader]'s answer, its failures as refusals, counted against [meter] once answered.
+     * Needs no request: it may run after the caller has gone.
+     */
+    fun <T> answer(
+        subject: String,
+        meter: String?,
+        reader: () -> T
+    ): T {
+        val result = refusing(subject, reader)
         meter?.let(quota::spend)
         return result
     }
+
+    /** [reader]'s result, with a file it cannot read or a model that fails it refused as the caller is told. */
+    fun <T> refusing(
+        subject: String,
+        reader: () -> T
+    ): T =
+        try {
+            reader()
+        } catch (e: UnreadableRead) {
+            throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, e.message, e)
+        } catch (e: VisionUnavailableException) {
+            throw if (e.refused) {
+                ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_REFUSED, READER_MISCONFIGURED, e)
+            } else {
+                ReadRefusal(HttpStatus.BAD_GATEWAY, VISION_UNAVAILABLE, "The $subject reader is unavailable", e)
+            }
+        }
 
     /**
      * The owner to count a model call against, or null for a caller with no quota.
@@ -91,6 +117,12 @@ class ReadGate(
         const val MAX_BYTES = 8 * MEGABYTE
     }
 }
+
+/** An upload the [ReadGate] let through: its [bytes], and the owner its read counts against, or null. */
+class Admitted(
+    val bytes: ByteArray,
+    val meter: String?
+)
 
 /** A refused read, with the code the client shows its own words for. */
 class ReadRefusal(

@@ -56,10 +56,11 @@ class ReadGate(
     }
 
     /**
-     * The owner to count this read against, or null for a caller with no quota.
-     * Refused as a live agent turn is ([TurnMetering.refusalFor]).
+     * The owner to count a model call against, or null for a caller with no quota.
+     * Refused as a live agent turn is ([TurnMetering.refusalFor]): an unconfirmed email,
+     * a caller an administrator disabled, or one with no turn left this week.
      */
-    private fun admit(): String? {
+    fun admit(): String? {
         val meter = if (scopeAuthorizer.unlimited()) null else owner.id()
         turnMetering.refusalFor(meter)?.let { code ->
             throw ReadRefusal(HttpStatus.valueOf(TurnFailure.statusFor(code)), code, TurnFailure.messageFor(code))

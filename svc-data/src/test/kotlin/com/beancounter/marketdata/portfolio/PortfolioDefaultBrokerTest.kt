@@ -70,6 +70,20 @@ internal class PortfolioDefaultBrokerTest {
                 BrokerWithAccountsResponse::class.java
             ).data.id
 
+    private fun deactivate(
+        token: Jwt,
+        brokerId: String,
+        name: String
+    ) {
+        mockMvc
+            .perform(
+                patch("/brokers/{id}", brokerId)
+                    .with(jwt().jwt(token))
+                    .content(objectMapper.writeValueAsBytes(BrokerInput(name = name, active = false)))
+                    .contentType(MediaType.APPLICATION_JSON)
+            ).andExpect(status().isOk)
+    }
+
     private fun update(
         token: Jwt,
         id: String,
@@ -138,13 +152,7 @@ internal class PortfolioDefaultBrokerTest {
         val token = user()
         val name = "Inactive ${UUID.randomUUID()}"
         val brokerId = broker(token, name)
-        mockMvc
-            .perform(
-                patch("/brokers/{id}", brokerId)
-                    .with(jwt().jwt(token))
-                    .content(objectMapper.writeValueAsBytes(BrokerInput(name = name, active = false)))
-                    .contentType(MediaType.APPLICATION_JSON)
-            ).andExpect(status().isOk)
+        deactivate(token, brokerId, name)
 
         mockMvc
             .perform(
@@ -156,6 +164,27 @@ internal class PortfolioDefaultBrokerTest {
                         )
                     ).contentType(MediaType.APPLICATION_JSON)
             ).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `should keep a default broker deactivated since when another field is saved`() {
+        val token = user()
+        val name = "Closed ${UUID.randomUUID()}"
+        val brokerId = broker(token, name)
+        val code = code()
+        val created =
+            BcMvcHelper
+                .portfolioCreate(PortfolioInput(code, defaultBrokerId = brokerId), mockMvc, token)
+                .data
+                .single()
+        deactivate(token, brokerId, name)
+
+        update(token, created.id, PortfolioInput(code, name = "Renamed", defaultBrokerId = brokerId))
+            .andExpect(status().isOk)
+
+        val saved = BcMvcHelper.portfolioById(created.id, mockMvc, token)
+        assertThat(saved.name).isEqualTo("Renamed")
+        assertThat(saved.defaultBrokerId).isEqualTo(brokerId)
     }
 
     @Test

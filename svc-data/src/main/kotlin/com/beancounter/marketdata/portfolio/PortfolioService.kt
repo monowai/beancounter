@@ -145,8 +145,7 @@ class PortfolioService(
         return portfolioRepository.save(
             portfolioInputAdapter.fromInput(
                 portfolioInput,
-                existing,
-                systemUserService.getOrThrow()
+                existing
             )
         )
     }

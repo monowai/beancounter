@@ -59,14 +59,14 @@ class PortfolioInputAdapter internal constructor(
     }
 
     /**
-     * [existing] replaced by [data]. A default broker must be one of the [caller]'s own active brokers.
+     * [existing] replaced by [data]. A changed default broker must be one of the portfolio owner's
+     * active brokers; one kept as it was stays, even if its broker was deactivated since.
      */
     fun fromInput(
         data: PortfolioInput,
-        existing: Portfolio,
-        caller: SystemUser
+        existing: Portfolio
     ): Portfolio {
-        verifyDefaultBroker(data, caller)
+        if (data.defaultBrokerId != existing.defaultBrokerId) verifyDefaultBroker(data, existing.owner)
         return existing.copy(
             code = data.code.uppercase(Locale.getDefault()),
             name = data.name,
@@ -78,14 +78,14 @@ class PortfolioInputAdapter internal constructor(
         )
     }
 
-    // Another user's, an unknown or an inactive broker is refused.
+    // A broker the owner does not have, or an inactive one, is refused.
     private fun verifyDefaultBroker(
         portfolioInput: PortfolioInput,
-        caller: SystemUser
+        owner: SystemUser
     ) {
         val brokerId = portfolioInput.defaultBrokerId ?: return
         brokerRepository
-            .findByIdAndOwner(brokerId, caller)
+            .findByIdAndOwner(brokerId, owner)
             .filter { it.active }
             .orElseThrow { BusinessException("Broker not found or inactive: $brokerId") }
     }

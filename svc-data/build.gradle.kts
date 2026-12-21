@@ -77,6 +77,10 @@ dependencies {
         exclude(group = "org.apache.commons", module = "commons-text")
     }
     testImplementation("tools.jackson.core:jackson-databind")
+    testImplementation(platform(libs.otel.core.bom))
+    // The OTel SDK hands out noop tracers when no span processor is registered;
+    // trace-detachment tests need a real span, so they register an in-memory one.
+    testImplementation("io.opentelemetry:opentelemetry-sdk-testing")
     // Boot 4 split @AutoConfigureMockMvc into the spring-boot-webmvc-test module.
     testImplementation("org.springframework.boot:spring-boot-webmvc-test")
     testImplementation("org.springframework.security:spring-security-test")

@@ -1,7 +1,10 @@
 package com.beancounter.marketdata.price.backfill
 
 import io.opentelemetry.api.trace.Span
+import io.opentelemetry.api.trace.TraceId
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
 import io.opentelemetry.sdk.trace.SdkTracerProvider
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,7 +153,13 @@ internal class PriceBackfillCoordinatorTests {
         }
         val coordinator = PriceBackfillCoordinator(backfillService, scope, DEFAULT_PERMITS)
 
-        val tracerProvider = SdkTracerProvider.builder().build()
+        // With no span processor the SDK returns a noop tracer whose spans all
+        // carry the invalid all-zero trace id, which would make this assertion vacuous.
+        val tracerProvider =
+            SdkTracerProvider
+                .builder()
+                .addSpanProcessor(SimpleSpanProcessor.create(InMemorySpanExporter.create()))
+                .build()
         try {
             val tracer = tracerProvider.get("test")
             val callerSpan = tracer.spanBuilder("caller-request").startSpan()
@@ -162,6 +171,7 @@ internal class PriceBackfillCoordinatorTests {
             callerSpan.end()
 
             verify(backfillService).backFill(eq("asset-1"), any())
+            assertThat(callerTraceId).isNotEqualTo(TraceId.getInvalid())
             assertThat(capturedTraceId).isNotEqualTo(callerTraceId)
         } finally {
             tracerProvider.shutdown()

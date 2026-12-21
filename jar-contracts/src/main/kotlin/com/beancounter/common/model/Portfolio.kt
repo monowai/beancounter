@@ -51,5 +51,8 @@ data class Portfolio(
     // transfers for cash-impacting trades (BUY/SELL/DIVI/...). Overrides the
     // per-user default on SystemUser.cashPortfolioId. null disables auto-settle.
     @Column(name = "cash_portfolio_id")
-    var cashPortfolioId: String? = null
+    var cashPortfolioId: String? = null,
+    // The owner's broker preselected for imports and new trades. Cleared when that broker is deleted.
+    @Column(name = "default_broker_id")
+    var defaultBrokerId: String? = null
 )

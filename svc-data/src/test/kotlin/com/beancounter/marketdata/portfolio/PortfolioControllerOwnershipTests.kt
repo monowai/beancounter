@@ -106,7 +106,8 @@ internal class PortfolioControllerOwnershipTests {
             "assetClassification",
             "valuedAt",
             "lastUpdated",
-            "cashPortfolioId"
+            "cashPortfolioId",
+            "defaultBrokerId"
         )
 
         // All users portfolios

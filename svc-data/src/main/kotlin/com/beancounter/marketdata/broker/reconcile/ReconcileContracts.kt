@@ -1,9 +1,11 @@
 package com.beancounter.marketdata.broker.reconcile
 
 import com.beancounter.common.contracts.Payload
+import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.broker.GlobalBroker
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -194,14 +196,66 @@ data class HeldSinceRequest(
 
 /**
  * One holding to suggest an opening date for, named by [assetId], or by [market] and [code]
- * for a listing Beancounter does not have yet, which the suggestion creates.
+ * for a listing Beancounter does not have yet, which the suggestion creates. Its cost is given
+ * either as [costPerShare] or as the total [cost] and the [quantity] it bought; svc-data
+ * divides, so a client never has to.
  */
 data class HeldSinceQuery(
     val assetId: String? = null,
-    val costPerShare: BigDecimal,
+    val costPerShare: BigDecimal? = null,
     val market: String? = null,
-    val code: String? = null
-)
+    val code: String? = null,
+    val cost: BigDecimal? = null,
+    val quantity: BigDecimal? = null
+) {
+    /**
+     * The cost of one share; null when the quantity is zero, which has no cost per share.
+     * Throws [BusinessException] unless the query gives exactly one of the two forms, or when
+     * the quantity is negative or an amount is outside the range any amount has; a number like
+     * 1E-999999999 is refused before any arithmetic is done on it. A cost at or below zero is
+     * answered, not refused: no close matches it, so its suggestion is empty.
+     */
+    fun perShare(): BigDecimal? {
+        val total = cost
+        val units = quantity
+        checkRange("cost per share", costPerShare)
+        checkRange("cost", total)
+        checkRange("quantity", units)
+        if (units != null && units.signum() < 0) throw BusinessException("A holding's quantity cannot be negative")
+        return when {
+            costPerShare != null && total == null && units == null -> {
+                costPerShare
+            }
+            costPerShare == null && total != null && units != null -> {
+                if (units.signum() == 0) null else total.divide(units, PER_SHARE_SCALE, RoundingMode.HALF_UP)
+            }
+            else -> {
+                throw BusinessException("A holding gives its cost per share, or cost and quantity")
+            }
+        }
+    }
+
+    companion object {
+        /** Finer than any stored price, so the 10% tolerance is not moved by rounding. */
+        private const val PER_SHARE_SCALE = 10
+
+        /** No amount is finer or coarser than this many decimal places. */
+        private const val MAX_SCALE = 20
+
+        /** No amount has more digits than this. */
+        private const val MAX_PRECISION = 30
+
+        private fun checkRange(
+            name: String,
+            amount: BigDecimal?
+        ) {
+            if (amount == null) return
+            if (amount.scale() !in -MAX_SCALE..MAX_SCALE || amount.precision() > MAX_PRECISION) {
+                throw BusinessException("A holding's $name is out of range")
+            }
+        }
+    }
+}
 
 /**
  * One per query, in the order asked.

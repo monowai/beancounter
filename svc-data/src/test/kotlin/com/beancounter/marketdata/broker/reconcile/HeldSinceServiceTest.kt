@@ -2,6 +2,7 @@ package com.beancounter.marketdata.broker.reconcile
 
 import com.beancounter.common.contracts.PriceHistoryResponse
 import com.beancounter.common.contracts.PricePoint
+import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
 import com.beancounter.common.utils.DateUtils
@@ -9,6 +10,7 @@ import com.beancounter.marketdata.price.MarketDataService
 import com.beancounter.marketdata.price.history.PriceHistoryReader
 import com.beancounter.marketdata.providers.MarketDataPriceProvider.Companion.MAX_BACKFILL_YEARS
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
@@ -166,5 +168,151 @@ class HeldSinceServiceTest {
             assertThat(it.heldSince).isNull()
             assertThat(it.before).isNull()
         }
+    }
+
+    private fun closesNearTen(): LocalDate {
+        val today = dateUtils.date
+        whenever(priceHistoryReader.getPriceHistory(eq(asset.id), any(), any())).thenReturn(
+            PriceHistoryResponse(
+                asset,
+                listOf(
+                    PricePoint(priceDate = today.minusDays(2), close = BigDecimal("40")),
+                    PricePoint(priceDate = today.minusDays(1), close = BigDecimal("10"))
+                )
+            )
+        )
+        return today.minusDays(1)
+    }
+
+    @Test
+    fun `should divide the cost by the quantity when a row gives them in place of a cost per share`() {
+        val nearTen = closesNearTen()
+
+        val suggestion =
+            service
+                .suggest(
+                    HeldSinceRequest(
+                        listOf(HeldSinceQuery(asset.id, cost = BigDecimal("1000"), quantity = BigDecimal("100")))
+                    )
+                ).single()
+
+        assertThat(suggestion.heldSince).isEqualTo(nearTen)
+    }
+
+    @Test
+    fun `should answer the same date from cost and quantity as from the cost per share they make`() {
+        closesNearTen()
+
+        val suggestions =
+            service.suggest(
+                HeldSinceRequest(
+                    listOf(
+                        HeldSinceQuery(asset.id, costPerShare = BigDecimal("3.333333")),
+                        HeldSinceQuery(asset.id, cost = BigDecimal("10"), quantity = BigDecimal("3"))
+                    )
+                )
+            )
+
+        assertThat(suggestions[1].heldSince).isEqualTo(suggestions[0].heldSince)
+        assertThat(suggestions[1].before).isEqualTo(suggestions[0].before)
+    }
+
+    @Test
+    fun `should suggest no date for a row whose quantity is zero`() {
+        closesNearTen()
+
+        val suggestion =
+            service
+                .suggest(
+                    HeldSinceRequest(
+                        listOf(HeldSinceQuery(asset.id, cost = BigDecimal("1000"), quantity = BigDecimal.ZERO))
+                    )
+                ).single()
+
+        assertThat(suggestion.assetId).isEqualTo(asset.id)
+        assertThat(suggestion.heldSince).isNull()
+        assertThat(suggestion.before).isNull()
+    }
+
+    @Test
+    fun `should refuse a row that gives neither a cost per share nor cost and quantity`() {
+        assertThatThrownBy {
+            service.suggest(HeldSinceRequest(listOf(HeldSinceQuery(asset.id, cost = BigDecimal("1000")))))
+        }.isInstanceOf(BusinessException::class.java)
+            .hasMessageContaining("cost per share, or cost and quantity")
+    }
+
+    @Test
+    fun `should refuse a row that gives both a cost per share and cost and quantity`() {
+        assertThatThrownBy {
+            service.suggest(
+                HeldSinceRequest(
+                    listOf(
+                        HeldSinceQuery(
+                            asset.id,
+                            costPerShare = BigDecimal("10"),
+                            cost = BigDecimal("1000"),
+                            quantity = BigDecimal("100")
+                        )
+                    )
+                )
+            )
+        }.isInstanceOf(BusinessException::class.java)
+            .hasMessageContaining("cost per share, or cost and quantity")
+    }
+
+    private fun refusal(query: HeldSinceQuery) =
+        assertThatThrownBy { service.suggest(HeldSinceRequest(listOf(query))) }
+            .isInstanceOf(BusinessException::class.java)
+
+    @Test
+    fun `should refuse a cost whose scale is out of range`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("1E-999999999"), quantity = BigDecimal("3")))
+            .hasMessageContaining("cost")
+    }
+
+    @Test
+    fun `should refuse a quantity whose scale is out of range`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("10"), quantity = BigDecimal("1E+999999999")))
+            .hasMessageContaining("quantity")
+    }
+
+    @Test
+    fun `should refuse a cost per share whose scale is out of range`() {
+        refusal(HeldSinceQuery(asset.id, costPerShare = BigDecimal("1E-21")))
+            .hasMessageContaining("cost per share")
+    }
+
+    @Test
+    fun `should refuse a cost with more digits than any amount has`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("1".repeat(31)), quantity = BigDecimal("3")))
+            .hasMessageContaining("cost")
+    }
+
+    @Test
+    fun `should refuse a negative quantity`() {
+        refusal(HeldSinceQuery(asset.id, cost = BigDecimal("1000"), quantity = BigDecimal("-100")))
+            .hasMessageContaining("quantity")
+    }
+
+    @Test
+    fun `should accept amounts at the edge of the range`() {
+        closesNearTen()
+
+        val suggestion =
+            service
+                .suggest(
+                    HeldSinceRequest(
+                        listOf(
+                            HeldSinceQuery(
+                                asset.id,
+                                cost = BigDecimal("1000.00000000000000000000"),
+                                quantity = BigDecimal("100")
+                            )
+                        )
+                    )
+                ).single()
+
+        assertThat(suggestion.heldSince).isNotNull()
     }
 }

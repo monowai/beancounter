@@ -45,6 +45,12 @@ class AgentRead(
 )
 
 interface AgentReadRepository : JpaRepository<AgentRead, String> {
+    fun countByOwnerIdAndStatusAndCreatedAtAfter(
+        ownerId: String,
+        status: ReadStatus,
+        after: Instant
+    ): Long
+
     fun findByIdAndOwnerId(
         id: String,
         ownerId: String

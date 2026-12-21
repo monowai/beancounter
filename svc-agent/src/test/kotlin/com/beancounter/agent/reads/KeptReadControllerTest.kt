@@ -297,6 +297,32 @@ class KeptReadControllerTest {
     }
 
     @Test
+    fun `should refuse a new read while the owner has as many still running as are allowed`() {
+        rows.save(
+            AgentRead(
+                ownerId = me,
+                subject = "statement",
+                status = ReadStatus.PENDING,
+                createdAt = clock.instant().minus(Duration.ofMinutes(11))
+            )
+        )
+        repeat(KeptReads.MAX_PENDING) {
+            rows.save(
+                AgentRead(ownerId = me, subject = "statement", status = ReadStatus.PENDING, createdAt = clock.instant())
+            )
+        }
+        val kept = keptRows().size
+
+        mockMvc
+            .perform(statement())
+            .andExpect(status().isTooManyRequests)
+            .andExpect(jsonPath("$.code").value(KeptReads.READS_PENDING))
+
+        assertThat(keptRows()).hasSize(kept)
+        assertThat(modelCalls).isEmpty()
+    }
+
+    @Test
     fun `should purge reads older than the retention and keep newer ones`() {
         val old =
             rows.save(

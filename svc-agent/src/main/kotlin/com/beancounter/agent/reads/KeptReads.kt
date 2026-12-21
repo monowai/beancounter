@@ -45,7 +45,8 @@ class KeptReads(
 
     /**
      * Keeps a pending read of [subject] for [ownerId], runs [read] off the request, and
-     * answers the read's id.
+     * answers the read's id. An owner with [MAX_PENDING] reads still running is refused: the
+     * quota counts a read only once it is answered, so it cannot hold back a burst.
      * Resolve [ownerId] on the request thread: the lookup needs the caller's token.
      */
     fun start(
@@ -53,6 +54,15 @@ class KeptReads(
         subject: String,
         read: () -> Any
     ): String {
+        val running =
+            rows.countByOwnerIdAndStatusAndCreatedAtAfter(
+                ownerId,
+                ReadStatus.PENDING,
+                clock.instant().minus(abandonAfter)
+            )
+        if (running >= MAX_PENDING) {
+            throw ReadRefusal(HttpStatus.TOO_MANY_REQUESTS, READS_PENDING, "Wait for your other reads to finish")
+        }
         val row =
             rows.save(
                 AgentRead(
@@ -128,6 +138,12 @@ class KeptReads(
 
     companion object {
         const val INTERRUPTED = "The read was interrupted; share the file again"
+
+        /** Reads one owner may have running at once. */
+        const val MAX_PENDING = 3
+
+        /** The owner has [MAX_PENDING] reads running. */
+        const val READS_PENDING = "reads-pending"
         private const val CODE = "code"
         private const val MESSAGE = "message"
     }
@@ -136,11 +152,17 @@ class KeptReads(
 @Configuration
 class KeptReadScopeConfig {
     // A failed read must not cancel the others; reads outlive their request, not the context.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("kept-read"))
+    // Model calls block a thread each; a few at a time across every caller.
+    private val scope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(PARALLEL_READS) + CoroutineName("kept-read"))
 
     @Bean("keptReadScope")
     fun keptReadScope(): CoroutineScope = scope
 
     @PreDestroy
     fun shutdown() = scope.cancel()
+
+    private companion object {
+        const val PARALLEL_READS = 8
+    }
 }

@@ -50,6 +50,15 @@ class MarketDataUtilityService(
         val priceAssets = listOf(PriceAsset(asset))
 
         val providers = providerUtils.splitProviders(priceAssets)
+        val provider = providers.keys.firstOrNull()
+        if (provider == null) {
+            log.info(
+                "No price provider for asset {}:{}; skipping refresh",
+                asset.market.code,
+                asset.code
+            )
+            return
+        }
         val priceRequest =
             PriceRequest(
                 date = priceDate,
@@ -57,7 +66,7 @@ class MarketDataUtilityService(
             )
         val marketDate =
             getMarketDate(
-                providers.keys.iterator().next(),
+                provider,
                 asset,
                 priceRequest
             )
@@ -99,7 +108,7 @@ class MarketDataUtilityService(
         marketDate: LocalDate
     ): MarketData? {
         val providers = providerUtils.splitProviders(listOf(PriceAsset(asset)))
-        val provider = providers.keys.iterator().next()
+        val provider = providers.keys.firstOrNull() ?: return null
 
         val assetInputs = providerUtils.getInputs(listOf(asset))
         val freshPriceRequest =

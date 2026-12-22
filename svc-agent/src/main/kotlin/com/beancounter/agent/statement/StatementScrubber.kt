@@ -3,10 +3,12 @@ package com.beancounter.agent.statement
 /**
  * A statement page's text with what identifies the card holder taken out, before any model
  * sees it. A card or account number is masked to its last four digits, which is all the reader
- * keeps of it; an email address goes; and a page keeps only the lines a read needs: those that
- * print a date, an amount, a masked number or a statement heading. The name and address block
- * prints none of these, so it is never sent. A name after a title (MR, MS…) is taken off a line
- * that is kept for a heading, as a two-column layout can put it there.
+ * keeps of it; an email address and an identity card number go; and a page keeps only the lines
+ * a read needs: those that print a date, an amount, a masked number or a statement heading. The
+ * name and address block prints none of these, so it is never sent; a number in an address that
+ * reads like a date (10/12) keeps its line only when the line is nothing but a date. Off a line
+ * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
+ * beside a heading, and the words printed before a masked number, as a card's embossed name is.
  */
 object StatementScrubber {
     /** A line that starts with a date (15 OCT, 15/10, 2026-10-15) and prints an amount with cents. */
@@ -23,6 +25,9 @@ object StatementScrubber {
     private val NUMBER =
         Regex("""(?<![\p{L}\d.,/-])[\dXx*•]{3,}(?:[ -][\dXx*•]{3,})*(?:-\d{1,2})?(?![\p{L}\d]|[.,/-]\d)""")
     private val EMAIL = Regex("""[\w.+-]+@[\w-]+(?:\.[\w-]+)+""")
+
+    /** A Singapore NRIC or FIN, printed whole or with its digits masked. */
+    private val IDENTITY = Regex("""\b[STFGM][\dX*•]{7}[A-Z]\b""")
     private val TITLED_NAME =
         Regex(
             """\b(?:MR|MRS|MS|MISS|MDM|DR)\.?""" +
@@ -33,13 +38,22 @@ object StatementScrubber {
         "JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|" +
             "SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?"
     private val DATE =
-        Regex(
-            """\b\d{1,2} ?(?:$MONTH)\b|\b(?:$MONTH) \d{1,2}\b""" +
-                """|(?<![#\d])\b(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])\b|\b\d{4}-\d{2}-\d{2}\b""",
-            RegexOption.IGNORE_CASE
-        )
+        Regex("""\b\d{1,2} ?(?:$MONTH)\b|\b(?:$MONTH) \d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b""", RegexOption.IGNORE_CASE)
+
+    /** A day and month in figures (15/10), which an address can print too. */
+    private val NUMERIC_DATE = Regex("""(?<![#\d])\b(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])\b""")
+    private val WEEKDAY =
+        Regex("""\b(?:MON|TUE|TUES|WED|THU|THUR|THURS|FRI|SAT|SUN)(?:DAY)?\b,?""", RegexOption.IGNORE_CASE)
+    private val LETTER = Regex("""\p{L}""")
     private val AMOUNT = Regex("""\d\.\d{2}\b""")
     private val MASKED = Regex("""$MASK\d{$LAST_FOUR}""")
+
+    /** Words of letters alone printed just before a masked number, other than a month: a card's embossed name. */
+    private val BEFORE_MASKED =
+        Regex(
+            """(?<![\p{L}\d'.-])(?:(?!(?:$MONTH)\b)[\p{L}'.-]+\s+)+(?=$MASK\d{$LAST_FOUR})""",
+            RegexOption.IGNORE_CASE
+        )
     private val HEADING = Regex("""\b(?:STATEMENT|DUE|TOTAL|BANK|CURRENCY|AMOUNT)\b""", RegexOption.IGNORE_CASE)
 
     /** A line is sent when it prints one of these; the name and address block prints none. */
@@ -52,13 +66,14 @@ object StatementScrubber {
             .filter(::isNeeded)
             .joinToString("\n")
 
-    /** [text] with each card or account number masked to its last four, and each email gone. */
-    fun numbersMasked(text: String): String = NUMBER.replace(text) { maskedNumber(it.value) }.replace(EMAIL, "")
+    /** [text] with each card or account number masked to its last four, each email and identity number gone. */
+    fun numbersMasked(text: String): String =
+        NUMBER.replace(text.replace(IDENTITY, "")) { maskedNumber(it.value) }.replace(EMAIL, "")
 
     private fun masked(line: String): String {
         val numbered = numbersMasked(line)
-        val named = if (TRANSACTION.containsMatchIn(numbered)) numbered else numbered.replace(TITLED_NAME, "")
-        return named.trim()
+        if (TRANSACTION.containsMatchIn(numbered)) return numbered.trim()
+        return numbered.replace(TITLED_NAME, "").replace(BEFORE_MASKED, "").trim()
     }
 
     private fun maskedNumber(number: String): String {
@@ -70,5 +85,10 @@ object StatementScrubber {
     fun lastFour(number: String): String? =
         number.filter(Char::isDigit).takeIf { it.length >= LAST_FOUR }?.takeLast(LAST_FOUR)
 
-    private fun isNeeded(line: String) = NEEDED.any { it.containsMatchIn(line) }
+    private fun isNeeded(line: String) = NEEDED.any { it.containsMatchIn(line) } || isNumericDate(line)
+
+    /** A date heading in figures: a line with nothing but the date, and perhaps its weekday. */
+    private fun isNumericDate(line: String) =
+        NUMERIC_DATE.containsMatchIn(line) &&
+            !LETTER.containsMatchIn(NUMERIC_DATE.replace(WEEKDAY.replace(line, ""), ""))
 }

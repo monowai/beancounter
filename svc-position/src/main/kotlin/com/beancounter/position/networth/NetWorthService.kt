@@ -13,6 +13,7 @@ import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.changePercent
 import com.beancounter.common.utils.percentOf
 import com.beancounter.position.composite.AssetConfigClient
@@ -20,6 +21,10 @@ import com.beancounter.position.composite.PrivateAssetConfigDto
 import com.beancounter.position.valuation.AggregateValuationRequest
 import com.beancounter.position.valuation.Valuation
 import com.beancounter.position.valuation.gainOnDay
+import com.beancounter.position.valuation.runAs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -37,7 +42,7 @@ import java.math.RoundingMode
  * - healthcareReserve: every MA sub-account balance, reported but not added.
  * - FX: one request per call carrying every distinct (source → target) pair;
  *   a missing rate fails fast rather than silently applying 1.0.
- * - weekChange / monthChange: see [HoldingsChange].
+ * - weekChange / monthChange / yearChange: see [HoldingsChange].
  * - flowsInOnDay / flowsOutOnDay / flowsOnDay: today's external cash flows, read by
  *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate.
  */
@@ -85,8 +90,10 @@ class NetWorthService(
         // Sum the rounded components so totalValue always reconciles with what is returned.
         val totalValue = money(holdingsValue).add(standaloneCompositeValue)
         val gainOnDay = money(positions.gainOnDay(Position.In.PORTFOLIO))
-        val weekChangeAmount = holdingsChange.of(positions, asAt, HoldingsChange.WEEK_DAYS)?.let(::money)
-        val monthChangeAmount = holdingsChange.of(positions, asAt, HoldingsChange.MONTH_DAYS)?.let(::money)
+        val changes = periodChanges(positions, asAt)
+        val weekChangeAmount = changes.week?.let(::money)
+        val monthChangeAmount = changes.month?.let(::money)
+        val yearChangeAmount = changes.year?.let { money(it.amount) }
         val flows = flowsOnDay(positions, rates)
 
         return NetWorth(
@@ -105,11 +112,37 @@ class NetWorthService(
             weekChangePercent = weekChangeAmount?.let { changePercent(it, totalValue) },
             monthChange = monthChangeAmount,
             monthChangePercent = monthChangeAmount?.let { changePercent(it, totalValue) },
+            yearChange = yearChangeAmount,
+            yearChangePercent = yearChangeAmount?.let { changePercent(it, totalValue) },
+            yearChangeSinceInception = changes.year?.sinceInception ?: false,
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
             portfolios = portfolioRows(portfolios, rates, totalValue)
         )
     }
+
+    /**
+     * The three period changes, read at once: each is its own blocking price and FX read, so
+     * they only overlap on the IO pool, each bound to the caller.
+     */
+    private fun periodChanges(
+        positions: Positions,
+        asAt: String
+    ): PeriodChanges {
+        val caller = SecurityContextHolder.getContext()
+        return runBlockingTraced(Dispatchers.IO) {
+            val week = async { caller.runAs { holdingsChange.of(positions, asAt, HoldingsChange.WEEK_DAYS) } }
+            val month = async { caller.runAs { holdingsChange.of(positions, asAt, HoldingsChange.MONTH_DAYS) } }
+            val year = async { caller.runAs { holdingsChange.overYear(positions, asAt) } }
+            PeriodChanges(week.await(), month.await(), year.await())
+        }
+    }
+
+    private class PeriodChanges(
+        val week: BigDecimal?,
+        val month: BigDecimal?,
+        val year: HoldingsChange.YearChange?
+    )
 
     /** The selected portfolios' live aggregated positions in [target]; none without portfolios. */
     private fun aggregated(

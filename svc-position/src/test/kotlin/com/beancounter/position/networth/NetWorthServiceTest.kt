@@ -6,6 +6,7 @@ import com.beancounter.client.services.PriceService
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.FxResponse
+import com.beancounter.common.contracts.NetWorth
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.contracts.PriceResponse
@@ -27,11 +28,13 @@ import com.beancounter.position.Constants
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
 import com.beancounter.position.composite.SubAccountDto
+import com.beancounter.position.utils.ConcurrencyProbe
 import com.beancounter.position.utils.TestHelpers
 import com.beancounter.position.valuation.AggregateValuationRequest
 import com.beancounter.position.valuation.Valuation
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -44,6 +47,8 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.security.authentication.TestingAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -85,6 +90,9 @@ class NetWorthServiceTest {
                 HoldingsChange(priceService, fxService, tokenService, DateUtils())
             )
     }
+
+    @AfterEach
+    fun clearCaller() = SecurityContextHolder.clearContext()
 
     @Test
     fun `should return zeros when there are no portfolios and no composite configs`() {
@@ -344,9 +352,9 @@ class NetWorthServiceTest {
                 PriceData().apply { close = BigDecimal(closeNow).multiply(BigDecimal(fxNow)) }
         }
 
-    private fun stubWeekAgoRate(
-        rate: String,
-        date: String = WEEK_AGO
+    private fun stubRateOn(
+        date: String,
+        rate: String
     ) {
         whenever(fxService.getRates(argThat<FxRequest> { rateDate == date }, eq(token))).thenReturn(
             FxResponse(
@@ -381,7 +389,7 @@ class NetWorthServiceTest {
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubWeekAgoCloses(position to "100")
 
-        stubWeekAgoRate("1")
+        stubRateOn(WEEK_AGO, "1")
         val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
 
         // Worth 1100 now at 110, so 1000 at last week's 100: up 100 on 1000.
@@ -396,13 +404,110 @@ class NetWorthServiceTest {
         stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "1200", position), "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubClosesOn(MONTH_AGO, position to "100")
-        stubWeekAgoRate("1", MONTH_AGO)
+        stubRateOn(MONTH_AGO, "1")
 
         val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
 
         // Worth 1200 now at 120, so 1000 at the close 30 days before: up 200 on 1000.
         assertThat(result.monthChange).isEqualByComparingTo("200.00")
         assertThat(result.monthChangePercent).isEqualByComparingTo("20.00")
+    }
+
+    @Test
+    fun `should report the 1 year change of current holdings against their close 12 months before`() {
+        val result = netWorthOfYearlyHolding(firstBought = "2020-05-01", closeOn = YEAR_AGO)
+
+        // Worth 1500 now at 150, so 1000 at the close 12 months before: up 500 on 1000.
+        assertThat(result.yearChange).isEqualByComparingTo("500.00")
+        assertThat(result.yearChangePercent).isEqualByComparingTo("50.00")
+        assertThat(result.yearChangeSinceInception).isFalse()
+    }
+
+    @Test
+    fun `should report the change since inception when the first transaction is under a year old`() {
+        val result = netWorthOfYearlyHolding(firstBought = "2023-09-04", closeOn = "2023-09-04")
+
+        assertThat(result.yearChange).isEqualByComparingTo("500.00")
+        assertThat(result.yearChangePercent).isEqualByComparingTo("50.00")
+        assertThat(result.yearChangeSinceInception).isTrue()
+    }
+
+    @Test
+    fun `should count a sold out holding's first transaction as the inception`() {
+        val result =
+            netWorthOfYearlyHolding(
+                firstBought = "2023-09-04",
+                soldOutFirstBought = "2023-06-01",
+                closeOn = "2023-06-01"
+            )
+
+        assertThat(result.yearChange).isEqualByComparingTo("500.00")
+        assertThat(result.yearChangeSinceInception).isTrue()
+    }
+
+    @Test
+    fun `should report 1 year when the first transaction was exactly 12 months before`() {
+        val result = netWorthOfYearlyHolding(firstBought = YEAR_AGO, closeOn = YEAR_AGO)
+
+        assertThat(result.yearChange).isEqualByComparingTo("500.00")
+        assertThat(result.yearChangeSinceInception).isFalse()
+    }
+
+    @Test
+    fun `should report the 1 year change as unknown when no holding has a close then`() {
+        val result = netWorthOfYearlyHolding(firstBought = "2020-05-01", closeOn = YEAR_AGO, close = null)
+
+        assertThat(result.yearChange).isNull()
+        assertThat(result.yearChangePercent).isNull()
+        assertThat(result.yearChangeSinceInception).isFalse()
+    }
+
+    /**
+     * Net worth of one holding worth 1500 now at 150, first bought on [firstBought], beside one
+     * sold out and first bought on [soldOutFirstBought].
+     */
+    private fun netWorthOfYearlyHolding(
+        firstBought: String,
+        soldOutFirstBought: String = firstBought,
+        closeOn: String,
+        close: String? = "100"
+    ): NetWorth {
+        val portfolio = portfolio("p1", "SGD", marketValue = "1500")
+        val holding = held("yearly", portfolio, marketValue = "1500", closeNow = "150")
+        holding.dateValues.firstTransaction = LocalDate.parse(firstBought)
+        val soldOut = position(TestHelpers.createTestAsset("sold"), portfolio, "SGD", marketValue = "0")
+        soldOut.dateValues.firstTransaction = LocalDate.parse(soldOutFirstBought)
+        stubAggregated(
+            listOf(portfolio),
+            positions(portfolio, "SGD", totalMarketValue = "1500", holding, soldOut),
+            "SGD"
+        )
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        if (close == null) {
+            stubClosesOn(closeOn)
+        } else {
+            stubClosesOn(closeOn, holding to close)
+            stubRateOn(closeOn, "1")
+        }
+        return netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+    }
+
+    @Test
+    fun `should read the week, month and year changes concurrently as the caller`() {
+        val caller = TestingAuthenticationToken("caller", null)
+        SecurityContextHolder.getContext().authentication = caller
+        val portfolio = portfolio("p1", "SGD", marketValue = "1500")
+        val holding = held("parallel", portfolio, marketValue = "1500", closeNow = "150")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "1500", holding), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        whenever(tokenService.bearerToken).thenReturn(token)
+        val probe = ConcurrencyProbe(3)
+        whenever(priceService.getPrices(any(), eq(token))).thenAnswer { probe.arrive(PriceResponse()) }
+
+        netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(probe.allMet).isTrue()
+        assertThat(probe.callers).containsOnly(caller)
     }
 
     @Test
@@ -418,7 +523,7 @@ class NetWorthServiceTest {
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubWeekAgoCloses(priced to "100")
 
-        stubWeekAgoRate("1")
+        stubRateOn(WEEK_AGO, "1")
         val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
 
         assertThat(result.weekChange).isEqualByComparingTo("100.00")
@@ -477,7 +582,7 @@ class NetWorthServiceTest {
         stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "1100", position), "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubWeekAgoCloses(position to "100")
-        stubWeekAgoRate("1.20")
+        stubRateOn(WEEK_AGO, "1.20")
 
         val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
 
@@ -764,5 +869,6 @@ class NetWorthServiceTest {
     private companion object {
         const val WEEK_AGO = "2024-01-08"
         const val MONTH_AGO = "2023-12-16"
+        const val YEAR_AGO = "2023-01-15"
     }
 }

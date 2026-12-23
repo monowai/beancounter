@@ -51,6 +51,15 @@ data class NetWorth(
     val monthChange: BigDecimal? = null,
     /** [monthChange] in percentage points, against [totalValue] less [monthChange]. Null when [monthChange] is. */
     val monthChangePercent: BigDecimal? = null,
+    /**
+     * 12-month move of the current holdings, read as [weekChange] is; from the first transaction
+     * when that is less than 12 months old, see [yearChangeSinceInception]. Null when unknown.
+     */
+    val yearChange: BigDecimal? = null,
+    /** [yearChange] in percentage points, against [totalValue] less [yearChange]. Null when [yearChange] is. */
+    val yearChangePercent: BigDecimal? = null,
+    /** True when [yearChange] runs from the first transaction in the selected portfolios, under 12 months ago. */
+    val yearChangeSinceInception: Boolean = false,
     val portfolioCount: Int = 0,
     /** Liquidity-group breakdown of held positions, sorted by value descending. */
     val classificationBreakdown: List<NetWorthClassification> = emptyList(),

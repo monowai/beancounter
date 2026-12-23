@@ -37,7 +37,7 @@ import java.math.RoundingMode
  * - healthcareReserve: every MA sub-account balance, reported but not added.
  * - FX: one request per call carrying every distinct (source → target) pair;
  *   a missing rate fails fast rather than silently applying 1.0.
- * - weekChange / monthChange: see [HoldingsChange].
+ * - weekChange / monthChange / yearChange: see [HoldingsChange].
  * - flowsInOnDay / flowsOutOnDay / flowsOnDay: today's external cash flows, read by
  *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate.
  */
@@ -87,6 +87,8 @@ class NetWorthService(
         val gainOnDay = money(positions.gainOnDay(Position.In.PORTFOLIO))
         val weekChangeAmount = holdingsChange.of(positions, asAt, HoldingsChange.WEEK_DAYS)?.let(::money)
         val monthChangeAmount = holdingsChange.of(positions, asAt, HoldingsChange.MONTH_DAYS)?.let(::money)
+        val yearChange = holdingsChange.overYear(positions, asAt)
+        val yearChangeAmount = yearChange?.let { money(it.amount) }
         val flows = flowsOnDay(positions, rates)
 
         return NetWorth(
@@ -105,6 +107,9 @@ class NetWorthService(
             weekChangePercent = weekChangeAmount?.let { changePercent(it, totalValue) },
             monthChange = monthChangeAmount,
             monthChangePercent = monthChangeAmount?.let { changePercent(it, totalValue) },
+            yearChange = yearChangeAmount,
+            yearChangePercent = yearChangeAmount?.let { changePercent(it, totalValue) },
+            yearChangeSinceInception = yearChange?.sinceInception ?: false,
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
             portfolios = portfolioRows(portfolios, rates, totalValue)

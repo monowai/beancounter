@@ -20,9 +20,9 @@ import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
- * How much the current holdings moved over the last N days, read from their
- * stored closes and FX rates N days before: one price request and, for foreign
- * holdings, one FX request.
+ * How much the current holdings moved since a past date, read from their
+ * closes and FX rates then: one price request and, for foreign holdings, one
+ * FX request.
  */
 @Component
 class HoldingsChange(
@@ -45,20 +45,38 @@ class HoldingsChange(
         positions: Positions,
         asAt: String,
         days: Long
-    ): BigDecimal? {
-        val priced = positions.positions.values.mapNotNull(::pricedHolding)
-        if (priced.isEmpty()) return null
-        return daysBefore(asAt, days)?.let { change(priced, it) }
+    ): BigDecimal? = dateOf(asAt)?.let { changeSince(positions, it.minusDays(days)) }
+
+    /**
+     * The [of] figure over 12 months, or from the first transaction in [positions], sold-out
+     * ones included, when that is less than 12 months old. Null when unknown.
+     */
+    fun overYear(
+        positions: Positions,
+        asAt: String
+    ): YearChange? {
+        val yearAgo = dateOf(asAt)?.minusYears(1) ?: return null
+        val inception =
+            positions.positions.values
+                .mapNotNull { it.dateValues.firstTransaction }
+                .minOrNull()
+                ?.takeIf { it.isAfter(yearAgo) }
+        return changeSince(positions, inception ?: yearAgo)?.let { YearChange(it, sinceInception = inception != null) }
     }
 
-    /** [asAt] less [days]; null, logged, when [asAt] is not a date. */
-    private fun daysBefore(
-        asAt: String,
-        days: Long
-    ): LocalDate? =
-        runCatching { dateUtils.getFormattedDate(asAt).minusDays(days) }
-            .onFailure { log.warn("{}-day change unknown: asAt {} is not a date: {}", days, asAt, it.message) }
+    /** [asAt] as a date; null, logged, when it is not one. */
+    private fun dateOf(asAt: String): LocalDate? =
+        runCatching { dateUtils.getFormattedDate(asAt) }
+            .onFailure { log.warn("Change unknown: asAt {} is not a date: {}", asAt, it.message) }
             .getOrNull()
+
+    private fun changeSince(
+        positions: Positions,
+        since: LocalDate
+    ): BigDecimal? {
+        val priced = positions.positions.values.mapNotNull(::pricedHolding)
+        return if (priced.isEmpty()) null else change(priced, since)
+    }
 
     private fun change(
         priced: List<PricedHolding>,
@@ -169,6 +187,12 @@ class HoldingsChange(
             null
         }
     }
+
+    /** [amount] moved over 12 months, or from the first transaction when [sinceInception]. */
+    data class YearChange(
+        val amount: BigDecimal,
+        val sinceInception: Boolean
+    )
 
     private class PricedHolding(
         val asset: Asset,

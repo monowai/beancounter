@@ -5,7 +5,8 @@ import java.math.BigDecimal
 
 /** A card's balances as a statement prints them, and what a card comes to from the lines read. */
 object PrintedBalance {
-    private const val CREDIT_MARK = "CR"
+    /** Printed after an amount that is a credit, in either case. */
+    const val CREDIT_MARK = "CR"
 
     /** A balance as owed to the bank: negative when it is printed as a credit. */
     fun of(printed: String): BigDecimal? {

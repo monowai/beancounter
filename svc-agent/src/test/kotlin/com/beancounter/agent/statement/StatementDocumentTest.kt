@@ -47,6 +47,14 @@ class StatementDocumentTest {
     }
 
     @Test
+    fun `should not part a page at a payment that names a card, with CR against its amount`() {
+        val second = "03 JAN SHOP B 7.25\n04 JAN PAYMENT TO CARD NO.: 4000 1111 2222 4444 500.00CR\n05 JAN SHOP C 1.00"
+        val document = checkNotNull(StatementDocument.of(statementPdf(listOf("02 JAN SHOP A 12.50", second))))
+
+        assertThat(document.pages).hasSize(2)
+    }
+
+    @Test
     fun `should keep a page whole when nothing is carried over above its first card`() {
         val second = "STATEMENT OF ACCOUNT\nGOLD CARD NO.: 4000 1111 2222 4444\n04 JAN SHOP B 7.25"
         val document = checkNotNull(StatementDocument.of(statementPdf(listOf("02 JAN SHOP A 12.50", second))))

@@ -31,16 +31,20 @@ data class StatementProposal(
  * @property subTotal the printed total of the card's new transactions; fees and credits can be
  * printed after it, so the lines need not add up to it
  * @property total the card's printed closing balance, negative when it is in credit
- * @property difference the previous balance less payments plus every line, less [total]: zero when
- * the card was read whole, null when it prints no previous balance or total to check against
+ * @property read the closing balance the card comes to as read: its previous balance less payments
+ * plus every line; null when it prints no previous balance
  */
 data class StatementCard(
     val lastFour: String? = null,
     val subTotal: BigDecimal? = null,
     val total: BigDecimal? = null,
-    val difference: BigDecimal? = null,
+    val read: BigDecimal? = null,
     val lines: List<StatementLine> = emptyList()
-)
+) {
+    /** [read] less [total]: zero when the card was read whole, null when either is missing. */
+    val difference: BigDecimal?
+        get() = total?.let { read?.subtract(it) }
+}
 
 /**
  * One transaction, numbers as printed.

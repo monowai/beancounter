@@ -1,5 +1,6 @@
 package com.beancounter.agent.statement
 
+import com.beancounter.common.utils.BcJson
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -198,13 +199,24 @@ class StatementReaderTest {
         val card = checked(""""previousBalance":"1,100.00","payments":["18.50 CR","1,081.50"],"total":"15.90"""")
 
         assertThat(card.total).isEqualByComparingTo("15.90")
+        assertThat(card.read).isEqualByComparingTo("15.90")
         assertThat(card.difference).isEqualByComparingTo("0")
     }
 
     @Test
     fun `should give how far the card as read is above or below its printed total`() {
-        assertThat(checked(""""previousBalance":"0.00","total":"11.80"""").difference).isEqualByComparingTo("4.10")
+        val above = checked(""""previousBalance":"0.00","total":"11.80"""")
+
+        assertThat(above.read).isEqualByComparingTo("15.90")
+        assertThat(above.difference).isEqualByComparingTo("4.10")
         assertThat(checked(""""previousBalance":"0.00","total":"20.00"""").difference).isEqualByComparingTo("-4.10")
+    }
+
+    @Test
+    fun `should send the caller the balance as read and its difference`() {
+        val card = checked(""""previousBalance":"0.00","total":"11.80"""")
+
+        assertThat(BcJson.objectMapper.writeValueAsString(card)).contains(""""read":15.90""", """"difference":4.10""")
     }
 
     @Test

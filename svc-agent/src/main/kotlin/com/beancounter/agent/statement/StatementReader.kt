@@ -145,20 +145,11 @@ class StatementReader(
         statementDate: LocalDate?
     ): StatementCard {
         val lines = card.lines.map { line(it, statementDate) }
-        val total = card.total?.let(PrintedBalance::of)
         return StatementCard(
             lastFour = lastFour(card),
             subTotal = card.subTotal?.let(PrintedNumber::parse),
-            total = total,
-            difference =
-                total?.let {
-                    PrintedBalance
-                        .closing(
-                            card.previousBalance,
-                            card.payments,
-                            lines
-                        )?.subtract(it)
-                },
+            total = card.total?.let(PrintedBalance::of),
+            read = PrintedBalance.closing(card.previousBalance, card.payments, lines),
             lines = lines
         )
     }

@@ -4,6 +4,7 @@ import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.exception.GlobalExceptionHandler
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
@@ -27,11 +28,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
@@ -200,21 +203,46 @@ class IncomeAnalysisServiceTest {
         assertThat(result.averageIncome).isEqualByComparingTo("8.33")
     }
 
+    private fun ask(
+        today: LocalDate,
+        window: String
+    ): ResultActions {
+        val dateUtils = mock<DateUtils>()
+        whenever(dateUtils.date).thenReturn(today)
+        return MockMvcBuilders
+            .standaloneSetup(TrnAnalysisController(mock<TrnAnalysisService>(), service, dateUtils))
+            .setControllerAdvice(GlobalExceptionHandler())
+            .build()
+            .perform(get("/trns/income/monthly?portfolioIds=pf&currency=SGD$window"))
+    }
+
     private fun askedOn(
         today: LocalDate,
         window: String
     ): MonthlyIncomeResponse {
-        val dateUtils = mock<DateUtils>()
-        whenever(dateUtils.date).thenReturn(today)
         val body =
-            MockMvcBuilders
-                .standaloneSetup(TrnAnalysisController(mock<TrnAnalysisService>(), service, dateUtils))
-                .build()
-                .perform(get("/trns/income/monthly?portfolioIds=pf&currency=SGD$window"))
+            ask(today, window)
                 .andExpect(status().isOk)
                 .andReturn()
                 .response.contentAsString
         return objectMapper.readValue(body, MonthlyIncomeResponse::class.java)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["months=0", "months=-1", "months=abc", "endMonth=2024-13", "endMonth=June"])
+    fun `should reject a window that is not one`(window: String) {
+        ask(LocalDate.of(2026, 10, 20), "&$window").andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `should end the report at the month asked for`() {
+        held(income("10", sgd, tradeDate = LocalDate.of(2024, 2, 29)))
+
+        val result = askedOn(LocalDate.of(2026, 10, 20), "&months=2&endMonth=2024-02")
+
+        assertThat(result.startDate).isEqualTo("2024-01-01")
+        assertThat(result.endDate).isEqualTo("2024-02-29")
+        assertThat(result.totalIncome).isEqualByComparingTo("10")
     }
 
     @Test

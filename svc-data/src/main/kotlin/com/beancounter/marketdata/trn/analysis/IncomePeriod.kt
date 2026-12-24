@@ -10,6 +10,10 @@ data class IncomePeriod(
     val end: LocalDate,
     val months: Int
 ) {
+    init {
+        require(months > 0) { "months must be positive, was $months" }
+    }
+
     /** Every calendar month touched: one more than [months] when the period starts part way through one. */
     val calendarMonths: List<YearMonth>
         get() =
@@ -33,8 +37,12 @@ data class IncomePeriod(
 data class IncomeWindow(
     @field:Schema(description = "Number of months to include.", example = "12", defaultValue = "12")
     val months: Int = 12,
-    @field:Schema(description = "End month in YYYY-MM format. Defaults to the current month.", example = "2024-12")
-    val endMonth: String? = null,
+    @field:Schema(
+        type = "string",
+        description = "End month in YYYY-MM format. Defaults to the current month.",
+        example = "2024-12"
+    )
+    val endMonth: YearMonth? = null,
     @field:Schema(
         description =
             "Count the months back from today, day for day, instead of whole calendar months. " +
@@ -49,7 +57,7 @@ data class IncomeWindow(
             if (toDate) {
                 today
             } else {
-                (endMonth?.let(YearMonth::parse) ?: YearMonth.from(today)).atEndOfMonth()
+                (endMonth ?: YearMonth.from(today)).atEndOfMonth()
             }
         return IncomePeriod.ending(end, months)
     }

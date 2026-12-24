@@ -69,7 +69,11 @@ class StatementReader(
             statementDate = reply.statementDate,
             paymentDueDate = reply.paymentDueDate,
             currency = reply.currency?.uppercase(),
-            cards = reply.cards.map { card(it, reply.statementDate) }
+            // A total alone, with no earlier card to join, is not a card.
+            cards =
+                reply.cards
+                    .filter { it.cardNumber != null || it.lines.isNotEmpty() }
+                    .map { card(it, reply.statementDate) }
         )
     }
 

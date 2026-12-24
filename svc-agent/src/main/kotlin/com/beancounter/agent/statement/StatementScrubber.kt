@@ -73,7 +73,11 @@ object StatementScrubber {
 
     fun printsAmount(line: String): Boolean = AMOUNT.containsMatchIn(line)
 
-    /** A scrubbed line that starts a card: it names a card and prints its masked number, and no amount. */
+    /**
+     * A scrubbed line that starts a card: it names a card and prints its masked number, and no
+     * amount, as a payment that names a card does. A heading printed over two lines, or with a
+     * balance beside it, is not known as one: its page is read whole.
+     */
     fun isCardHeading(line: String): Boolean =
         CARD.containsMatchIn(line) && MASKED.containsMatchIn(line) && !printsAmount(line)
 

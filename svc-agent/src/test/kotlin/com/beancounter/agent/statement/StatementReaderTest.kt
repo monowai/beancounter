@@ -320,6 +320,24 @@ class StatementReaderTest {
     }
 
     @Test
+    fun `should leave out a total with no card to join, and keep a card with no new transactions`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            StatementReader { _, page ->
+                if (page === first) {
+                    """{"cards":[{"total":"58.40"}]}"""
+                } else {
+                    """{"cards":[{"cardNumber":"XXXX3333","lines":[$shop]},
+                       {"cardNumber":"XXXX4444","previousBalance":"5.00","total":"5.00"}]}"""
+                }
+            }
+
+        val proposal = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two"))))
+
+        assertThat(proposal.cards.map { it.lastFour }).containsExactly("3333", "4444")
+    }
+
+    @Test
     fun `should refuse a bank account statement, even when a later page looks like a card's`() {
         val first = StatementPage.Text("page one")
         val reader =

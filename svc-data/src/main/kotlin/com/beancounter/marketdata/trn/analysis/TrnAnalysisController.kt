@@ -244,7 +244,9 @@ class TrnAnalysisController(
                                 {
                                   "startMonth": "2024-01",
                                   "endMonth": "2024-12",
+                                  "currency": "USD",
                                   "totalIncome": 5000.00,
+                                  "averageIncome": 416.67,
                                   "groupBy": "assetClass",
                                   "months": [
                                     {"yearMonth": "2024-01", "income": 400.00},
@@ -254,12 +256,13 @@ class TrnAnalysisController(
                                     {
                                       "groupKey": "Equity",
                                       "totalIncome": 1200.00,
+                                      "percentage": 24.00,
                                       "monthlyData": [
                                         {"yearMonth": "2024-01", "income": 100.00}
                                       ],
                                       "topContributors": [
-                                        {"assetId": "abc123", "assetCode": "AAPL", "assetName": "Apple Inc.", "totalIncome": 500.00},
-                                        {"assetId": "def456", "assetCode": "MSFT", "assetName": "Microsoft Corp", "totalIncome": 400.00}
+                                        {"assetId": "abc123", "assetCode": "AAPL", "assetName": "Apple Inc.", "totalIncome": 500.00, "percentage": 41.67},
+                                        {"assetId": "def456", "assetCode": "MSFT", "assetName": "Microsoft Corp", "totalIncome": 400.00, "percentage": 33.33}
                                       ]
                                     }
                                   ]

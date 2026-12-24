@@ -1,15 +1,18 @@
 package com.beancounter.marketdata.trn.analysis
 
 import com.beancounter.common.model.Trn
+import com.beancounter.common.utils.percentOf
 import com.beancounter.marketdata.trn.AssetMetaData
 import com.beancounter.marketdata.trn.IncomeContributor
 import com.beancounter.marketdata.trn.IncomeGroupData
 import com.beancounter.marketdata.trn.MonthlyIncomeData
 import com.beancounter.marketdata.trn.MonthlyIncomeResponse
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.YearMonth
 
 private const val TOP_CONTRIBUTORS_LIMIT = 10
+private const val AVERAGE_SCALE = 2
 
 /** Group key for income whose asset lacks the grouped attribute. */
 internal const val UNKNOWN_GROUP = "Unknown"
@@ -83,11 +86,13 @@ class MonthlyIncomeTally(
                     IncomeGroupData(
                         groupKey = agg.groupKey,
                         totalIncome = agg.totalIncome,
+                        percentage = percentOf(agg.totalIncome, totalIncome),
                         monthlyData = agg.monthlyData,
                         topContributors =
                             agg.assetIncomes.values
                                 .sortedByDescending { it.totalIncome }
                                 .take(TOP_CONTRIBUTORS_LIMIT)
+                                .map { it.copy(percentage = percentOf(it.totalIncome, agg.totalIncome)) }
                     )
                 }.sortedByDescending { it.totalIncome }
 
@@ -96,11 +101,19 @@ class MonthlyIncomeTally(
             endMonth = period.endInclusive.toString(),
             currency = currency,
             totalIncome = totalIncome,
+            averageIncome = averageOf(totalIncome),
             groupBy = groupBy,
             months = monthlyDataList,
             groups = groupIncomeList
         )
     }
+
+    private fun averageOf(total: BigDecimal): BigDecimal =
+        if (months.isEmpty()) {
+            BigDecimal.ZERO
+        } else {
+            total.divide(months.size.toBigDecimal(), AVERAGE_SCALE, RoundingMode.HALF_UP)
+        }
 
     private fun groupKey(
         meta: AssetMetaData?,

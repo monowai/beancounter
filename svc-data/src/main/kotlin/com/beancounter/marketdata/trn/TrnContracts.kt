@@ -106,13 +106,15 @@ data class TransactionSummaryResponse(
 )
 
 /**
- * Response for monthly income report.
+ * Response for monthly income report. [averageIncome] is [totalIncome] spread over
+ * every month of the period, paid or not.
  */
 data class MonthlyIncomeResponse(
     val startMonth: String,
     val endMonth: String,
     val currency: String,
     val totalIncome: BigDecimal,
+    val averageIncome: BigDecimal,
     val groupBy: String,
     val months: List<MonthlyIncomeData>,
     val groups: List<IncomeGroupData>
@@ -123,16 +125,20 @@ data class MonthlyIncomeData(
     val income: BigDecimal
 )
 
+/** [percentage] is this asset's part of its group's income, 0 to 100. */
 data class IncomeContributor(
     val assetId: String,
     val assetCode: String,
     val assetName: String?,
-    var totalIncome: BigDecimal
+    var totalIncome: BigDecimal,
+    val percentage: BigDecimal = BigDecimal.ZERO
 )
 
+/** [percentage] is this group's part of the report's total income, 0 to 100. */
 data class IncomeGroupData(
     val groupKey: String,
     val totalIncome: BigDecimal,
+    val percentage: BigDecimal,
     val monthlyData: List<MonthlyIncomeData>,
     val topContributors: List<IncomeContributor>
 )

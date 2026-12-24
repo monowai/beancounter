@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.trn.analysis
 
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.marketdata.assets.AssetRepository
@@ -100,7 +101,7 @@ class IncomeAnalysisService(
             val asset = assets[assetId]
             AssetMetaData(
                 assetId = assetId,
-                code = asset?.code ?: assetId,
+                code = asset?.let { AssetTraits.displayCode(it.code) } ?: assetId,
                 name = asset?.name,
                 category = asset?.category ?: UNKNOWN_GROUP,
                 marketCode = asset?.marketCode ?: UNKNOWN_GROUP,

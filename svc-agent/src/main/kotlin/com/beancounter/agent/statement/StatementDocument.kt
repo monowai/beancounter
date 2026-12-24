@@ -31,7 +31,8 @@ sealed interface StatementPage {
  * scan or a photo. Of a PDF with text, only the first page (where the statement date is
  * printed) and the pages that print a transaction are kept: the points tables, terms and
  * offers a bank adds are never sent, and each page is [StatementScrubber.scrub]bed of the
- * card holder's name, address and card number. An image cannot be scrubbed: it is sent
+ * card holder's name, address and card number. A card carried over from the page before is a
+ * page of its own, so its figures are not read with those of the next card. An image cannot be scrubbed: it is sent
  * whole, so it is made only with the user's consent. Held in memory for one read and never
  * stored.
  */
@@ -81,7 +82,12 @@ class StatementDocument(
                     }
                     val texts = texts(document)
                     if (texts.sumOf { it.count(Char::isLetterOrDigit) } >= MIN_TEXT) {
-                        StatementDocument(read(texts).map { StatementPage.Text(StatementScrubber.scrub(it)) })
+                        StatementDocument(
+                            read(texts)
+                                .map(StatementScrubber::scrub)
+                                .flatMapIndexed { page, text -> if (page == 0) listOf(text) else parted(text) }
+                                .map(StatementPage::Text)
+                        )
                     } else {
                         consented(consent)
                         StatementDocument(rendered(document))
@@ -111,6 +117,14 @@ class StatementDocument(
                 ->
                 page == 0 || StatementScrubber.TRANSACTION.containsMatchIn(text)
             }
+        }
+
+        /** [text] parted at its first card heading when figures of a card carried over are printed above it. */
+        private fun parted(text: String): List<String> {
+            val lines = text.lines()
+            val carried = lines.takeWhile { !StatementScrubber.isCardHeading(it) }
+            if (carried.size == lines.size || carried.none(StatementScrubber::printsAmount)) return listOf(text)
+            return listOf(carried, lines.drop(carried.size)).map { it.joinToString("\n") }
         }
 
         private fun rendered(document: PDDocument): List<StatementPage> {

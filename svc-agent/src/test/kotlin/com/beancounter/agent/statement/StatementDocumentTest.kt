@@ -31,6 +31,38 @@ class StatementDocumentTest {
     }
 
     @Test
+    fun `should part a card carried over from the page before from the cards headed below it`() {
+        val first = "VISA CARD NO.: 4000 1111 2222 3333\nPREVIOUS BALANCE 50.00\n02 JAN SHOP A 12.50"
+        val second =
+            "03 JAN CASHBACK 4.10 CR\nTOTAL: 58.40\nGOLD CARD NO.: 4000 1111 2222 4444\n04 JAN SHOP B 7.25\n" +
+                "BLUE CARD NO.: 4000 1111 2222 5555\n05 JAN SHOP C 1.00"
+
+        val document = checkNotNull(StatementDocument.of(statementPdf(listOf(first, second))))
+
+        assertThat(document.pages.map { textOf(it).trim() }).containsExactly(
+            "VISA CARD NO.: XXXX3333\nPREVIOUS BALANCE 50.00\n02 JAN SHOP A 12.50",
+            "03 JAN CASHBACK 4.10 CR\nTOTAL: 58.40",
+            "GOLD CARD NO.: XXXX4444\n04 JAN SHOP B 7.25\nBLUE CARD NO.: XXXX5555\n05 JAN SHOP C 1.00"
+        )
+    }
+
+    @Test
+    fun `should not part a page at a payment that names a card, with CR against its amount`() {
+        val second = "03 JAN SHOP B 7.25\n04 JAN PAYMENT TO CARD NO.: 4000 1111 2222 4444 500.00CR\n05 JAN SHOP C 1.00"
+        val document = checkNotNull(StatementDocument.of(statementPdf(listOf("02 JAN SHOP A 12.50", second))))
+
+        assertThat(document.pages).hasSize(2)
+    }
+
+    @Test
+    fun `should keep a page whole when nothing is carried over above its first card`() {
+        val second = "STATEMENT OF ACCOUNT\nGOLD CARD NO.: 4000 1111 2222 4444\n04 JAN SHOP B 7.25"
+        val document = checkNotNull(StatementDocument.of(statementPdf(listOf("02 JAN SHOP A 12.50", second))))
+
+        assertThat(document.pages).hasSize(2)
+    }
+
+    @Test
     fun `should keep every page when none prints a transaction`() {
         val document =
             StatementDocument.of(

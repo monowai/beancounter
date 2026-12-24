@@ -78,6 +78,13 @@ class StatementScrubberTest {
     }
 
     @Test
+    fun `should keep an amount printed with CR against it`() {
+        val page = "PREVIOUS BALANCE 50.00CR\n02 OCT DR SMITH CLINIC 12.50CR\nCASHBACK 4.10cr"
+
+        assertThat(StatementScrubber.scrub(page)).isEqualTo(page)
+    }
+
+    @Test
     fun `should drop a name printed without a title beside a card number`() {
         assertThat(StatementScrubber.scrub("JOHN EXAMPLE 4111 2222 3333 4444")).isEqualTo("XXXX4444")
         assertThat(StatementScrubber.scrub("JANE O'EXAMPLE-SMITH XXXX XXXX XXXX 5555 SUB-TOTAL 40.00"))

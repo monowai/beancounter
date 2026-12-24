@@ -11,9 +11,12 @@ package com.beancounter.agent.statement
  * beside a heading, and the words printed before a masked number, as a card's embossed name is.
  */
 object StatementScrubber {
+    /** An amount with cents, and the mark a credit can print against it. */
+    private const val CENTS = """\d\.\d{2}(?i:${PrintedBalance.CREDIT_MARK})?\b"""
+
     /** A line that starts with a date (15 OCT, 15/10, 2026-10-15) and prints an amount with cents. */
     val TRANSACTION =
-        Regex("""(?m)^\s*(\d{1,2}[ /.-](\p{L}{3}|\d{1,2})|\d{4}-\d{2}-\d{2})\b.*\d\.\d{2}\b""")
+        Regex("""(?m)^\s*(\d{1,2}[ /.-](\p{L}{3}|\d{1,2})|\d{4}-\d{2}-\d{2})\b.*$CENTS""")
 
     private const val MASK = "XXXX"
     private const val LAST_FOUR = 4
@@ -45,7 +48,8 @@ object StatementScrubber {
     private val WEEKDAY =
         Regex("""\b(?:MON|TUE|TUES|WED|THU|THUR|THURS|FRI|SAT|SUN)(?:DAY)?\b,?""", RegexOption.IGNORE_CASE)
     private val LETTER = Regex("""\p{L}""")
-    private val AMOUNT = Regex("""\d\.\d{2}\b""")
+    private val AMOUNT = Regex(CENTS)
+    private val CARD = Regex("""\bCARD\b""", RegexOption.IGNORE_CASE)
     private val MASKED = Regex("""$MASK\d{$LAST_FOUR}""")
 
     /** Words of letters alone printed just before a masked number, other than a month: a card's embossed name. */
@@ -69,6 +73,16 @@ object StatementScrubber {
     /** [text] with each card or account number masked to its last four, each email and identity number gone. */
     fun numbersMasked(text: String): String =
         NUMBER.replace(text.replace(IDENTITY, "")) { maskedNumber(it.value) }.replace(EMAIL, "")
+
+    fun printsAmount(line: String): Boolean = AMOUNT.containsMatchIn(line)
+
+    /**
+     * A scrubbed line that starts a card: it names a card and prints its masked number, and no
+     * amount, as a payment that names a card does. A heading printed over two lines, or with a
+     * balance beside it, is not known as one: its page is read whole.
+     */
+    fun isCardHeading(line: String): Boolean =
+        CARD.containsMatchIn(line) && MASKED.containsMatchIn(line) && !printsAmount(line)
 
     private fun masked(line: String): String {
         val numbered = numbersMasked(line)

@@ -4,9 +4,9 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * What a card statement shows, as read by a model. A proposal: the caller checks each
- * card's lines against its [StatementCard.subTotal] and its user confirms the lines
- * before anything is recorded. A null field was not on the statement. Nothing that
+ * What a card statement shows, as read by a model. A proposal: the caller shows its user
+ * each card with a [StatementCard.difference], and the user confirms the lines before
+ * anything is recorded. A null field was not on the statement. Nothing that
  * names the card holder is here: no name, no address, no full card number.
  *
  * @property issuer the bank's name as printed
@@ -25,16 +25,26 @@ data class StatementProposal(
 }
 
 /**
- * One card's new transactions.
+ * One card's new transactions, and whether they come to the total the card prints.
  *
  * @property lastFour the last four digits of the card number
- * @property subTotal the printed total of the card's new transactions
+ * @property subTotal the printed total of the card's new transactions; fees and credits can be
+ * printed after it, so the lines need not add up to it
+ * @property total the card's printed closing balance, negative when it is in credit
+ * @property read the closing balance the card comes to as read: its previous balance less payments
+ * plus every line; null when it prints no previous balance
  */
 data class StatementCard(
     val lastFour: String? = null,
     val subTotal: BigDecimal? = null,
+    val total: BigDecimal? = null,
+    val read: BigDecimal? = null,
     val lines: List<StatementLine> = emptyList()
-)
+) {
+    /** [read] less [total]: zero when the card was read whole, null when either is missing. */
+    val difference: BigDecimal?
+        get() = total?.let { read?.subtract(it) }
+}
 
 /**
  * One transaction, numbers as printed.

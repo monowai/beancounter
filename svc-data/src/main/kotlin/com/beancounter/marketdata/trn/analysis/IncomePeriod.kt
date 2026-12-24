@@ -11,7 +11,7 @@ data class IncomePeriod(
     val months: Int
 ) {
     init {
-        require(months > 0) { "months must be positive, was $months" }
+        require(months in 1..MAX_MONTHS) { "months must be from 1 to $MAX_MONTHS, was $months" }
     }
 
     /** Every calendar month touched: one more than [months] when the period starts part way through one. */
@@ -22,6 +22,9 @@ data class IncomePeriod(
                 .toList()
 
     companion object {
+        /** Fifty years: past any real history, and a bound on the size of a report. */
+        const val MAX_MONTHS = 600
+
         /**
          * The [months] months up to and including [end]. Counted from the day after it, so a period
          * ending on the last of a month starts on the first of one, however long either month is.
@@ -35,7 +38,11 @@ data class IncomePeriod(
 
 /** The period a caller asks an income report for. */
 data class IncomeWindow(
-    @field:Schema(description = "Number of months to include.", example = "12", defaultValue = "12")
+    @field:Schema(
+        description = "Number of months to include, up to ${IncomePeriod.MAX_MONTHS}.",
+        example = "12",
+        defaultValue = "12"
+    )
     val months: Int = 12,
     @field:Schema(
         type = "string",

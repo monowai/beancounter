@@ -229,7 +229,7 @@ class IncomeAnalysisServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["months=0", "months=-1", "months=abc", "endMonth=2024-13", "endMonth=June"])
+    @ValueSource(strings = ["months=0", "months=-1", "months=601", "months=abc", "endMonth=2024-13", "endMonth=June"])
     fun `should reject a window that is not one`(window: String) {
         ask(LocalDate.of(2026, 10, 20), "&$window").andExpect(status().isBadRequest)
     }

@@ -106,12 +106,16 @@ data class TransactionSummaryResponse(
 )
 
 /**
- * Response for monthly income report. [averageIncome] is [totalIncome] spread over
- * every month of the period, paid or not.
+ * Response for monthly income report, for the days [startDate] to [endDate], both
+ * included. [months] are the calendar months those days fall in, so the first and last
+ * may be part months. [averageIncome] is [totalIncome] spread over the number of
+ * months asked for, paid or not.
  */
 data class MonthlyIncomeResponse(
     val startMonth: String,
     val endMonth: String,
+    val startDate: String,
+    val endDate: String,
     val currency: String,
     val totalIncome: BigDecimal,
     val averageIncome: BigDecimal,
@@ -130,17 +134,29 @@ data class IncomeContributor(
     val assetId: String,
     val assetCode: String,
     val assetName: String?,
-    var totalIncome: BigDecimal,
-    val percentage: BigDecimal = BigDecimal.ZERO
+    val totalIncome: BigDecimal,
+    val percentage: BigDecimal
 )
 
-/** [percentage] is this group's part of the report's total income, 0 to 100. */
+/** The [count] assets of a group its top contributors leave out; [percentage] is their part of the group's income. */
+data class OtherContributors(
+    val count: Int,
+    val totalIncome: BigDecimal,
+    val percentage: BigDecimal
+)
+
+/**
+ * [percentage] is this group's part of the report's total income, 0 to 100. [topContributors]
+ * and [otherContributors] together come to [totalIncome]; the latter is null when every
+ * asset is named.
+ */
 data class IncomeGroupData(
     val groupKey: String,
     val totalIncome: BigDecimal,
     val percentage: BigDecimal,
     val monthlyData: List<MonthlyIncomeData>,
-    val topContributors: List<IncomeContributor>
+    val topContributors: List<IncomeContributor>,
+    val otherContributors: OtherContributors? = null
 )
 
 /**

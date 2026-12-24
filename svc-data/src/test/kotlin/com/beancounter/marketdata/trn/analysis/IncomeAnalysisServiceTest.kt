@@ -12,21 +12,29 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils.Companion.getTestAsset
+import com.beancounter.common.utils.BcJson.Companion.objectMapper
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.classification.ClassificationService
 import com.beancounter.marketdata.fx.FxRateService
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.registration.SystemUserService
+import com.beancounter.marketdata.trn.MonthlyIncomeResponse
 import com.beancounter.marketdata.trn.TrnRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -62,7 +70,8 @@ class IncomeAnalysisServiceTest {
         currency: Currency,
         portfolioRate: String = "1",
         baseRate: String = "1",
-        code: String = "ABC"
+        code: String = "ABC",
+        tradeDate: LocalDate = LocalDate.of(2026, 10, 15)
     ) = Trn(
         trnType = TrnType.DIVI,
         asset = getTestAsset(Market("US"), code),
@@ -71,13 +80,16 @@ class IncomeAnalysisServiceTest {
         tradePortfolioRate = BigDecimal(portfolioRate),
         tradeBaseRate = BigDecimal(baseRate),
         portfolio = portfolio,
-        tradeDate = LocalDate.of(2026, 10, 15)
+        tradeDate = tradeDate
     )
 
     private fun held(vararg trns: Trn) {
         whenever(
             trnRepository.findIncomeByPortfoliosAndDateRange(any(), any(), any(), any())
-        ).thenReturn(trns.toList())
+        ).thenAnswer { call ->
+            val dates = call.getArgument<LocalDate>(1)..call.getArgument<LocalDate>(2)
+            trns.filter { it.tradeDate in dates }
+        }
     }
 
     private fun todayRate(
@@ -94,7 +106,11 @@ class IncomeAnalysisServiceTest {
         )
     }
 
-    private fun report(currency: String) = service.getMonthlyIncome(1, endMonth, listOf("pf"), "assetClass", currency)
+    private fun report(
+        currency: String,
+        months: Int = 1,
+        groupBy: String = "assetClass"
+    ) = service.getMonthlyIncome(IncomePeriod.ending(endMonth.atEndOfMonth(), months), listOf("pf"), groupBy, currency)
 
     @Test
     fun `should convert with the rate recorded on the trn when asked for portfolio currency`() {
@@ -178,10 +194,75 @@ class IncomeAnalysisServiceTest {
     fun `should average income over every month of the period, paid or not`() {
         held(income("100", sgd))
 
-        val result = service.getMonthlyIncome(12, endMonth, listOf("pf"), "assetClass", "SGD")
+        val result = report("SGD", months = 12)
 
         assertThat(result.totalIncome).isEqualByComparingTo("100")
         assertThat(result.averageIncome).isEqualByComparingTo("8.33")
+    }
+
+    private fun askedOn(
+        today: LocalDate,
+        window: String
+    ): MonthlyIncomeResponse {
+        val dateUtils = mock<DateUtils>()
+        whenever(dateUtils.date).thenReturn(today)
+        val body =
+            MockMvcBuilders
+                .standaloneSetup(TrnAnalysisController(mock<TrnAnalysisService>(), service, dateUtils))
+                .build()
+                .perform(get("/trns/income/monthly?portfolioIds=pf&currency=SGD$window"))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+        return objectMapper.readValue(body, MonthlyIncomeResponse::class.java)
+    }
+
+    @Test
+    fun `should count twelve months back from today when asked to date`() {
+        held(
+            income("1", sgd, tradeDate = LocalDate.of(2025, 10, 20)),
+            income("10", sgd, tradeDate = LocalDate.of(2025, 10, 21)),
+            income("110", sgd, tradeDate = LocalDate.of(2026, 10, 20)),
+            income("1000", sgd, tradeDate = LocalDate.of(2026, 10, 21))
+        )
+
+        val result = askedOn(LocalDate.of(2026, 10, 20), "&toDate=true")
+
+        assertThat(result.startDate).isEqualTo("2025-10-21")
+        assertThat(result.endDate).isEqualTo("2026-10-20")
+        assertThat(result.totalIncome).isEqualByComparingTo("120")
+        // Thirteen calendar months are touched, but it is still twelve months of income.
+        assertThat(result.averageIncome).isEqualByComparingTo("10")
+        assertThat(result.months).hasSize(13)
+        assertThat(result.months.first().income).isEqualByComparingTo("10")
+        assertThat(result.months.last().income).isEqualByComparingTo("110")
+    }
+
+    @Test
+    fun `should report whole calendar months unless asked to date`() {
+        held(
+            income("10", sgd, tradeDate = LocalDate.of(2025, 10, 31)),
+            income("120", sgd, tradeDate = LocalDate.of(2026, 10, 31))
+        )
+
+        val result = askedOn(LocalDate.of(2026, 10, 20), "")
+
+        assertThat(result.startDate).isEqualTo("2025-11-01")
+        assertThat(result.endDate).isEqualTo("2026-10-31")
+        assertThat(result.totalIncome).isEqualByComparingTo("120")
+        assertThat(result.months).hasSize(12)
+    }
+
+    @ParameterizedTest
+    @CsvSource("2026-12-31, 2026-07-01", "2026-06-30, 2026-01-01", "2026-02-28, 2025-09-01")
+    fun `should cover whole months when today ends one`(
+        today: LocalDate,
+        start: LocalDate
+    ) {
+        val period = IncomePeriod.ending(today, 6)
+
+        assertThat(period.start).isEqualTo(start)
+        assertThat(period.calendarMonths).hasSize(6)
     }
 
     @Test
@@ -189,11 +270,12 @@ class IncomeAnalysisServiceTest {
         held(
             income("50", sgd, code = "AAA"),
             income("25", sgd, code = "BBB"),
-            income("130", usd, portfolioRate = "1", baseRate = "1", code = "CCC")
+            income("130", usd, code = "CCC")
         )
         todayRate(usd, sgd, "1.25")
 
-        val groups = service.getMonthlyIncome(1, endMonth, listOf("pf"), "currency", "SGD").groups
+        val groups =
+            report("SGD", groupBy = "currency").groups
 
         assertThat(groups.map { it.groupKey }).containsExactly("USD", "SGD")
         assertThat(groups[0].percentage).isEqualByComparingTo("68.42")
@@ -201,6 +283,27 @@ class IncomeAnalysisServiceTest {
         assertThat(groups[1].topContributors.map { it.percentage })
             .usingElementComparator(BigDecimal::compareTo)
             .containsExactly(BigDecimal("66.67"), BigDecimal("33.33"))
+    }
+
+    @Test
+    fun `should add up the payers past the ten named so a group reconciles`() {
+        held(*(1..12).map { income("$it", sgd, code = "A$it") }.toTypedArray())
+
+        val group = report("SGD").groups.single()
+
+        val others = checkNotNull(group.otherContributors)
+        assertThat(others.count).isEqualTo(2)
+        assertThat(others.totalIncome).isEqualByComparingTo("3")
+        assertThat(others.percentage).isEqualByComparingTo("3.85")
+        assertThat(group.topContributors.sumOf { it.totalIncome } + others.totalIncome)
+            .isEqualByComparingTo(group.totalIncome)
+    }
+
+    @Test
+    fun `should have no other payers when a group names them all`() {
+        held(*(1..10).map { income("$it", sgd, code = "A$it") }.toTypedArray())
+
+        assertThat(report("SGD").groups.single().otherContributors).isNull()
     }
 
     @Test

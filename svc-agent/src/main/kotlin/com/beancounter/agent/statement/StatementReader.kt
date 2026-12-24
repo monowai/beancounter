@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import tools.jackson.core.JacksonException
-import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.MonthDay
 import java.time.format.DateTimeFormatter
@@ -38,8 +37,8 @@ class UnreadableStatementException(
 /**
  * Turns a card statement into a [StatementProposal]. The model copies what is printed;
  * the arithmetic that needs no reading stays here: whole dates, the card's last four
- * digits, a credit's sign. Stateless: it keeps neither the statement nor the reply,
- * and logs neither.
+ * digits, a credit's sign, the check of a card against its printed total. Stateless: it
+ * keeps neither the statement nor the reply, and logs neither.
  */
 class StatementReader(
     private val model: StatementModel
@@ -128,7 +127,13 @@ class StatementReader(
                         )
                     ) {
                         cards.dropLast(1) +
-                            last.copy(subTotal = card.subTotal ?: last.subTotal, lines = last.lines + card.lines)
+                            last.copy(
+                                subTotal = card.subTotal ?: last.subTotal,
+                                previousBalance = last.previousBalance ?: card.previousBalance,
+                                payments = last.payments + card.payments,
+                                total = card.total ?: last.total,
+                                lines = last.lines + card.lines
+                            )
                     } else {
                         cards + card
                     }
@@ -138,11 +143,25 @@ class StatementReader(
     private fun card(
         card: CardReply,
         statementDate: LocalDate?
-    ) = StatementCard(
-        lastFour = lastFour(card),
-        subTotal = card.subTotal?.let(PrintedNumber::parse),
-        lines = card.lines.map { line(it, statementDate) }
-    )
+    ): StatementCard {
+        val lines = card.lines.map { line(it, statementDate) }
+        val total = card.total?.let(PrintedBalance::of)
+        return StatementCard(
+            lastFour = lastFour(card),
+            subTotal = card.subTotal?.let(PrintedNumber::parse),
+            total = total,
+            difference =
+                total?.let {
+                    PrintedBalance
+                        .closing(
+                            card.previousBalance,
+                            card.payments,
+                            lines
+                        )?.subtract(it)
+                },
+            lines = lines
+        )
+    }
 
     private fun lastFour(card: CardReply): String? = card.cardNumber?.let(StatementScrubber::lastFour)
 
@@ -159,18 +178,11 @@ class StatementReader(
             description = description,
             merchantKey = MerchantKey.of(description),
             amount = amount?.abs(),
-            credit = line.credit || isCredit(line.amount, amount),
+            credit = line.credit || PrintedBalance.isCredit(line.amount, amount),
             foreignCurrency = line.foreignCurrency?.uppercase(),
             foreignAmount = line.foreignAmount?.let(PrintedNumber::parse)
         )
     }
-
-    /** A credit printed as such: with a minus sign, or marked `CR`. */
-    private fun isCredit(
-        printed: String?,
-        amount: BigDecimal?
-    ): Boolean =
-        amount != null && (amount.signum() < 0 || printed.orEmpty().trim().endsWith(CREDIT_MARK, ignoreCase = true))
 
     /**
      * [printed] as a whole date: as it is when it carries its year, else in [statementDate]'s
@@ -209,6 +221,9 @@ class StatementReader(
     private data class CardReply(
         val cardNumber: String? = null,
         val subTotal: String? = null,
+        val previousBalance: String? = null,
+        val payments: List<String> = emptyList(),
+        val total: String? = null,
         val lines: List<LineReply> = emptyList()
     )
 
@@ -222,7 +237,6 @@ class StatementReader(
     )
 
     companion object {
-        private const val CREDIT_MARK = "CR"
         private const val BANK_ACCOUNT = "bank"
         private val DAY_MONTH: DateTimeFormatter = printed("d MMM")
         private val DAY_MONTH_YEAR: DateTimeFormatter = printed("d MMM uuuu")
@@ -235,7 +249,8 @@ class StatementReader(
             You read one page of a credit card statement. It may hold several cards. Reply with JSON only, in this shape:
             {"account": "card" | "bank" | null, "issuer": string | null, "statementDate": "YYYY-MM-DD" | null, "paymentDueDate": "YYYY-MM-DD" | null,
              "currency": string | null, "lastDate": string | null,
-             "cards": [{"cardNumber": string | null, "subTotal": string | null,
+             "cards": [{"cardNumber": string | null, "previousBalance": string | null, "payments": [string],
+                        "subTotal": string | null, "total": string | null,
                         "lines": [{"date": string, "description": string, "amount": string, "credit": boolean,
                                    "foreignCurrency": string | null, "foreignAmount": string | null}]}]}
             account is "card" when the page is from a credit card statement, "bank" when it is from a bank account (a current, savings or deposit account), and null when the page does not show which.
@@ -243,8 +258,12 @@ class StatementReader(
             One card for each card account on the page, in the order shown. cardNumber is the card number as shown: a page of text shows it masked, XXXX and the last four digits.
             A page may start with transactions that carry on a card from an earlier page, before any card heading: give them as a card with no cardNumber.
             subTotal is the printed total of that card's new transactions, not its balance or the amount due; leave it out when the page does not print it.
-            A page with no transactions gives no cards.
-            One line for each new transaction of the card, in the order shown: purchases, refunds, fees and interest.
+            previousBalance is the balance the card starts from, as printed, with "CR" when it is printed as a credit.
+            payments is the amount of each payment printed between the previous balance and the first new transaction, such as an autopay, a transfer or an offset with points, as printed. Leave it out when there is none. A credit printed after the transactions, such as a cashback, a refund or a fee reversal, is a line and never a payment.
+            total is the card's closing balance, printed after its last transaction, with "CR" when it is printed as a credit. It is not the sub-total, and not the grand total of all the cards.
+            A page that only ends a card from an earlier page, with its total and no transaction, gives that total as a card with no cardNumber and no lines.
+            Any other page with no transactions gives no cards.
+            One line for each new transaction of the card, in the order shown: purchases, refunds, fees and interest, and every charge or credit printed after the sub-total or at the top of the page.
             Never a line for the previous balance, a payment to the card, an autopay, a sub-total or a total.
             date is the transaction date exactly as printed, for example "15 OCT". Where lines are grouped under a date heading, a line's date is its heading's date.
             lastDate is the last date heading printed on the page, as printed, even when no transaction follows it on this page. A line at the top of the page, before any date heading, has no date. description is the merchant text as printed on that line, on one line.

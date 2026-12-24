@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestClient
-import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -23,8 +22,7 @@ import java.time.Duration
  *   ./gradlew :svc-agent:test --tests '*LiveStatementEvaluation'
  * ```
  *
- * It fails when a card's lines do not add up to its printed sub-total: the check svc-retire makes
- * before it records anything. The proposal is written to `STATEMENT_REPORT` for a person to read.
+ * It fails when a card that prints its balances does not come to its printed total. The proposal is written to `STATEMENT_REPORT` for a person to read.
  */
 @EnabledIfEnvironmentVariable(named = "STATEMENT_LIVE", matches = "true")
 class LiveStatementEvaluation {
@@ -61,7 +59,7 @@ class LiveStatementEvaluation {
         )
 
     @Test
-    fun `should read a real statement whose lines add up to each card's printed total`() {
+    fun `should read a real statement that comes to each card's printed total`() {
         val statement = Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))
         val document = checkNotNull(StatementDocument.of(statement, consent = true))
 
@@ -74,13 +72,8 @@ class LiveStatementEvaluation {
                 BcJson.objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(proposal)
             )
         }
-        proposal.cards.filter { it.subTotal != null }.forEach { card ->
-            val read =
-                card.lines.sumOf { line ->
-                    line.amount?.let { if (line.credit) it.negate() else it }
-                        ?: BigDecimal.ZERO
-                }
-            assertThat(read).`as`("card ${card.lastFour}").isEqualByComparingTo(card.subTotal)
+        proposal.cards.forEach { card ->
+            card.difference?.let { assertThat(it).`as`("card ${card.lastFour}").isEqualByComparingTo("0") }
         }
     }
 }

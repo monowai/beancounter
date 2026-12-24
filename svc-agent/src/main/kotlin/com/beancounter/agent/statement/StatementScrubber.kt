@@ -46,6 +46,7 @@ object StatementScrubber {
         Regex("""\b(?:MON|TUE|TUES|WED|THU|THUR|THURS|FRI|SAT|SUN)(?:DAY)?\b,?""", RegexOption.IGNORE_CASE)
     private val LETTER = Regex("""\p{L}""")
     private val AMOUNT = Regex("""\d\.\d{2}\b""")
+    private val CARD = Regex("""\bCARD\b""", RegexOption.IGNORE_CASE)
     private val MASKED = Regex("""$MASK\d{$LAST_FOUR}""")
 
     /** Words of letters alone printed just before a masked number, other than a month: a card's embossed name. */
@@ -69,6 +70,12 @@ object StatementScrubber {
     /** [text] with each card or account number masked to its last four, each email and identity number gone. */
     fun numbersMasked(text: String): String =
         NUMBER.replace(text.replace(IDENTITY, "")) { maskedNumber(it.value) }.replace(EMAIL, "")
+
+    fun printsAmount(line: String): Boolean = AMOUNT.containsMatchIn(line)
+
+    /** A scrubbed line that starts a card: it names a card and prints its masked number, and no amount. */
+    fun isCardHeading(line: String): Boolean =
+        CARD.containsMatchIn(line) && MASKED.containsMatchIn(line) && !printsAmount(line)
 
     private fun masked(line: String): String {
         val numbered = numbersMasked(line)

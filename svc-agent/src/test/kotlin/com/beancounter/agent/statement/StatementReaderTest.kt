@@ -32,7 +32,16 @@ class StatementReaderTest {
         assertThat(seen.single().second).isSameAs(page)
         assertThat(
             seen.single().first
-        ).contains("statementDate", "subTotal", "foreignAmount", "credit", "leave out a field")
+        ).contains(
+            "statementDate",
+            "subTotal",
+            "previousBalance",
+            "payments",
+            "\"total\": string",
+            "foreignAmount",
+            "credit",
+            "leave out a field"
+        )
     }
 
     @Test
@@ -174,6 +183,60 @@ class StatementReaderTest {
                 .single()
                 .subTotal
         ).isEqualByComparingTo("1234.50")
+    }
+
+    /** The one card of a reply printing [balances] around a purchase of 20.00 and a cashback of 4.10. */
+    private fun checked(balances: String) =
+        replying(
+            """{"statementDate":"2027-01-15","cards":[{$balances,"subTotal":"20.00","lines":[
+               {"date":"02 JAN","description":"SHOP","amount":"20.00"},
+               {"date":"03 JAN","description":"CASHBACK","amount":"4.10 CR"}]}]}"""
+        ).read(text).cards.single()
+
+    @Test
+    fun `should find no difference when balance, payments and every line come to the printed total`() {
+        val card = checked(""""previousBalance":"1,100.00","payments":["18.50 CR","1,081.50"],"total":"15.90"""")
+
+        assertThat(card.total).isEqualByComparingTo("15.90")
+        assertThat(card.difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should give how far the card as read is above or below its printed total`() {
+        assertThat(checked(""""previousBalance":"0.00","total":"11.80"""").difference).isEqualByComparingTo("4.10")
+        assertThat(checked(""""previousBalance":"0.00","total":"20.00"""").difference).isEqualByComparingTo("-4.10")
+    }
+
+    @Test
+    fun `should take a balance or total printed CR as money owed to the card holder`() {
+        val card = checked(""""previousBalance":"20.00 CR","total":"4.10 CR"""")
+
+        assertThat(card.total).isEqualByComparingTo("-4.10")
+        assertThat(card.difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should not check a card that prints no previous balance or no total`() {
+        assertThat(checked(""""total":"15.90"""").difference).isNull()
+        assertThat(checked(""""previousBalance":"0.00"""").difference).isNull()
+    }
+
+    @Test
+    fun `should check a card over every page it runs onto`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            StatementReader { _, page ->
+                if (page === first) {
+                    """{"statementDate":"2027-01-15","cards":[{"cardNumber":"4000 1111 2222 3333",
+                       "previousBalance":"50.00","payments":["30.00 CR"],"lines":[$shop]}]}"""
+                } else {
+                    """{"cards":[{"payments":["20.00 CR"],"total":"1.00","lines":[]}]}"""
+                }
+            }
+
+        val card = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).cards.single()
+
+        assertThat(card.difference).isEqualByComparingTo("0")
     }
 
     @Test

@@ -1,11 +1,14 @@
 package com.beancounter.marketdata.trn.analysis
 
 import com.beancounter.common.model.Trn
+import com.beancounter.common.utils.MathUtils.Companion.divide
+import com.beancounter.common.utils.percentOf
 import com.beancounter.marketdata.trn.AssetMetaData
 import com.beancounter.marketdata.trn.IncomeContributor
 import com.beancounter.marketdata.trn.IncomeGroupData
 import com.beancounter.marketdata.trn.MonthlyIncomeData
 import com.beancounter.marketdata.trn.MonthlyIncomeResponse
+import com.beancounter.marketdata.trn.OtherContributors
 import java.math.BigDecimal
 import java.time.YearMonth
 
@@ -20,15 +23,12 @@ internal const val UNKNOWN_GROUP = "Unknown"
  * already in [currency].
  */
 class MonthlyIncomeTally(
-    private val period: ClosedRange<YearMonth>,
+    private val period: IncomePeriod,
     private val groupBy: String,
     private val currency: String,
     private val assetMetaData: Map<String, AssetMetaData>
 ) {
-    private val months: List<YearMonth> =
-        generateSequence(period.start) { it.plusMonths(1) }
-            .takeWhile { !it.isAfter(period.endInclusive) }
-            .toList()
+    private val months: List<YearMonth> = period.calendarMonths
     private val monthlyTotals = months.associateWith { BigDecimal.ZERO }.toMutableMap()
     private val groups = mutableMapOf<String, GroupAggregation>()
 
@@ -36,7 +36,7 @@ class MonthlyIncomeTally(
         val groupKey: String,
         var totalIncome: BigDecimal = BigDecimal.ZERO,
         val monthlyData: MutableList<MonthlyIncomeData>,
-        val assetIncomes: MutableMap<String, IncomeContributor> = mutableMapOf()
+        val assetIncomes: MutableMap<String, BigDecimal> = mutableMapOf()
     )
 
     fun add(
@@ -66,11 +66,7 @@ class MonthlyIncomeTally(
                 MonthlyIncomeData(existingData.yearMonth, existingData.income.add(amount))
         }
 
-        val assetContrib =
-            groupAgg.assetIncomes.getOrPut(assetId) {
-                IncomeContributor(assetId, meta?.code ?: assetId, meta?.name, BigDecimal.ZERO)
-            }
-        assetContrib.totalIncome = assetContrib.totalIncome.add(amount)
+        groupAgg.assetIncomes.merge(assetId, amount, BigDecimal::add)
     }
 
     fun toResponse(): MonthlyIncomeResponse {
@@ -80,26 +76,54 @@ class MonthlyIncomeTally(
         val groupIncomeList =
             groups.values
                 .map { agg ->
+                    val contributors = agg.assetIncomes.entries.sortedByDescending { it.value }
                     IncomeGroupData(
                         groupKey = agg.groupKey,
                         totalIncome = agg.totalIncome,
+                        percentage = percentOf(agg.totalIncome, totalIncome),
                         monthlyData = agg.monthlyData,
                         topContributors =
-                            agg.assetIncomes.values
-                                .sortedByDescending { it.totalIncome }
+                            contributors
                                 .take(TOP_CONTRIBUTORS_LIMIT)
+                                .map { (assetId, income) -> contributor(assetId, income, agg.totalIncome) },
+                        otherContributors =
+                            othersOf(
+                                contributors.drop(TOP_CONTRIBUTORS_LIMIT).map { it.value },
+                                agg.totalIncome
+                            )
                     )
                 }.sortedByDescending { it.totalIncome }
 
         return MonthlyIncomeResponse(
-            startMonth = period.start.toString(),
-            endMonth = period.endInclusive.toString(),
+            startMonth = YearMonth.from(period.start).toString(),
+            endMonth = YearMonth.from(period.end).toString(),
+            startDate = period.start.toString(),
+            endDate = period.end.toString(),
             currency = currency,
             totalIncome = totalIncome,
+            averageIncome = divide(totalIncome, period.months.toBigDecimal()),
             groupBy = groupBy,
             months = monthlyDataList,
             groups = groupIncomeList
         )
+    }
+
+    private fun contributor(
+        assetId: String,
+        income: BigDecimal,
+        groupIncome: BigDecimal
+    ): IncomeContributor {
+        val meta = assetMetaData[assetId]
+        return IncomeContributor(assetId, meta?.code ?: assetId, meta?.name, income, percentOf(income, groupIncome))
+    }
+
+    private fun othersOf(
+        incomes: List<BigDecimal>,
+        groupIncome: BigDecimal
+    ): OtherContributors? {
+        if (incomes.isEmpty()) return null
+        val income = incomes.sumOf { it }
+        return OtherContributors(incomes.size, income, percentOf(income, groupIncome))
     }
 
     private fun groupKey(

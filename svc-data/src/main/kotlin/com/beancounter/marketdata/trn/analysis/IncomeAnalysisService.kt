@@ -13,7 +13,6 @@ import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDate
-import java.time.YearMonth
 
 /**
  * Income reporting: the user's settled income trns, grouped and totalled by month.
@@ -31,7 +30,7 @@ class IncomeAnalysisService(
     private val log = LoggerFactory.getLogger(IncomeAnalysisService::class.java)
 
     /**
-     * Monthly income for the current user over the [months] ending at [endMonth].
+     * Monthly income for the current user over [period].
      *
      * @param portfolioIds portfolios to scope to; empty means all the user's portfolios
      * @param groupBy "assetClass" (public API name for AccountingType category), "sector",
@@ -39,17 +38,15 @@ class IncomeAnalysisService(
      * @param targetCurrency currency code every amount in the report is expressed in
      */
     fun getMonthlyIncome(
-        months: Int,
-        endMonth: YearMonth,
+        period: IncomePeriod,
         portfolioIds: List<String>,
         groupBy: String,
         targetCurrency: String
     ): MonthlyIncomeResponse {
-        val startMonth = endMonth.minusMonths((months - 1).toLong())
-        val transactions = fetchIncomeTransactions(portfolioIds, startMonth.atDay(1), endMonth.atEndOfMonth())
+        val transactions = fetchIncomeTransactions(portfolioIds, period.start, period.end)
         val tally =
             MonthlyIncomeTally(
-                startMonth..endMonth,
+                period,
                 groupBy,
                 targetCurrency,
                 buildAssetMetaData(transactions.toList(), groupBy)
@@ -100,7 +97,7 @@ class IncomeAnalysisService(
             val asset = assets[assetId]
             AssetMetaData(
                 assetId = assetId,
-                code = asset?.code ?: assetId,
+                code = asset?.displayCode ?: assetId,
                 name = asset?.name,
                 category = asset?.category ?: UNKNOWN_GROUP,
                 marketCode = asset?.marketCode ?: UNKNOWN_GROUP,

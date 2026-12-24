@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.media.ExampleObject
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.springdoc.core.annotations.ParameterObject
 import org.springframework.http.MediaType
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.CrossOrigin
@@ -20,7 +21,6 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import java.time.YearMonth
 
 /**
  * Controller for transaction analysis and reporting endpoints.
@@ -244,7 +244,11 @@ class TrnAnalysisController(
                                 {
                                   "startMonth": "2024-01",
                                   "endMonth": "2024-12",
+                                  "startDate": "2024-01-01",
+                                  "endDate": "2024-12-31",
+                                  "currency": "USD",
                                   "totalIncome": 5000.00,
+                                  "averageIncome": 416.67,
                                   "groupBy": "assetClass",
                                   "months": [
                                     {"yearMonth": "2024-01", "income": 400.00},
@@ -254,12 +258,13 @@ class TrnAnalysisController(
                                     {
                                       "groupKey": "Equity",
                                       "totalIncome": 1200.00,
+                                      "percentage": 24.00,
                                       "monthlyData": [
                                         {"yearMonth": "2024-01", "income": 100.00}
                                       ],
                                       "topContributors": [
-                                        {"assetId": "abc123", "assetCode": "AAPL", "assetName": "Apple Inc.", "totalIncome": 500.00},
-                                        {"assetId": "def456", "assetCode": "MSFT", "assetName": "Microsoft Corp", "totalIncome": 400.00}
+                                        {"assetId": "abc123", "assetCode": "AAPL", "assetName": "Apple Inc.", "totalIncome": 500.00, "percentage": 41.67},
+                                        {"assetId": "def456", "assetCode": "MSFT", "assetName": "Microsoft Corp", "totalIncome": 400.00, "percentage": 33.33}
                                       ]
                                     }
                                   ]
@@ -273,14 +278,7 @@ class TrnAnalysisController(
         ]
     )
     fun getMonthlyIncome(
-        @Parameter(
-            description = "Number of months to include. Defaults to 12.",
-            example = "12"
-        ) @RequestParam(required = false, defaultValue = "12") months: Int,
-        @Parameter(
-            description = "End month in YYYY-MM format. Defaults to current month.",
-            example = "2024-12"
-        ) @RequestParam(required = false) endMonth: String?,
+        @ParameterObject window: IncomeWindow,
         @Parameter(
             description = "Comma-separated portfolio IDs to scope. Empty = all user's portfolios.",
             example = "portfolio-1,portfolio-2"
@@ -294,13 +292,12 @@ class TrnAnalysisController(
             example = "USD"
         ) @RequestParam(required = true) currency: String
     ): MonthlyIncomeResponse {
-        val end =
-            if (endMonth != null) {
-                YearMonth.parse(endMonth)
-            } else {
-                YearMonth.now(dateUtils.zoneId)
-            }
         val portfolioIdList = portfolioIds?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
-        return incomeAnalysisService.getMonthlyIncome(months, end, portfolioIdList, groupBy, currency)
+        return incomeAnalysisService.getMonthlyIncome(
+            window.period(dateUtils.date),
+            portfolioIdList,
+            groupBy,
+            currency
+        )
     }
 }

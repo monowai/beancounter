@@ -13,22 +13,30 @@ internal object StatementMatcher {
     /** A bank can post a payment some days after the date it was entered with. */
     const val WINDOW_DAYS = 7L
 
+    /** How many days off an entry may be, the line's own date first. */
+    private val REACHES = listOf(0L, WINDOW_DAYS)
+
     /** Each of [lines] with what it matched, in the order given. */
     fun match(
         lines: List<ShownLine>,
         entries: List<AccountEntry>
     ): List<Matched> {
         val free = entries.toMutableList()
-        val matched = mutableMapOf<ShownLine, Matched>()
-        for (days in listOf(0L, WINDOW_DAYS)) {
-            for (line in lines - matched.keys) {
-                val found = exact(line, free, days) ?: continue
-                matched[line] = found
-                // One entry is certain, so it is this line's only.
-                found.entries.singleOrNull()?.let(free::remove)
+        val sure = mutableMapOf<ShownLine, Matched>()
+        // An entry one line takes can leave another line only one to be, so go again until none is taken.
+        do {
+            val before = sure.size
+            for (days in REACHES) {
+                for (line in lines - sure.keys) {
+                    val found = exact(line, free, days)?.takeIf { it.match != LineMatch.CHOOSE } ?: continue
+                    sure[line] = found
+                    free.removeAll(found.entries)
+                }
             }
+        } while (sure.size > before)
+        return lines.map { line ->
+            sure[line] ?: REACHES.firstNotNullOfOrNull { exact(line, free, it) } ?: unmatched(line, free)
         }
-        return lines.map { matched[it] ?: unmatched(it, free) }
     }
 
     private fun exact(

@@ -18,6 +18,7 @@ class AccountStatementService(
         StatementRules.checkCurrency(shown.currency, payslipAccess.accountCurrency(portfolio, shown.cashAssetId))
         StatementRules.check(shown.lines.map { it.id }, shown.lines.map { it.amount })
         val closing = StatementRules.closingDate(shown.closingDate, shown.lines.map { it.date })
+        StatementRules.checkPast(shown.lines.map { it.date } + closing)
         // An entry can sit a few days after the line it is, so past the closing date too.
         val until = closing.plusDays(StatementMatcher.WINDOW_DAYS)
         val (settled, proposed) =

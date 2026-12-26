@@ -170,6 +170,7 @@ class AccountStatementTest {
         fun preview(
             vararg lines: Map<String, Any?>,
             closingBalance: String? = null,
+            closingDate: LocalDate = closing,
             currency: String = SGD.code,
             expect: ResultMatcher = status().isOk
         ): JsonNode =
@@ -181,7 +182,7 @@ class AccountStatementTest {
                     "cashAssetId" to bank.id,
                     "lines" to lines.toList(),
                     "closingBalance" to closingBalance,
-                    "closingDate" to closing.toString(),
+                    "closingDate" to closingDate.toString(),
                     "currency" to currency
                 ),
                 expect
@@ -358,6 +359,34 @@ class AccountStatementTest {
 
         assertThat(preview.match("1")).isEqualTo("CHOOSE")
         assertThat(preview.candidates("1")).hasSize(2)
+    }
+
+    @Test
+    fun `should not offer a line the entry another line is sure to be`() {
+        val holder = Holder("ast-claimed")
+        val earlier = holder.entry(TrnType.WITHDRAWAL, "40", day(12), TrnStatus.PROPOSED)
+        holder.entry(TrnType.WITHDRAWAL, "40", day(9), TrnStatus.PROPOSED)
+
+        // Lines 1 and 2 are near both entries; line 3 is near the later one only.
+        val preview =
+            holder.preview(line("1", "40.00", day(10)), line("2", "40.00", day(10)), line("3", "40.00", day(3)))
+
+        assertThat(preview.match("3")).isEqualTo("SETTLES")
+        assertThat(preview.match("1")).isEqualTo("SETTLES")
+        assertThat(preview.candidates("1").map { it.path("trnId").asString() }).containsExactly(earlier.id)
+        assertThat(preview.match("2")).describedAs("both entries are taken").isEqualTo("NEW")
+    }
+
+    @Test
+    fun `should find two equal payments each their own recorded entry`() {
+        val holder = Holder("ast-equal")
+        holder.entry(TrnType.WITHDRAWAL, "4.50", day(4))
+        holder.entry(TrnType.WITHDRAWAL, "4.50", day(4))
+
+        val preview =
+            holder.preview(line("1", "4.50", day(4)), line("2", "4.50", day(4)), line("3", "4.50", day(4)))
+
+        assertThat(listOf("1", "2", "3").map { preview.match(it) }).containsExactly("RECORDED", "RECORDED", "NEW")
     }
 
     @Test
@@ -546,6 +575,29 @@ class AccountStatementTest {
         )
 
         assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should not let two lines settle one payslip`() {
+        val holder = Holder("ast-pay-twice")
+        holder.payslip(day(3))
+        val salary = line("1", "8500.00", day(3), credit = true, salary = true)
+        val settles = salary + holder.preview(salary).payslip("1")
+
+        holder.commit(settles, settles + ("id" to "2"), expect = status().isBadRequest)
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+        assertThat(holder.trns(TrnStatus.PROPOSED)).hasSize(4)
+    }
+
+    @Test
+    fun `should refuse to preview a statement dated in the future`() {
+        val holder = Holder("ast-future")
+
+        val toCome = dateUtils.date.plusDays(3)
+
+        holder.preview(line("1", "40.00", toCome), expect = status().isBadRequest)
+        holder.preview(line("1", "40.00", day(1)), closingDate = toCome, expect = status().isBadRequest)
     }
 
     @Test

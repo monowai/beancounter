@@ -37,7 +37,7 @@ enum class StatementKind {
  * scan or a photo. Of a PDF with text, only the first page (where the statement date is
  * printed) and the pages that print a transaction are kept: the points tables, terms and
  * offers a bank adds are never sent, and each page is scrubbed as its [StatementKind] needs
- * ([StatementScrubber.scrub], [StatementScrubber.scrubBank]). A card carried over from the page
+ * ([StatementScrubber.scrub]). A card carried over from the page
  * before is a page of its own, so its figures are not read with those of the next card. An image
  * cannot be scrubbed: it is sent whole, so it is made only with the user's consent. Held in
  * memory for one read and never stored.
@@ -106,16 +106,11 @@ class StatementDocument(
             texts: List<String>,
             kind: StatementKind
         ): List<String> =
-            when (kind) {
-                StatementKind.CARD -> {
-                    texts
-                        .map(StatementScrubber::scrub)
-                        .flatMapIndexed { page, text -> if (page == 0) listOf(text) else parted(text) }
+            texts
+                .map { StatementScrubber.scrub(it, kind) }
+                .flatMapIndexed { page, text ->
+                    if (page == 0 || kind == StatementKind.BANK) listOf(text) else parted(text)
                 }
-                StatementKind.BANK -> {
-                    texts.map(StatementScrubber::scrubBank)
-                }
-            }
 
         private fun texts(document: PDDocument): List<String> {
             val stripper = PDFTextStripper().apply { sortByPosition = true }

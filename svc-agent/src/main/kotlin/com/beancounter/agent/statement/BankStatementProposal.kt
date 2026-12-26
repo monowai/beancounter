@@ -28,16 +28,18 @@ data class BankStatementProposal(
  * @property currency ISO code of the account
  * @property closingBalance the printed closing balance, else the balance after the latest line;
  * negative when overdrawn
- * @property read the opening balance and every line; null when no opening balance is printed
  */
 data class BankAccount(
     val lastFour: String? = null,
     val currency: String? = null,
     val openingBalance: BigDecimal? = null,
     val closingBalance: BigDecimal? = null,
-    val read: BigDecimal? = null,
     val lines: List<BankLine> = emptyList()
 ) {
+    /** The opening balance and every line; null when no opening balance is printed. */
+    val read: BigDecimal?
+        get() = openingBalance?.let { it + lines.sumOf(BalanceDirections::moved) }
+
     /** [read] less [closingBalance]: zero when the account was read whole, null when either is missing. */
     val difference: BigDecimal?
         get() = closingBalance?.let { read?.subtract(it) }

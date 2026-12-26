@@ -32,17 +32,15 @@ object StatementDates {
         printed: List<String?>,
         statementDate: LocalDate?
     ): List<LocalDate?> {
-        val dates = printed.map { text -> text?.trim()?.let { named(it, statementDate) } }
-        val figures =
-            printed.mapIndexedNotNull { i, text -> text?.takeIf { dates[i] == null }?.trim()?.replace(SEPARATOR, "/") }
+        val figures = printed.map { it?.trim()?.replace(SEPARATOR, "/") }
         val monthFirst =
-            figures.any {
+            figures.filterNotNull().any {
                 DAY_FIRST.date(it, statementDate) == null &&
                     MONTH_FIRST.date(it, statementDate) != null
             }
         val format = if (monthFirst) MONTH_FIRST else DAY_FIRST
-        return printed.mapIndexed { i, text ->
-            dates[i] ?: text?.trim()?.replace(SEPARATOR, "/")?.let { format.date(it, statementDate) }
+        return printed.zip(figures) { text, figure ->
+            text?.let { named(it.trim(), statementDate) } ?: figure?.let { format.date(it, statementDate) }
         }
     }
 

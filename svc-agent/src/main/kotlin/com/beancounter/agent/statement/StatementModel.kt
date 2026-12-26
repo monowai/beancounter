@@ -28,12 +28,13 @@ fun interface StatementModel {
  * The model's reply to [instruction] about each page of [document], all asked at once, in page
  * order.
  *
- * @throws UnreadableStatementException when a reply is not a [type]
+ * @throws UnreadableStatementException when a reply is not a [type], naming [what] was expected
  */
 internal fun <T : Any> StatementModel.readPages(
     instruction: String,
     document: StatementDocument,
-    type: Class<T>
+    type: Class<T>,
+    what: String
 ): List<T> =
     runBlockingTraced(Dispatchers.IO) {
         document.pages
@@ -42,7 +43,7 @@ internal fun <T : Any> StatementModel.readPages(
                     try {
                         BcJson.objectMapper.readValue(withoutCodeFence(read(instruction, page)), type)
                     } catch (e: JacksonException) {
-                        throw UnreadableStatementException("The statement could not be read as transactions", e)
+                        throw UnreadableStatementException("The statement could not be read as $what", e)
                     }
                 }
             }.awaitAll()

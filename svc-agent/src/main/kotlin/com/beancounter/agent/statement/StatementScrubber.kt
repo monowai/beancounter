@@ -9,11 +9,17 @@ package com.beancounter.agent.statement
  * reads like a date (10/12) keeps its line only when the line is nothing but a date. Off a line
  * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
  * beside a heading, and the words printed before a masked number, as a card's embossed name is.
- * A bank account page also keeps the lines printed under each transaction ([scrubBank]).
+ * A bank prints the payee under the transaction, so a [StatementKind.BANK] page also keeps up to
+ * [CONTINUED] lines after one, without a titled name. They end at a heading, a balance or a line of
+ * an address, so an address block is kept neither before the first transaction nor after the last.
+ * A name with no title straight under a transaction reads as its payee, and is kept.
  */
 object StatementScrubber {
-    /** An amount with cents, and the mark a credit can print against it. */
-    private const val CENTS = """\d\.\d{2}(?i:${PrintedBalance.CREDIT_MARK})?\b"""
+    private const val MARK =
+        "${PrintedBalance.CREDIT_MARK}|${PrintedBalance.DEBIT_MARK}|${PrintedBalance.OVERDRAFT_MARK}"
+
+    /** An amount with cents, and the mark that can be printed against it. */
+    private const val CENTS = """\d\.\d{2}(?i:$MARK)?\b"""
 
     /** A line that starts with a date (15 OCT, 15/10, 2026-10-15) and prints an amount with cents. */
     val TRANSACTION =
@@ -85,35 +91,25 @@ object StatementScrubber {
     /** A line is sent when it prints one of these; the name and address block prints none. */
     private val NEEDED = listOf(AMOUNT, DATE, MASKED, HEADING)
 
-    fun scrub(text: String): String =
-        text
-            .lines()
-            .map(::masked)
-            .filter(::isNeeded)
-            .joinToString("\n")
-
-    /**
-     * A bank account page's text, scrubbed. A bank prints the payee under the transaction, so up to
-     * [CONTINUED] lines after one are kept too, without a titled name. They end at a heading, a
-     * balance or a line of an address, so an address block is kept neither before the first
-     * transaction nor after the last. A name with no title straight under a transaction reads as
-     * its payee, and is kept.
-     */
-    fun scrubBank(text: String): String {
+    fun scrub(
+        text: String,
+        kind: StatementKind = StatementKind.CARD
+    ): String {
+        val continuing = if (kind == StatementKind.BANK) CONTINUED else 0
         val kept = mutableListOf<String>()
         var started = false
         var left = 0
         text.lines().map { numbersMasked(it).trim() }.forEach { line ->
             val transaction = TRANSACTION.containsMatchIn(line)
-            val ends = BALANCE.containsMatchIn(line) || (!transaction && NOT_PAYEE.any { it.containsMatchIn(line) })
+            val ends = endsPayee(line, transaction)
             val continued = left > 0 && !ends && !transaction
-            val scrubbed = if (continued) line.replace(TITLED_NAME, "").trim() else masked(line)
+            val scrubbed = if (continued) line.replace(TITLED_NAME, "").trim() else namesRemoved(line)
             if (continued || isNeeded(scrubbed)) kept += scrubbed
             started = started || transaction
             left =
                 when {
                     ends -> 0
-                    started && printsAmount(line) -> CONTINUED
+                    started && printsAmount(line) -> continuing
                     else -> left - 1
                 }
         }
@@ -134,11 +130,18 @@ object StatementScrubber {
     fun isCardHeading(line: String): Boolean =
         CARD.containsMatchIn(line) && MASKED.containsMatchIn(line) && !printsAmount(line)
 
-    private fun masked(line: String): String {
-        val numbered = numbersMasked(line)
-        if (TRANSACTION.containsMatchIn(numbered)) return numbered.trim()
-        return numbered.replace(TITLED_NAME, "").replace(BEFORE_MASKED, "").trim()
-    }
+    /** Nothing under [line] is a payee: it is a balance, a heading or an address. */
+    private fun endsPayee(
+        line: String,
+        transaction: Boolean
+    ): Boolean = BALANCE.containsMatchIn(line) || (!transaction && NOT_PAYEE.any { it.containsMatchIn(line) })
+
+    private fun namesRemoved(line: String): String =
+        if (TRANSACTION.containsMatchIn(line)) {
+            line
+        } else {
+            line.replace(TITLED_NAME, "").replace(BEFORE_MASKED, "").trim()
+        }
 
     private fun maskedNumber(number: String): String {
         if (number.count { it != ' ' && it != '-' } < NUMBER_LENGTH) return number

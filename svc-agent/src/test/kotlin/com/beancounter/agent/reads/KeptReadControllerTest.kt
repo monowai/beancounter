@@ -196,7 +196,7 @@ class KeptReadControllerTest {
     fun `should keep a bank statement read and answer it with each line's kind and category`() {
         answerWith { instruction ->
             if (instruction == BankLineClassifier.INSTRUCTION) {
-                """{"lines":[{"key":"CORNER CAFE","direction":"out","kind":"EXPENSE","category":"Food"}]}"""
+                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}"""
             } else {
                 """{"account":"bank","accounts":[{"accountNumber":"1234","openingBalance":"10.00","closingBalance":"5.50",
                    "lines":[{"date":"02 JAN","description":"CORNER CAFE","amount":"4.50"}]}]}"""

@@ -21,7 +21,7 @@ class BankStatementReader(
      * the model's reply to a page is not a statement
      */
     fun read(document: StatementDocument): BankStatementProposal {
-        val pages = dated(model.readPages(INSTRUCTION, document, Reply::class.java))
+        val pages = dated(model.readPages(INSTRUCTION, document, Reply::class.java, "bank transactions"))
         if (pages.firstNotNullOfOrNull { it.account } == CARD) {
             throw UnreadableStatementException("This is a credit card statement, not a bank account statement")
         }
@@ -56,9 +56,7 @@ class BankStatementReader(
     private fun joined(accounts: List<AccountReply>): List<AccountReply> =
         accounts.fold(emptyList()) { joined, account ->
             val last = joined.lastOrNull()
-            val sameNumber = last != null && (account.accountNumber == null || lastFour(account) == lastFour(last))
-            val sameCurrency = last != null && (account.currency == null || account.currency == last.currency)
-            if (last != null && sameNumber && sameCurrency) {
+            if (last != null && carriesOn(account, last)) {
                 joined.dropLast(1) +
                     last.copy(
                         // A balance between two pages of transactions is carried over, not opening or closing.
@@ -72,6 +70,13 @@ class BankStatementReader(
             }
         }
 
+    private fun carriesOn(
+        account: AccountReply,
+        last: AccountReply
+    ): Boolean =
+        (account.accountNumber == null || lastFour(account) == lastFour(last)) &&
+            (account.currency == null || account.currency == last.currency)
+
     private fun account(
         account: AccountReply,
         statementDate: LocalDate?
@@ -79,16 +84,14 @@ class BankStatementReader(
         val dates = StatementDates.all(account.lines.map { it.date }, statementDate)
         val printed = account.lines.mapIndexed { i, line -> line(line, dates[i]) }
         val opening = account.openingBalance?.let(::balance)
-        val first = dates.firstOrNull { it != null }
-        val last = dates.lastOrNull { it != null }
-        val newestFirst = first != null && last != null && first > last
+        val known = dates.filterNotNull()
+        val newestFirst = known.isNotEmpty() && known.first() > known.last()
         val lines = BalanceDirections.of(if (newestFirst) printed.asReversed() else printed, opening)
         return BankAccount(
             lastFour = lastFour(account),
             currency = account.currency,
             openingBalance = opening,
             closingBalance = account.closingBalance?.let(::balance) ?: lines.last().balance,
-            read = opening?.let { lines.fold(it) { sum, line -> sum + BalanceDirections.moved(line) } },
             lines = if (newestFirst) lines.asReversed() else lines
         )
     }
@@ -112,12 +115,7 @@ class BankStatementReader(
 
     private fun lastFour(account: AccountReply): String? = account.accountNumber?.let(StatementScrubber::lastFour)
 
-    /** A balance as the user's money: negative with a minus sign, in brackets, or marked overdrawn. */
-    private fun balance(printed: String): BigDecimal? {
-        val amount = PrintedNumber.parse(printed) ?: return null
-        val overdrawn = OVERDRAWN.any { printed.trim().endsWith(it, ignoreCase = true) }
-        return if (overdrawn) amount.abs().negate() else amount
-    }
+    private fun balance(printed: String): BigDecimal? = PrintedBalance.of(printed, PrintedBalance.OVERDRAWN_MARKS)
 
     private data class Reply(
         val account: String? = null,
@@ -146,7 +144,6 @@ class BankStatementReader(
 
     companion object {
         private const val CARD = "card"
-        private val OVERDRAWN = listOf("DR", "OD")
 
         val INSTRUCTION =
             """

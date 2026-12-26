@@ -66,7 +66,7 @@ class LiveStatementEvaluation {
         val statement = Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))
         val document = checkNotNull(StatementDocument.of(statement, consent = true, kind = StatementKind.BANK))
 
-        val proposal = StatementReads(model).bank(document, categories)
+        val proposal = StatementReads(model).bank.read(document, categories)
 
         report(proposal)
         proposal.accounts.forEach { account ->
@@ -90,7 +90,7 @@ class LiveStatementEvaluation {
         val document = checkNotNull(StatementDocument.of(statement, consent = true))
 
         println("Pages read: ${document.pages.size}")
-        val proposal = StatementReads(model).card(document, categories)
+        val proposal = StatementReads(model).card.read(document, categories)
 
         report(proposal)
         proposal.cards.forEach { card ->

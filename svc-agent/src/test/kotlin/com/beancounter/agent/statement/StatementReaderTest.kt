@@ -382,4 +382,10 @@ class StatementReaderTest {
     fun `should refuse a reply that is not a statement`() {
         assertThatThrownBy { replying("no idea").read(text) }.isInstanceOf(UnreadableStatementException::class.java)
     }
+
+    @Test
+    fun `should say a reply that cannot be read is not card transactions`() {
+        assertThatThrownBy { replying("no idea").read(text) }
+            .hasMessage("The statement could not be read as card transactions")
+    }
 }

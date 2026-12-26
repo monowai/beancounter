@@ -40,7 +40,7 @@ class StatementController(
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
     ): StatementProposal =
         gate.read(SUBJECT, file) { bytes ->
-            statements.card(documentOf(bytes, consent), categories.orEmpty())
+            statements.card.read(documentOf(bytes, consent, statements.card.kind), categories.orEmpty())
         }
 
     companion object {
@@ -54,7 +54,7 @@ class StatementController(
         fun documentOf(
             bytes: ByteArray,
             consent: Boolean,
-            kind: StatementKind = StatementKind.CARD
+            kind: StatementKind
         ): StatementDocument =
             try {
                 StatementDocument.of(bytes, consent, kind)

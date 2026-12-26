@@ -7,8 +7,7 @@ import com.beancounter.agent.screenshot.ScreenshotController
 import com.beancounter.agent.screenshot.ScreenshotReader
 import com.beancounter.agent.statement.SpendCategory
 import com.beancounter.agent.statement.StatementController
-import com.beancounter.agent.statement.StatementDocument
-import com.beancounter.agent.statement.StatementKind
+import com.beancounter.agent.statement.StatementRead
 import com.beancounter.agent.statement.StatementReads
 import com.beancounter.agent.vision.Admitted
 import com.beancounter.agent.vision.ReadGate
@@ -49,16 +48,14 @@ class KeptReadController(
         @RequestPart("file") file: MultipartFile,
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
-    ): ResponseEntity<String> =
-        keptStatement(file, consent, StatementKind.CARD) { statements.card(it, categories.orEmpty()) }
+    ): ResponseEntity<String> = keptStatement(file, consent, categories.orEmpty(), statements.card)
 
     @PostMapping("/bank-statement", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun bankStatement(
         @RequestPart("file") file: MultipartFile,
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
-    ): ResponseEntity<String> =
-        keptStatement(file, consent, StatementKind.BANK) { statements.bank(it, categories.orEmpty()) }
+    ): ResponseEntity<String> = keptStatement(file, consent, categories.orEmpty(), statements.bank)
 
     @PostMapping("/screenshot", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun screenshot(
@@ -66,31 +63,34 @@ class KeptReadController(
     ): ResponseEntity<String> {
         val admitted = gate.admit(file)
         val screenshot = ScreenshotController.screenshotOf(admitted.bytes)
-        return kept(ScreenshotController.SUBJECT, admitted) { screenshotReader.read(screenshot) }
+        return kept(ScreenshotController.SUBJECT, admitted.meter) { screenshotReader.read(screenshot) }
     }
 
     private fun keptStatement(
         file: MultipartFile,
         consent: Boolean,
-        kind: StatementKind,
-        read: (StatementDocument) -> Any
+        categories: List<SpendCategory>,
+        statement: StatementRead<*>
     ): ResponseEntity<String> {
         val admitted = gate.admit(file)
         val document =
             gate.refusing(StatementController.SUBJECT) {
-                StatementController.documentOf(admitted.bytes, consent, kind)
+                StatementController.documentOf(admitted.bytes, consent, statement.kind)
             }
-        return kept(StatementController.SUBJECT, admitted) { read(document) }
+        return kept(StatementController.SUBJECT, admitted.meter) { statement.read(document, categories) }
     }
 
-    /** Keeps [read], counted against [admitted]'s meter as the synchronous read counts it. */
+    /**
+     * Keeps [read], counted against [meter] as the synchronous read counts it. Takes no more of the
+     * upload than that: the read runs on after the request, and would hold the file until it ends.
+     */
     private fun kept(
         subject: String,
-        admitted: Admitted,
+        meter: String?,
         read: () -> Any
     ): ResponseEntity<String> {
-        val ownerId = admitted.meter ?: owner.id()
-        val id = reads.start(ownerId, subject) { gate.answer(subject, admitted.meter, read) }
+        val ownerId = meter ?: owner.id()
+        val id = reads.start(ownerId, subject) { gate.answer(subject, meter, read) }
         return answered(reads.pending(id))
     }
 }

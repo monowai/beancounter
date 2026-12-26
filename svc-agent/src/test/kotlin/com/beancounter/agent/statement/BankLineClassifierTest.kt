@@ -31,14 +31,14 @@ class BankLineClassifierTest {
         val lines =
             classify(
                 """{"lines":[
-                  {"key":"CORNER CAFE","direction":"out","kind":"EXPENSE","merchant":"Corner Cafe","category":"food"},
-                  {"key":"CORNER CAFE","direction":"in","kind":"refund","category":"Food"},
-                  {"key":"GIRO SALARY","direction":"in","kind":"SALARY","category":"Food"},
-                  {"key":"CARD PAYMENT","direction":"out","kind":"TRANSFER","category":"Food"}]}""",
+                  {"id":0,"kind":"EXPENSE","merchant":"Corner Cafe","category":"food"},
+                  {"id":1,"kind":"refund","category":"Food"},
+                  {"id":2,"kind":"SALARY","category":"Food"},
+                  {"id":3,"kind":"TRANSFER","category":"Food"}]}""",
                 line("CORNER CAFE"),
                 line("CORNER CAFE", credit = true),
                 line("GIRO SALARY", credit = true),
-                line("CARD PAYMENT")
+                line("WALLET TOP-UP")
             )
 
         assertThat(lines.map { it.kind })
@@ -51,7 +51,7 @@ class BankLineClassifierTest {
     fun `should not take a kind that goes the other way`() {
         val lines =
             classify(
-                """{"lines":[{"key":"A","direction":"out","kind":"SALARY"},{"key":"B","direction":"in","kind":"EXPENSE"}]}""",
+                """{"lines":[{"id":0,"kind":"SALARY"},{"id":1,"kind":"EXPENSE"}]}""",
                 line("A"),
                 line("B", credit = true)
             )
@@ -63,7 +63,7 @@ class BankLineClassifierTest {
     fun `should ask the kind even with no categories`() {
         val lines =
             classify(
-                """{"lines":[{"key":"MOVE","direction":"out","kind":"TRANSFER"}]}""",
+                """{"lines":[{"id":0,"kind":"TRANSFER"}]}""",
                 line("MOVE"),
                 categories = emptyList()
             )
@@ -94,7 +94,42 @@ class BankLineClassifierTest {
 
         classify("""{"lines":[]}""", paid, line("TRANSIT 333444"), line("TRANSIT 555666", credit = true))
 
-        assertThat(Regex("\"key\":\"TRANSIT\"").findAll(asked.single()).count()).isEqualTo(2)
+        assertThat(Regex("\"id\":").findAll(asked.single()).count()).isEqualTo(2)
         assertThat(asked.single()).doesNotContain("77.31", "09 JAN")
+    }
+
+    @Test
+    fun `should never count a credit card payment as spending, whatever the model says`() {
+        val payments =
+            listOf(
+                "GIRO CREDIT CARD PAYMENT XXXX3333",
+                "BILL PAYMENT EXAMPLE BANK CREDIT CARDS",
+                "Autopay Credit Card",
+                "CREDIT CARD BILL"
+            )
+        val wrong =
+            payments.indices.joinToString(",") { """{"id":$it,"kind":"EXPENSE","category":"Food"}""" }
+
+        val lines = classify("""{"lines":[$wrong]}""", *payments.map { line(it) }.toTypedArray())
+        val unanswered = classify("no idea", *payments.map { line(it) }.toTypedArray())
+        val returned =
+            classify("""{"lines":[{"id":0,"kind":"REFUND"}]}""", line("CREDIT CARD PAYMENT RETURNED", credit = true))
+
+        assertThat(lines.map { it.kind } + unanswered.map { it.kind } + returned.map { it.kind })
+            .containsOnly(BankLineKind.TRANSFER)
+        assertThat(lines.map { it.category }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should still count a debit card purchase and a credit card fee as spending`() {
+        val lines =
+            classify(
+                "no idea",
+                line("DEBIT CARD PAYMENT CORNER CAFE"),
+                line("CARD PAYMENT CORNER CAFE"),
+                line("CREDIT CARD LATE PAYMENT FEE")
+            )
+
+        assertThat(lines.map { it.kind }).containsOnly(BankLineKind.EXPENSE)
     }
 }

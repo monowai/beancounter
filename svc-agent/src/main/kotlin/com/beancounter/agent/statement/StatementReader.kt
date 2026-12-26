@@ -27,7 +27,7 @@ class StatementReader(
      */
     fun read(document: StatementDocument): StatementProposal {
         val reply =
-            joined(dated(model.readPages(INSTRUCTION, document, Reply::class.java)))
+            joined(dated(model.readPages(INSTRUCTION, document, Reply::class.java, "card transactions")))
         if (reply.account == BANK_ACCOUNT) {
             throw UnreadableStatementException("This is a bank account statement: only card statements are read")
         }

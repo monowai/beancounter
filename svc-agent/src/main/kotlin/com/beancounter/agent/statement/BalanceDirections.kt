@@ -29,7 +29,7 @@ internal object BalanceDirections {
                 running = line.balance
             }
         }
-        return (settled + waiting).map { it.copy(kind = BankLineKind.unsure(it.credit)) }
+        return settled + waiting
     }
 
     /** What a line adds to the balance; one with no amount adds nothing. */
@@ -45,14 +45,19 @@ internal object BalanceDirections {
         change: BigDecimal?
     ): List<BankLine> {
         if (change == null || lines.size > MAX_SHARED || lines.sumOf(::moved).compareTo(change) == 0) {
-            return lines.toList()
+            return lines
         }
         return (0 until (1 shl lines.size))
             .asSequence()
-            .map { ways -> lines.mapIndexed { i, line -> line.copy(credit = ways shr i and 1 == 1) } }
+            .map { ways -> lines.mapIndexed { i, line -> going(line, ways shr i and 1 == 1) } }
             .filter { it.sumOf(::moved).compareTo(change) == 0 }
             .take(2)
             .toList()
-            .singleOrNull() ?: lines.toList()
+            .singleOrNull() ?: lines
     }
+
+    private fun going(
+        line: BankLine,
+        credit: Boolean
+    ): BankLine = line.copy(credit = credit, kind = BankLineKind.unsure(credit))
 }

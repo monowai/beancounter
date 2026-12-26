@@ -384,4 +384,35 @@ class StatementReaderTest {
             .isInstanceOf(UnreadableStatementException::class.java)
             .hasMessage("The statement could not be read as card transactions")
     }
+
+    private fun readRow(vararg replies: String): Pair<StatementProposal, Int> {
+        val second = StatementPage.Text("03 JAN SHOP B 2.00")
+        var asked = 0
+        val reader =
+            StatementReader { _, page ->
+                if (page === second) replies[minOf(asked++, replies.lastIndex)] else card(shop)
+            }
+        return reader.read(StatementDocument(listOf(page, second))) to asked
+    }
+
+    @Test
+    fun `should ask again about a page that prints transactions, and refuse when it stays empty`() {
+        val found = """{"cards":[{"lines":[{"date":"03 JAN","description":"SHOP B","amount":"2.00"}]}]}"""
+
+        val (proposal, asked) = readRow("""{"cards":[]}""", found)
+
+        assertThat(proposal.cards.single().lines).hasSize(2)
+        assertThat(asked).isEqualTo(2)
+        assertThatThrownBy { readRow("""{"cards":[]}""") }
+            .isInstanceOf(UnreadableStatementException::class.java)
+            .hasMessageContaining("page")
+    }
+
+    @Test
+    fun `should take a page of payments to the card as read`() {
+        val (proposal, asked) = readRow("""{"cards":[{"payments":["2.00"],"lines":[]}]}""")
+
+        assertThat(proposal.cards.single().lines).hasSize(1)
+        assertThat(asked).isEqualTo(1)
+    }
 }

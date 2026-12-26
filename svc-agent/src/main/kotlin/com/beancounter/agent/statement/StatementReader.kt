@@ -23,14 +23,16 @@ class StatementReader(
      * Each page read on its own, all at once, and joined in page order: a card that runs onto
      * the next page goes on there without its header, and is joined to the card before it.
      *
-     * @throws UnreadableStatementException when the model's reply to a page is not a statement
+     * @throws UnreadableStatementException when the model's reply to a page is not a statement or
+     * misses every transaction on it
      */
     fun read(document: StatementDocument): StatementProposal {
-        val reply =
-            joined(dated(model.readPages(INSTRUCTION, document, Reply::class.java, "card transactions")))
+        val replies = model.readPages(INSTRUCTION, document, Reply::class.java, "card transactions", Reply::isRead)
+        val reply = joined(dated(replies))
         if (reply.account == BANK_ACCOUNT) {
             throw UnreadableStatementException("This is a bank account statement: only card statements are read")
         }
+        refuseLostPage(document, replies, Reply::isRead)
         if (reply.cards.none { it.lines.isNotEmpty() }) {
             throw UnreadableStatementException("No card transactions were found in the statement")
         }
@@ -141,7 +143,11 @@ class StatementReader(
         val currency: String? = null,
         val lastDate: String? = null,
         val cards: List<CardReply> = emptyList()
-    )
+    ) {
+        /** The page gave a transaction or a payment, or is of a bank statement, which is refused as one. */
+        val isRead
+            get() = account == BANK_ACCOUNT || cards.any { it.lines.isNotEmpty() || it.payments.isNotEmpty() }
+    }
 
     private data class CardReply(
         val cardNumber: String? = null,

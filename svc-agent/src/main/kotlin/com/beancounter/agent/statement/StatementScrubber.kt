@@ -17,18 +17,18 @@ package com.beancounter.agent.statement
  * A name with no title, or a town, straight under a transaction reads as its payee, and is kept.
  */
 object StatementScrubber {
-    private const val MARK =
+    internal const val MARK =
         "${PrintedBalance.CREDIT_MARK}|${PrintedBalance.DEBIT_MARK}|${PrintedBalance.OVERDRAFT_MARK}"
 
     /** An amount with cents, and the mark that can be printed against it. */
-    private const val CENTS = """\d\.\d{2}(?i:$MARK)?\b"""
+    internal const val CENTS = """\d\.\d{2}(?i:$MARK)?\b"""
 
     /** A line that starts with a date (15 OCT, 15/10, 2026-10-15) and prints an amount with cents. */
     val TRANSACTION =
         Regex("""(?m)^\s*(\d{1,2}[ /.-](\p{L}{3}|\d{1,2})|\d{4}-\d{2}-\d{2})\b.*$CENTS""")
 
-    private const val MASK = "XXXX"
-    private const val LAST_FOUR = 4
+    internal const val MASK = "XXXX"
+    internal const val LAST_FOUR = 4
 
     /** How many lines a bank prints under a transaction. */
     private const val CONTINUED = 3
@@ -49,7 +49,7 @@ object StatementScrubber {
                 """(?:\s+(?!(?:STATEMENT|PAYMENT|DUE|DATE|TOTAL|CARD)\b)[\p{Lu}'-]+\b){1,3}"""
         )
 
-    private const val MONTH =
+    internal const val MONTH =
         "JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|" +
             "SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?"
     private val DATE =

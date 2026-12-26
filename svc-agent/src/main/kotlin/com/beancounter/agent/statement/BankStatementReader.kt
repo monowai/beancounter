@@ -18,13 +18,15 @@ class BankStatementReader(
      * page goes on there without its number.
      *
      * @throws UnreadableStatementException when it is a card statement, prints no transaction, or
-     * the model's reply to a page is not a statement
+     * the model's reply to a page is not a statement or misses every transaction on it
      */
     fun read(document: StatementDocument): BankStatementProposal {
-        val pages = dated(model.readPages(INSTRUCTION, document, Reply::class.java, "bank transactions"))
+        val replies = model.readPages(INSTRUCTION, document, Reply::class.java, "bank transactions", Reply::isRead)
+        val pages = dated(replies)
         if (pages.firstNotNullOfOrNull { it.account } == CARD) {
             throw UnreadableStatementException("This is a credit card statement, not a bank account statement")
         }
+        refuseLostPage(document, replies, Reply::isRead)
         val statementDate = pages.firstNotNullOfOrNull { it.statementDate }
         val accounts = joined(pages.map(::inCurrency)).filter { it.lines.isNotEmpty() }
         if (accounts.isEmpty()) throw UnreadableStatementException("No transactions were found in the statement")
@@ -98,7 +100,7 @@ class BankStatementReader(
             lastFour = lastFour(account),
             currency = account.currency,
             openingBalance = opening,
-            closingBalance = account.closingBalance?.let(::balance) ?: lines.last().balance,
+            closingBalance = account.closingBalance?.let(::balance),
             lines = if (newestFirst) lines.asReversed() else lines
         )
     }
@@ -134,7 +136,10 @@ class BankStatementReader(
         val currency: String? = null,
         val lastDate: String? = null,
         val accounts: List<AccountReply> = emptyList()
-    )
+    ) {
+        /** The page gave a transaction, or is of a card statement, which is refused as one. */
+        val isRead get() = account == CARD || accounts.any { it.lines.isNotEmpty() }
+    }
 
     private data class AccountReply(
         val accountNumber: String? = null,

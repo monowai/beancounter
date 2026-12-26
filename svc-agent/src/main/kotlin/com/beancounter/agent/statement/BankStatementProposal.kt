@@ -26,8 +26,9 @@ data class BankStatementProposal(
  *
  * @property lastFour the last four digits of the account number
  * @property currency ISO code of the account
- * @property closingBalance the printed closing balance, else the balance after the latest line;
- * negative when overdrawn
+ * @property closingBalance the printed closing balance, negative when overdrawn; null when none is
+ * printed. Never the balance after the last line read, which would agree with the lines even when
+ * some were missed.
  */
 data class BankAccount(
     val lastFour: String? = null,

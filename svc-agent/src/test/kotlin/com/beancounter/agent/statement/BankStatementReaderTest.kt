@@ -58,8 +58,8 @@ class BankStatementReaderTest {
                 account("""{"date":"25 JAN","description":"PAY","amount":"5.00","balance":"9.00"}""", balances = "")
             ).accounts.single()
 
+        assertThat(account.read).isNull()
         assertThat(account.difference).isNull()
-        assertThat(account.closingBalance).isEqualByComparingTo("9.00")
     }
 
     @Test
@@ -102,7 +102,6 @@ class BankStatementReaderTest {
 
         assertThat(account.lines.map { it.description }).containsExactly("B", "A")
         assertThat(account.lines.map { it.credit }).containsExactly(true, false)
-        assertThat(account.closingBalance).isEqualByComparingTo("5900.00")
     }
 
     @Test
@@ -217,7 +216,7 @@ class BankStatementReaderTest {
         val account = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts.single()
 
         assertThat(account.openingBalance).isNull()
-        assertThat(account.closingBalance).isEqualByComparingTo("5900.00")
+        assertThat(account.closingBalance).isNull()
     }
 
     @Test
@@ -336,5 +335,67 @@ class BankStatementReaderTest {
             ).accounts
 
         assertThat(accounts.map { it.currency }).containsExactly(null, "USD")
+    }
+
+    /** Reads two pages, the second of which prints a transaction and is answered with each of [replies] in turn. */
+    private fun readSecondPage(
+        vararg replies: String,
+        printed: String = "25 JAN SALARY EXAMPLE 5,000.00 5,900.00"
+    ): Pair<List<BankAccount>, Int> {
+        val second = StatementPage.Text(printed)
+        var asked = 0
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === second) replies[minOf(asked++, replies.lastIndex)] else account(rent)
+            }
+        val pages = StatementDocument(listOf(StatementPage.Text("28 DEC RENT 100.00"), second))
+        return reader.read(pages).accounts to asked
+    }
+
+    @Test
+    fun `should ask again about a page that prints transactions and came back with none`() {
+        val (accounts, asked) = readSecondPage("""{"accounts":[]}""", """{"accounts":[{"lines":[$salary]}]}""")
+
+        assertThat(accounts.single().lines.map { it.description }).containsExactly("RENT", "SALARY EXAMPLE")
+        assertThat(asked).isEqualTo(2)
+    }
+
+    @Test
+    fun `should refuse a statement when a page that prints transactions comes back with none twice`() {
+        for (nothing in listOf("""{"accounts":[]}""", """{"accounts":[{"accountNumber":"XXXX1111","lines":[]}]}""")) {
+            assertThatThrownBy { readSecondPage(nothing) }
+                .isInstanceOf(UnreadableStatementException::class.java)
+                .hasMessageContaining("page")
+        }
+    }
+
+    @Test
+    fun `should ask once about a page that prints no transaction, and read the rest`() {
+        val (accounts, asked) = readSecondPage("""{"accounts":[]}""", printed = "31 JAN 2027 CLOSING BALANCE 900.00")
+
+        assertThat(accounts.single().lines).hasSize(1)
+        assertThat(asked).isEqualTo(1)
+    }
+
+    @Test
+    fun `should say a card statement is one, though its pages come back with no lines`() {
+        val first = StatementPage.Text("02 JAN SHOP 1.00")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) """{"account":"card","accounts":[]}""" else """{"accounts":[]}"""
+            }
+
+        assertThatThrownBy { reader.read(StatementDocument(listOf(first, StatementPage.Text("03 JAN SHOP 2.00")))) }
+            .hasMessageContaining("card statement")
+    }
+
+    @Test
+    fun `should not check the lines against a balance taken from the last of them`() {
+        val paid = """{"date":"02 JAN","description":"A","amount":"100.00","balance":"900.00"}"""
+
+        val account = read(account(paid, balances = """"openingBalance":"1,000.00",""")).accounts.single()
+
+        assertThat(account.closingBalance).isNull()
+        assertThat(account.difference).isNull()
     }
 }

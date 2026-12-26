@@ -5,9 +5,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
-import com.beancounter.marketdata.payslip.Payslip
 import com.beancounter.marketdata.payslip.PayslipKey
-import com.beancounter.marketdata.payslip.PayslipRequest
 import com.beancounter.marketdata.payslip.PayslipService
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
@@ -51,23 +49,8 @@ class StatementSettlement(
                 payslip.portfolioId == portfolio.id &&
                 payslip.cashAssetId == cashAssetId
         if (!waitsHere || payslip.netPay.compareTo(line.moved) != 0) throw refused(line)
-        return payslipService.amend(key, paidOn(payslip, line)).trnIds
+        return payslipService.amend(key, payslip.requestOn(line.date)).trnIds
     }
-
-    private fun paidOn(
-        payslip: Payslip,
-        line: ConfirmedLine
-    ) = PayslipRequest(
-        portfolioId = payslip.portfolioId,
-        cashAssetId = payslip.cashAssetId,
-        tradeDate = line.date,
-        grossSalary = payslip.grossSalary,
-        tax = payslip.tax,
-        cpfAssetId = payslip.cpfAssetId,
-        employeeContribution = payslip.employeeContribution,
-        buckets = payslip.buckets,
-        cpfSource = payslip.cpfSource
-    )
 
     private fun settleTrns(
         portfolio: Portfolio,
@@ -75,10 +58,13 @@ class StatementSettlement(
         lines: List<ConfirmedLine>
     ): List<String> {
         if (lines.isEmpty()) return emptyList()
-        val ids = lines.map { waiting(portfolio, cashAssetId, it).id }
-        if (ids.distinct().size !=
-            ids.size
-        ) {
+        val found =
+            trnRepository
+                .findAllById(lines.mapNotNull { it.trnId })
+                .filter { it.portfolio.id == portfolio.id }
+                .associateBy { it.id }
+        val ids = lines.map { waiting(found[it.trnId], cashAssetId, it).id }
+        if (ids.distinct().size != ids.size) {
             throw BusinessException("Two statement lines cannot settle one transaction")
         }
         // One that cannot settle yet is left out of the answer, not refused.
@@ -88,17 +74,13 @@ class StatementSettlement(
         return ids
     }
 
-    /** The transaction [line] settles, moved to the line's date where the bank's date is its date. */
+    /** The transaction [found] for [line], moved to the line's date where the bank's date is its date. */
     private fun waiting(
-        portfolio: Portfolio,
+        found: Trn?,
         cashAssetId: String,
         line: ConfirmedLine
     ): Trn {
-        val trn =
-            trnRepository
-                .findByPortfolioIdAndId(portfolio.id, line.trnId.orEmpty())
-                .filter { waits(it, cashAssetId, line) }
-                .orElseThrow { refused(line) }
+        val trn = found?.takeIf { waits(it, cashAssetId, line) } ?: throw refused(line)
         // A trade or a dividend keeps its own date, which its position is worked out from.
         if (trn.trnType in DATED_BY_BANK) trn.tradeDate = line.date
         return trn
@@ -110,8 +92,7 @@ class StatementSettlement(
         line: ConfirmedLine
     ): Boolean {
         val entry = AccountEntry.of(cashAssetId, listOf(trn)).singleOrNull() ?: return false
-        val inAccount = trn.cashAsset?.id == cashAssetId || trn.asset.id == cashAssetId
-        return inAccount && entry.payslip == null && !entry.settled && entry.moved.compareTo(line.moved) == 0
+        return entry.payslip == null && !entry.settled && entry.moved.compareTo(line.moved) == 0
     }
 
     private fun refused(line: ConfirmedLine) =

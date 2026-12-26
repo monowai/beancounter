@@ -25,7 +25,7 @@ class AccountStatementService(
                 trnRepository.findByPortfolioIdAndCashAssetId(portfolio.id, shown.cashAssetId, until, status)
             }
         val matched = StatementMatcher.match(shown.lines, AccountEntry.of(shown.cashAssetId, settled + proposed))
-        val recorded = matched.filter { it.match == LineMatch.RECORDED }
+        val (recorded, unrecorded) = matched.partition { it.match == LineMatch.RECORDED }
         val counted = recorded.flatMap { it.entries }.flatMap { it.trns }.toSet()
         val ledger =
             settled
@@ -36,7 +36,7 @@ class AccountStatementService(
             balance =
                 StatementBalance(
                     recorded = ledger,
-                    after = ledger + (matched - recorded.toSet()).sumOf { signed(it.line.amount, it.line.credit) },
+                    after = ledger + unrecorded.sumOf { signed(it.line.amount, it.line.credit) },
                     closing = shown.closingBalance
                 )
         )

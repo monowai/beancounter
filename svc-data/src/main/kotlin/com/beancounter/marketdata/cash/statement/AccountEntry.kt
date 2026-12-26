@@ -35,22 +35,24 @@ internal data class AccountEntry(
         private const val SPEND_PROVIDER = "SPEND"
 
         /**
-         * The entries of [accountId] a statement line may be. A month's spend is left out: it is an
-         * estimate the statement's own expenses replace, in svc-retire. So is a proposed transfer
-         * that settles with the trade it pays for, and never on its own.
+         * The entries of [accountId] a statement line may be, from those of [trns] that move its
+         * cash. A month's spend is left out: it is an estimate the statement's own expenses replace,
+         * in svc-retire. So is a proposed transfer that settles with the trade it pays for, and
+         * never on its own.
          */
         fun of(
             accountId: String,
             trns: Collection<Trn>
         ): List<AccountEntry> {
-            val (payslips, others) = trns.partition { provider(it) == PayslipLegs.PROVIDER }
+            val here = trns.filter { inAccount(accountId, it) }
+            val (payslips, others) = here.partition { provider(it) == PayslipLegs.PROVIDER }
             return payslips
                 .groupBy { PayslipKey.of(it) }
                 .mapNotNull { (key, legs) -> key?.let { entry(accountId, legs, it) } } +
                 others.filter(::matchable).map { entry(accountId, listOf(it)) }
         }
 
-        fun matchable(trn: Trn): Boolean =
+        private fun matchable(trn: Trn): Boolean =
             when (provider(trn)) {
                 SPEND_PROVIDER -> false
                 CashAutoSettleService.AUTO_PROVIDER -> trn.status == TrnStatus.SETTLED
@@ -61,7 +63,17 @@ internal data class AccountEntry(
         fun moved(
             accountId: String,
             trn: Trn
-        ): BigDecimal = if (trn.trnType == TrnType.FX_BUY && trn.asset.id == accountId) trn.quantity else trn.cashAmount
+        ): BigDecimal = if (boughtInto(accountId, trn)) trn.quantity else trn.cashAmount
+
+        private fun inAccount(
+            accountId: String,
+            trn: Trn
+        ): Boolean = trn.cashAsset?.id == accountId || boughtInto(accountId, trn)
+
+        private fun boughtInto(
+            accountId: String,
+            trn: Trn
+        ): Boolean = trn.trnType == TrnType.FX_BUY && trn.asset.id == accountId
 
         private fun entry(
             accountId: String,

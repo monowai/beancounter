@@ -9,6 +9,7 @@ import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.CpfSource
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
@@ -24,6 +25,7 @@ import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.payslip.PayslipLegs
+import com.beancounter.marketdata.payslip.PayslipRequest
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import com.beancounter.marketdata.utils.BcMvcHelper
@@ -118,29 +120,23 @@ class AccountStatementTest {
             date: LocalDate,
             status: TrnStatus = TrnStatus.SETTLED,
             callerRef: CallerRef = CallerRef(),
-            asset: Asset = bank
+            settlesTo: Asset = bank
         ): Trn {
             val value = BigDecimal(amount)
             val input =
                 TrnInput(
                     callerRef = callerRef,
-                    assetId = asset.id,
-                    cashAssetId = if (type == TrnType.ADD) null else bank.id,
+                    assetId = bank.id,
+                    cashAssetId = settlesTo.id,
                     trnType = type,
                     quantity = value,
                     price = BigDecimal.ONE,
                     tradeCurrency = SGD.code,
                     cashCurrency = SGD.code,
                     tradeAmount = value,
-                    cashAmount =
-                        when {
-                            type == TrnType.ADD -> BigDecimal.ZERO
-                            TrnType.isCashCredited(type) -> value
-                            else -> value.negate()
-                        },
+                    cashAmount = if (TrnType.isCashCredited(type)) value else value.negate(),
                     tradeDate = date,
-                    status = status,
-                    subAccounts = if (type == TrnType.ADD) mapOf("OA" to value) else null
+                    status = status
                 )
             return trnService.save(portfolio, TrnRequest(portfolio.id, listOf(input))).single()
         }
@@ -150,23 +146,20 @@ class AccountStatementTest {
             payDate: LocalDate,
             batch: String = "$name-pay"
         ) {
-            fun leg(
-                leg: Int,
-                type: TrnType,
-                amount: String,
-                asset: Asset = bank
-            ) = entry(
-                type,
-                amount,
-                payDate,
-                TrnStatus.PROPOSED,
-                CallerRef(PayslipLegs.PROVIDER, batch, PayslipLegs.callerId(payDate, leg)),
-                asset
-            )
-            leg(PayslipLegs.SALARY, TrnType.DEPOSIT, "10000")
-            leg(PayslipLegs.EMPLOYEE_CPF, TrnType.DEDUCTION, "1000", cpf)
-            leg(PayslipLegs.TAX, TrnType.DEDUCTION, "500")
-            leg(PayslipLegs.CPF_CREDIT, TrnType.ADD, "2700", cpf)
+            val request =
+                PayslipRequest(
+                    portfolioId = portfolio.id,
+                    cashAssetId = bank.id,
+                    tradeDate = payDate,
+                    grossSalary = BigDecimal("10000"),
+                    tax = BigDecimal("500"),
+                    cpfAssetId = cpf.id,
+                    employeeContribution = BigDecimal("1000"),
+                    buckets = mapOf("OA" to BigDecimal("2700")),
+                    cpfSource = CpfSource.CALCULATED
+                )
+            val legs = PayslipLegs.build(batch, payDate, request, SGD.code).map { it.copy(status = TrnStatus.PROPOSED) }
+            trnService.save(portfolio, TrnRequest(portfolio.id, legs))
         }
 
         fun trns(status: TrnStatus): List<Trn> =
@@ -514,6 +507,18 @@ class AccountStatementTest {
 
         assertThat(holder.preview(shown).match("1")).isEqualTo("NEW")
         holder.commit(shown + ("trnId" to leg.id), expect = status().isBadRequest)
+    }
+
+    @Test
+    fun `should not settle an entry whose cash is in another account`() {
+        val holder = Holder("ast-elsewhere")
+        val elsewhere = holder.entry(TrnType.BUY, "40", day(3), TrnStatus.PROPOSED, settlesTo = holder.cpf)
+        val shown = line("1", "40.00", day(3))
+
+        assertThat(holder.preview(shown).match("1")).isEqualTo("NEW")
+        holder.commit(shown + ("trnId" to elsewhere.id), expect = status().isBadRequest)
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
     }
 
     @Test

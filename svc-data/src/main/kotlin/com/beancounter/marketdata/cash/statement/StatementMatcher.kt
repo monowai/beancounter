@@ -24,7 +24,8 @@ internal object StatementMatcher {
             for (line in lines - matched.keys) {
                 val found = exact(line, free, days) ?: continue
                 matched[line] = found
-                found.taken?.let(free::remove)
+                // One entry is certain, so it is this line's only.
+                found.entries.singleOrNull()?.let(free::remove)
             }
         }
         return lines.map { matched[it] ?: unmatched(it, free) }
@@ -70,9 +71,5 @@ internal object StatementMatcher {
         val line: ShownLine,
         val match: LineMatch,
         val entries: List<AccountEntry>
-    ) {
-        /** The entry this line is, when that is certain. */
-        val taken: AccountEntry?
-            get() = entries.singleOrNull()?.takeIf { match == LineMatch.RECORDED || match == LineMatch.SETTLES }
-    }
+    )
 }

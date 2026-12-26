@@ -219,4 +219,18 @@ class BankStatementReaderTest {
         assertThat(account.openingBalance).isNull()
         assertThat(account.closingBalance).isEqualByComparingTo("5900.00")
     }
+
+    @Test
+    fun `should not join pages in different currencies, however the currency is given`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) account(rent) else """{"currency":"USD","accounts":[{"lines":[$salary]}]}"""
+            }
+
+        val accounts = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts
+
+        assertThat(accounts.map { it.currency }).containsExactly("SGD", "USD")
+        assertThat(accounts.map { it.lines.size }).containsExactly(1, 1)
+    }
 }

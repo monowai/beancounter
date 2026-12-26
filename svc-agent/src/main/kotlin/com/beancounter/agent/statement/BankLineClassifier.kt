@@ -23,22 +23,22 @@ class BankLineClassifier(
                 .groupBy({ Payee(it.merchantKey, it.credit) }, { it.description })
         if (printed.isEmpty()) return proposal
         val answers = ask(categories, printed).associateBy { Payee(it.key, it.direction == IN) }
-        val byName = categories.associateBy { it.name.lowercase() }
+        val named = SpendCategories(categories)
         return proposal.mapLines { line ->
-            answers[Payee(line.merchantKey, line.credit)]?.let { placed(line, it, byName) } ?: line
+            answers[Payee(line.merchantKey, line.credit)]?.let { placed(line, it, named) } ?: line
         }
     }
 
     private fun placed(
         line: BankLine,
         answer: Answer,
-        byName: Map<String, SpendCategory>
+        categories: SpendCategories
     ): BankLine {
         val kind = BankLineKind.of(answer.kind)?.takeIf { it.fits(line.credit) } ?: line.kind
         return line.copy(
             merchant = answer.merchant?.trim()?.ifEmpty { null },
             kind = kind,
-            category = answer.category?.takeIf { kind.spending }?.let { byName[it.trim().lowercase()]?.name }
+            category = categories.named(answer.category).takeIf { kind.spending }
         )
     }
 

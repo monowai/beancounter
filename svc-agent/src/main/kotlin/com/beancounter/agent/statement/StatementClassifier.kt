@@ -11,6 +11,16 @@ data class SpendCategory(
     val description: String? = null
 )
 
+/** The caller's [categories], found by the name a model gives. */
+internal class SpendCategories(
+    categories: List<SpendCategory>
+) {
+    private val byName = categories.associateBy { it.name.lowercase() }
+
+    /** The caller's own name for the category the model [answered]; null when they have no such category. */
+    fun named(answered: String?): String? = answered?.let { byName[it.trim().lowercase()]?.name }
+}
+
 /**
  * Puts a statement's lines in the caller's categories: names each merchant and picks the
  * category its spending belongs in, or none. One question per statement, each merchant asked
@@ -37,17 +47,17 @@ class StatementClassifier(
                 .groupBy({ it.merchantKey }, { it.description })
         if (categories.isEmpty() || printed.isEmpty()) return proposal
         val answers = ask(categories, printed).associateBy { it.key }.filterKeys(printed::containsKey)
-        val byName = categories.associateBy { it.name.lowercase() }
-        return proposal.mapLines { line -> answers[line.merchantKey]?.let { placed(line, it, byName) } ?: line }
+        val named = SpendCategories(categories)
+        return proposal.mapLines { line -> answers[line.merchantKey]?.let { placed(line, it, named) } ?: line }
     }
 
     private fun placed(
         line: StatementLine,
         answer: Answer,
-        byName: Map<String, SpendCategory>
+        categories: SpendCategories
     ) = line.copy(
         merchant = answer.merchant?.trim()?.ifEmpty { null },
-        category = answer.category?.let { byName[it.trim().lowercase()]?.name }
+        category = categories.named(answer.category)
     )
 
     private fun ask(

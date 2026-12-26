@@ -7,6 +7,7 @@ import com.beancounter.agent.screenshot.ScreenshotController
 import com.beancounter.agent.screenshot.ScreenshotReader
 import com.beancounter.agent.statement.SpendCategory
 import com.beancounter.agent.statement.StatementController
+import com.beancounter.agent.statement.StatementDocument
 import com.beancounter.agent.statement.StatementKind
 import com.beancounter.agent.statement.StatementReads
 import com.beancounter.agent.vision.Admitted
@@ -31,7 +32,7 @@ import org.springframework.web.server.ResponseStatusException
  * the synchronous read checks it, and refused the same way, before the model is asked; then
  * the read is kept and answered with its id at once (202), and runs on in the server. The
  * caller fetches the outcome by id later: the same status and body the synchronous read
- * would have answered with.
+ * would have answered with. A bank account statement is read only this way.
  */
 @RestController
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
@@ -48,30 +49,16 @@ class KeptReadController(
         @RequestPart("file") file: MultipartFile,
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
-    ): ResponseEntity<String> {
-        val admitted = gate.admit(file)
-        val document =
-            gate.refusing(StatementController.SUBJECT) { StatementController.documentOf(admitted.bytes, consent) }
-        return kept(StatementController.SUBJECT, admitted) {
-            statements.card(document, categories.orEmpty())
-        }
-    }
+    ): ResponseEntity<String> =
+        keptStatement(file, consent, StatementKind.CARD) { statements.card(it, categories.orEmpty()) }
 
     @PostMapping("/bank-statement", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun bankStatement(
         @RequestPart("file") file: MultipartFile,
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
-    ): ResponseEntity<String> {
-        val admitted = gate.admit(file)
-        val document =
-            gate.refusing(StatementController.SUBJECT) {
-                StatementController.documentOf(admitted.bytes, consent, StatementKind.BANK)
-            }
-        return kept(StatementController.SUBJECT, admitted) {
-            statements.bank(document, categories.orEmpty())
-        }
-    }
+    ): ResponseEntity<String> =
+        keptStatement(file, consent, StatementKind.BANK) { statements.bank(it, categories.orEmpty()) }
 
     @PostMapping("/screenshot", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun screenshot(
@@ -80,6 +67,20 @@ class KeptReadController(
         val admitted = gate.admit(file)
         val screenshot = ScreenshotController.screenshotOf(admitted.bytes)
         return kept(ScreenshotController.SUBJECT, admitted) { screenshotReader.read(screenshot) }
+    }
+
+    private fun keptStatement(
+        file: MultipartFile,
+        consent: Boolean,
+        kind: StatementKind,
+        read: (StatementDocument) -> Any
+    ): ResponseEntity<String> {
+        val admitted = gate.admit(file)
+        val document =
+            gate.refusing(StatementController.SUBJECT) {
+                StatementController.documentOf(admitted.bytes, consent, kind)
+            }
+        return kept(StatementController.SUBJECT, admitted) { read(document) }
     }
 
     /** Keeps [read], counted against [admitted]'s meter as the synchronous read counts it. */

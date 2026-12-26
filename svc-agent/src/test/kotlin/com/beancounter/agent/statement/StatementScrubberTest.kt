@@ -153,4 +153,28 @@ class StatementScrubberTest {
         assertThat(StatementScrubber.scrubBank("02 OCT FEE 1.00\nMR JOHN EXAMPLE STATEMENT DATE 15 OCT 2026"))
             .isEqualTo("02 OCT FEE 1.00\nSTATEMENT DATE 15 OCT 2026")
     }
+
+    @Test
+    fun `should drop a name and address printed after the last bank transaction or its balance`() {
+        val address = "JOHN EXAMPLE\n123 SAMPLE STREET\n#05-67 SAMPLE TOWERS\nSINGAPORE 238888"
+
+        listOf(
+            "BALANCE CARRIED FORWARD 7,761.92",
+            "30 NOV BALANCE CARRIED FORWARD 7,761.92",
+            "30 NOV CLOSING BALANCE 7,761.92",
+            "30 NOV BALANCE C/F 7,761.92"
+        ).forEach { balance ->
+            assertThat(StatementScrubber.scrubBank("02 NOV FEE 1.00\n$balance\n$address"))
+                .isEqualTo("02 NOV FEE 1.00\n$balance")
+        }
+        listOf("123 SAMPLE STREET", "#05-67 SAMPLE TOWERS", "SINGAPORE 238888").forEach { line ->
+            assertThat(StatementScrubber.scrubBank("02 NOV FEE 1.00\n$line\nJOHN EXAMPLE")).isEqualTo("02 NOV FEE 1.00")
+        }
+    }
+
+    @Test
+    fun `should take a titled name off a line under a bank transaction`() {
+        assertThat(StatementScrubber.scrubBank("02 NOV FAST TRANSFER 1.00\nRENT MR JOHN EXAMPLE\nMDM JANE EXAMPLE"))
+            .isEqualTo("02 NOV FAST TRANSFER 1.00\nRENT")
+    }
 }

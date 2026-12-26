@@ -26,13 +26,12 @@ class BankStatementReader(
             throw UnreadableStatementException("This is a credit card statement, not a bank account statement")
         }
         val statementDate = pages.firstNotNullOfOrNull { it.statementDate }
-        val currency = pages.firstNotNullOfOrNull { it.currency }
-        val accounts = joined(pages.flatMap { it.accounts }).filter { it.lines.isNotEmpty() }
+        val accounts = joined(pages.flatMap(::inCurrency)).filter { it.lines.isNotEmpty() }
         if (accounts.isEmpty()) throw UnreadableStatementException("No transactions were found in the statement")
         return BankStatementProposal(
             issuer = pages.firstNotNullOfOrNull { it.issuer }?.trim()?.ifEmpty { null },
             statementDate = statementDate,
-            accounts = accounts.map { account(it, it.currency ?: currency, statementDate) }
+            accounts = accounts.map { account(it, statementDate) }
         )
     }
 
@@ -48,6 +47,10 @@ class BankStatementReader(
             page.copy(accounts = accounts)
         }
     }
+
+    /** The page's accounts, each in its own printed currency, else the page's. */
+    private fun inCurrency(page: Reply): List<AccountReply> =
+        page.accounts.map { it.copy(currency = (it.currency ?: page.currency)?.uppercase()) }
 
     /** Accounts with the same number, or with none after one that has, are one account. */
     private fun joined(accounts: List<AccountReply>): List<AccountReply> =
@@ -71,7 +74,6 @@ class BankStatementReader(
 
     private fun account(
         account: AccountReply,
-        currency: String?,
         statementDate: LocalDate?
     ): BankAccount {
         val dates = StatementDates.all(account.lines.map { it.date }, statementDate)
@@ -80,61 +82,16 @@ class BankStatementReader(
         val first = dates.firstOrNull { it != null }
         val last = dates.lastOrNull { it != null }
         val newestFirst = first != null && last != null && first > last
-        val lines = directed(if (newestFirst) printed.asReversed() else printed, opening)
+        val lines = BalanceDirections.of(if (newestFirst) printed.asReversed() else printed, opening)
         return BankAccount(
             lastFour = lastFour(account),
-            currency = currency?.uppercase(),
+            currency = account.currency,
             openingBalance = opening,
             closingBalance = account.closingBalance?.let(::balance) ?: lines.last().balance,
-            read = opening?.let { lines.fold(it) { sum, line -> sum + moved(line) } },
+            read = opening?.let { lines.fold(it) { sum, line -> sum + BalanceDirections.moved(line) } },
             lines = if (newestFirst) lines.asReversed() else lines
         )
     }
-
-    /**
-     * [lines], oldest first, each going the way the printed balances say: a page's text does not
-     * tell which column an amount was in. A bank can print one balance for several lines, so the
-     * lines up to each printed balance are settled together.
-     */
-    private fun directed(
-        lines: List<BankLine>,
-        opening: BigDecimal?
-    ): List<BankLine> {
-        val settled = mutableListOf<BankLine>()
-        val waiting = mutableListOf<BankLine>()
-        var running = opening
-        lines.forEach { line ->
-            waiting += line
-            if (line.balance != null) {
-                settled += settled(waiting, running?.let(line.balance::subtract))
-                waiting.clear()
-                running = line.balance
-            }
-        }
-        return (settled + waiting).map { it.copy(kind = BankLineKind.unsure(it.credit)) }
-    }
-
-    /**
-     * [lines] in the one set of directions that moves the balance by [change]. As the model read
-     * them when that already does, or when none or several do.
-     */
-    private fun settled(
-        lines: List<BankLine>,
-        change: BigDecimal?
-    ): List<BankLine> {
-        if (change == null || lines.size > MAX_SHARED || lines.sumOf(::moved).compareTo(change) == 0) return lines
-        return (0 until (1 shl lines.size))
-            .asSequence()
-            .map { ways -> lines.mapIndexed { i, line -> line.copy(credit = ways shr i and 1 == 1) } }
-            .filter { it.sumOf(::moved).compareTo(change) == 0 }
-            .take(2)
-            .toList()
-            .singleOrNull() ?: lines
-    }
-
-    /** What a line adds to the balance; one with no amount adds nothing. */
-    private fun moved(line: BankLine): BigDecimal =
-        (line.amount ?: BigDecimal.ZERO).let { if (line.credit) it else it.negate() }
 
     private fun line(
         line: LineReply,
@@ -189,9 +146,6 @@ class BankStatementReader(
 
     companion object {
         private const val CARD = "card"
-
-        /** More lines than this under one printed balance are left as the model read them. */
-        private const val MAX_SHARED = 12
         private val OVERDRAWN = listOf("DR", "OD")
 
         val INSTRUCTION =

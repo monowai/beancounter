@@ -9,6 +9,7 @@ package com.beancounter.agent.statement
  * reads like a date (10/12) keeps its line only when the line is nothing but a date. Off a line
  * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
  * beside a heading, and the words printed before a masked number, as a card's embossed name is.
+ * A bank account page also keeps the lines printed under each transaction ([scrubBank]).
  */
 object StatementScrubber {
     /** An amount with cents, and the mark a credit can print against it. */
@@ -63,6 +64,24 @@ object StatementScrubber {
         )
     private val HEADING = Regex("""\b(?:STATEMENT|DUE|TOTAL|BANK|CURRENCY|AMOUNT)\b""", RegexOption.IGNORE_CASE)
 
+    /** An opening, closing or carried balance, dated or not: no payee is printed under it. */
+    private val BALANCE =
+        Regex(
+            """\b(?:OPENING|CLOSING|ENDING) BALANCE\b|\b(?:CARRIED|BROUGHT) FORWARD\b|\b[BC]/F\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+    /** A line of an address: a unit number, a postcode after the country, or a numbered street. */
+    private val ADDRESS =
+        Regex(
+            """#\d{1,3}-\d{1,5}\b|\bSINGAPORE \d{6}\b|""" +
+                """^(?:BLK )?\d{1,5}[A-Z]? .*\b(?:STREET|ST|ROAD|RD|AVENUE|AVE|DRIVE|LANE|CRESCENT|CLOSE|WAY)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+    /** Under a transaction, a line that prints one of these is not its payee, and ends it. */
+    private val NOT_PAYEE = listOf(HEADING, ADDRESS)
+
     /** A line is sent when it prints one of these; the name and address block prints none. */
     private val NEEDED = listOf(AMOUNT, DATE, MASKED, HEADING)
 
@@ -75,8 +94,10 @@ object StatementScrubber {
 
     /**
      * A bank account page's text, scrubbed. A bank prints the payee under the transaction, so up to
-     * [CONTINUED] lines after one are kept too, until a heading; the name and address block comes
-     * before the first transaction and is never kept.
+     * [CONTINUED] lines after one are kept too, without a titled name. They end at a heading, a
+     * balance or a line of an address, so an address block is kept neither before the first
+     * transaction nor after the last. A name with no title straight under a transaction reads as
+     * its payee, and is kept.
      */
     fun scrubBank(text: String): String {
         val kept = mutableListOf<String>()
@@ -84,19 +105,19 @@ object StatementScrubber {
         var left = 0
         text.lines().map { numbersMasked(it).trim() }.forEach { line ->
             val transaction = TRANSACTION.containsMatchIn(line)
-            val heading = !transaction && HEADING.containsMatchIn(line)
-            val continued = left > 0 && !heading && line.isNotEmpty()
-            val scrubbed = if (continued) line else masked(line)
+            val ends = BALANCE.containsMatchIn(line) || (!transaction && NOT_PAYEE.any { it.containsMatchIn(line) })
+            val continued = left > 0 && !ends && !transaction
+            val scrubbed = if (continued) line.replace(TITLED_NAME, "").trim() else masked(line)
             if (continued || isNeeded(scrubbed)) kept += scrubbed
             started = started || transaction
             left =
                 when {
-                    heading -> 0
+                    ends -> 0
                     started && printsAmount(line) -> CONTINUED
                     else -> left - 1
                 }
         }
-        return kept.joinToString("\n")
+        return kept.filter(String::isNotEmpty).joinToString("\n")
     }
 
     /** [text] with each card or account number masked to its last four, each email and identity number gone. */

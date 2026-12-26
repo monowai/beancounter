@@ -36,11 +36,11 @@ enum class StatementKind {
  * page of a PDF that has a text layer, which is exact and cheap, or images of its pages for a
  * scan or a photo. Of a PDF with text, only the first page (where the statement date is
  * printed) and the pages that print a transaction are kept: the points tables, terms and
- * offers a bank adds are never sent, and each page is [StatementScrubber.scrub]bed of the
- * card holder's name, address and card number. A card carried over from the page before is a
- * page of its own, so its figures are not read with those of the next card. An image cannot be scrubbed: it is sent
- * whole, so it is made only with the user's consent. Held in memory for one read and never
- * stored.
+ * offers a bank adds are never sent, and each page is scrubbed as its [StatementKind] needs
+ * ([StatementScrubber.scrub], [StatementScrubber.scrubBank]). A card carried over from the page
+ * before is a page of its own, so its figures are not read with those of the next card. An image
+ * cannot be scrubbed: it is sent whole, so it is made only with the user's consent. Held in
+ * memory for one read and never stored.
  */
 class StatementDocument(
     val pages: List<StatementPage>

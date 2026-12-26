@@ -21,6 +21,9 @@ object StatementScrubber {
     private const val MASK = "XXXX"
     private const val LAST_FOUR = 4
 
+    /** How many lines a bank prints under a transaction. */
+    private const val CONTINUED = 3
+
     /** Fewer digits or masks than this is not a card or account number. */
     private const val NUMBER_LENGTH = 9
 
@@ -69,6 +72,32 @@ object StatementScrubber {
             .map(::masked)
             .filter(::isNeeded)
             .joinToString("\n")
+
+    /**
+     * A bank account page's text, scrubbed. A bank prints the payee under the transaction, so up to
+     * [CONTINUED] lines after one are kept too, until a heading; the name and address block comes
+     * before the first transaction and is never kept.
+     */
+    fun scrubBank(text: String): String {
+        val kept = mutableListOf<String>()
+        var started = false
+        var left = 0
+        text.lines().map { numbersMasked(it).trim() }.forEach { line ->
+            val transaction = TRANSACTION.containsMatchIn(line)
+            val heading = !transaction && HEADING.containsMatchIn(line)
+            val continued = left > 0 && !heading && line.isNotEmpty()
+            val scrubbed = if (continued) line else masked(line)
+            if (continued || isNeeded(scrubbed)) kept += scrubbed
+            started = started || transaction
+            left =
+                when {
+                    heading -> 0
+                    started && printsAmount(line) -> CONTINUED
+                    else -> left - 1
+                }
+        }
+        return kept.joinToString("\n")
+    }
 
     /** [text] with each card or account number masked to its last four, each email and identity number gone. */
     fun numbersMasked(text: String): String =

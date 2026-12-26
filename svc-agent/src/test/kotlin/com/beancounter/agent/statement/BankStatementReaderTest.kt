@@ -1,0 +1,222 @@
+package com.beancounter.agent.statement
+
+import com.beancounter.common.utils.BcJson
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+
+/** What the reader makes of the model's reply to a bank account statement. No test here calls a model. */
+class BankStatementReaderTest {
+    private val text = StatementDocument(listOf(StatementPage.Text("statement text")))
+
+    private fun read(reply: String) = BankStatementReader { _, _ -> reply }.read(text)
+
+    private fun account(
+        vararg lines: String,
+        balances: String = """"openingBalance":"1,000.00","closingBalance":"5,900.00","""
+    ) = """{"account":"bank","issuer":"Example Bank","statementDate":"2027-01-31","currency":"sgd","accounts":[
+           {"accountNumber":"012-345678-9",$balances"lines":[${lines.joinToString(",")}]}]}"""
+
+    private val salary = """{"date":"25 JAN","description":"SALARY EXAMPLE","amount":"5,000.00","credit":true}"""
+    private val rent = """{"date":"28 DEC","description":"RENT","amount":"100.00"}"""
+
+    @Test
+    fun `should read an account's lines, dates and masked number`() {
+        val proposal = read(account(rent, salary))
+
+        val account = proposal.accounts.single()
+        assertThat(proposal.issuer).isEqualTo("Example Bank")
+        assertThat(account.currency).isEqualTo("SGD")
+        assertThat(account.lastFour).isEqualTo("6789")
+        assertThat(account.lines.map { it.date })
+            .containsExactly(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 25))
+        assertThat(account.lines.map { it.credit }).containsExactly(false, true)
+        assertThat(account.lines.last().amount).isEqualByComparingTo("5000.00")
+    }
+
+    @Test
+    fun `should find no difference when the opening balance and every line come to the closing balance`() {
+        val account = read(account(rent, salary)).accounts.single()
+
+        assertThat(account.read).isEqualByComparingTo("5900.00")
+        assertThat(account.difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should say how far the lines are from the closing balance when one was missed`() {
+        val proposal = read(account(rent))
+
+        assertThat(proposal.accounts.single().difference).isEqualByComparingTo("-5000.00")
+        assertThat(BcJson.objectMapper.writeValueAsString(proposal)).contains(""""difference":-5000.00""")
+    }
+
+    @Test
+    fun `should not check an account that prints no opening balance`() {
+        val account =
+            read(
+                account("""{"date":"25 JAN","description":"PAY","amount":"5.00","balance":"9.00"}""", balances = "")
+            ).accounts.single()
+
+        assertThat(account.difference).isNull()
+        assertThat(account.closingBalance).isEqualByComparingTo("9.00")
+    }
+
+    @Test
+    fun `should tell money in from money out by the balance printed after a line, not by the model's flag`() {
+        val account =
+            read(
+                account(
+                    """{"date":"02 JAN","description":"A","amount":"100.00","credit":true,"balance":"900.00"}""",
+                    """{"date":"03 JAN","description":"B","amount":"5,000.00","balance":"5,900.00"}"""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.credit }).containsExactly(false, true)
+        assertThat(account.difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should follow a balance printed only after the last of several lines`() {
+        val account =
+            read(
+                account(
+                    """{"date":"02 JAN","description":"A","amount":"100.00"}""",
+                    """{"date":"02 JAN","description":"B","amount":"5,000.00","balance":"5,900.00"}"""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.credit }).containsExactly(false, true)
+    }
+
+    @Test
+    fun `should follow the balances of a statement listed newest first, keeping its order`() {
+        val account =
+            read(
+                account(
+                    """{"date":"03 JAN","description":"B","amount":"5,000.00","balance":"5,900.00"}""",
+                    """{"date":"02 JAN","description":"A","amount":"100.00","credit":true,"balance":"900.00"}""",
+                    balances = """"openingBalance":"1,000.00","""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.description }).containsExactly("B", "A")
+        assertThat(account.lines.map { it.credit }).containsExactly(true, false)
+        assertThat(account.closingBalance).isEqualByComparingTo("5900.00")
+    }
+
+    @Test
+    fun `should read an overdrawn balance as negative`() {
+        val account =
+            read(
+                account(rent, balances = """"openingBalance":"50.00","closingBalance":"50.00 DR",""")
+            ).accounts.single()
+
+        assertThat(account.closingBalance).isEqualByComparingTo("-50.00")
+        assertThat(account.difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should read figure dates day first, or month first when a date can only be that`() {
+        fun dates(vararg printed: String) =
+            read(
+                account(*printed.map { """{"date":"$it","description":"A","amount":"1.00"}""" }.toTypedArray())
+            ).accounts.single().lines.map { it.date }
+
+        assertThat(dates("03/01/2027", "25/01/2027"))
+            .containsExactly(LocalDate.of(2027, 1, 3), LocalDate.of(2027, 1, 25))
+        assertThat(dates("01/03/2027", "01/25/2027"))
+            .containsExactly(LocalDate.of(2027, 1, 3), LocalDate.of(2027, 1, 25))
+        assertThat(dates("25/01")).containsExactly(LocalDate.of(2027, 1, 25))
+    }
+
+    @Test
+    fun `should join an account that runs onto the next page and keep another apart`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) {
+                    account(rent, balances = """"openingBalance":"1,000.00",""")
+                } else {
+                    """{"accounts":[{"closingBalance":"5,900.00","lines":[$salary]},
+                       {"accountNumber":"XXXX1111","currency":"USD","lines":[$salary]}]}"""
+                }
+            }
+
+        val accounts = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts
+
+        assertThat(accounts.map { it.lastFour }).containsExactly("6789", "1111")
+        assertThat(accounts.map { it.currency }).containsExactly("SGD", "USD")
+        assertThat(accounts.first().difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should mask a long number in a description`() {
+        val line =
+            read(account("""{"date":"02 JAN","description":"BILL 4000 1234 5678 9012","amount":"1.00"}"""))
+                .accounts
+                .single()
+                .lines
+                .single()
+
+        assertThat(line.description).isEqualTo("BILL XXXX9012")
+        assertThat(line.merchantKey).isEqualTo("BILL")
+    }
+
+    @Test
+    fun `should refuse a card statement, and one with no transactions`() {
+        assertThatThrownBy { read("""{"account":"card","accounts":[]}""") }
+            .isInstanceOf(UnreadableStatementException::class.java)
+            .hasMessageContaining("card statement")
+        assertThatThrownBy { read(account()) }
+            .isInstanceOf(UnreadableStatementException::class.java)
+            .hasMessageContaining("No transactions")
+        assertThatThrownBy { read("no idea") }.isInstanceOf(UnreadableStatementException::class.java)
+    }
+
+    @Test
+    fun `should correct an earlier line when several share the balance printed after the last`() {
+        val account =
+            read(
+                account(
+                    """{"date":"02 JAN","description":"RENT","amount":"850.00","credit":true}""",
+                    """{"date":"02 JAN","description":"CAFE","amount":"18.40","balance":"131.60"}"""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.credit }).containsExactly(false, false)
+    }
+
+    @Test
+    fun `should keep the model's reading when more than one could come to the shared balance`() {
+        val account =
+            read(
+                account(
+                    """{"date":"02 JAN","description":"A","amount":"5.00"}""",
+                    """{"date":"02 JAN","description":"B","amount":"5.00"}""",
+                    """{"date":"02 JAN","description":"C","amount":"5.00","balance":"1,005.00"}"""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.credit }).containsExactly(false, false, false)
+    }
+
+    @Test
+    fun `should not take a balance at the foot or head of a middle page as closing or opening`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) {
+                    account(rent, balances = """"closingBalance":"900.00",""")
+                } else {
+                    """{"accounts":[{"openingBalance":"900.00","lines":[
+                       {"date":"25 JAN","description":"PAY","amount":"5,000.00","balance":"5,900.00"}]}]}"""
+                }
+            }
+
+        val account = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts.single()
+
+        assertThat(account.openingBalance).isNull()
+        assertThat(account.closingBalance).isEqualByComparingTo("5900.00")
+    }
+}

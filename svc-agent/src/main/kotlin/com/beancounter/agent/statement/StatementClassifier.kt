@@ -1,11 +1,5 @@
 package com.beancounter.agent.statement
 
-import com.beancounter.agent.vision.VisionUnavailableException
-import com.beancounter.agent.vision.withoutCodeFence
-import com.beancounter.common.utils.BcJson
-import org.slf4j.LoggerFactory
-import tools.jackson.core.JacksonException
-
 /**
  * One of the caller's spending categories.
  *
@@ -60,30 +54,9 @@ class StatementClassifier(
         categories: List<SpendCategory>,
         printed: Map<String, List<String>>
     ): List<Answer> {
-        val question =
-            BcJson.objectMapper.writeValueAsString(
-                mapOf(
-                    "categories" to categories,
-                    "merchants" to
-                        printed.map { (key, descriptions) -> mapOf("key" to key, "printed" to descriptions.distinct()) }
-                )
-            )
-        return try {
-            BcJson.objectMapper
-                .readValue(
-                    withoutCodeFence(model.read(INSTRUCTION, StatementPage.Text(question))),
-                    Reply::class.java
-                ).merchants
-        } catch (e: JacksonException) {
-            unplaced(e)
-        } catch (e: VisionUnavailableException) {
-            unplaced(e)
-        }
-    }
-
-    private fun unplaced(e: RuntimeException): List<Answer> {
-        log.warn("The merchants could not be classified; every line is left unplaced: {}", e.javaClass.simpleName)
-        return emptyList()
+        val merchants = printed.map { (key, descriptions) -> mapOf("key" to key, "printed" to descriptions.distinct()) }
+        val question = mapOf("categories" to categories, "merchants" to merchants)
+        return model.suggest(INSTRUCTION, question, Reply::class.java)?.merchants ?: emptyList()
     }
 
     private data class Reply(
@@ -97,8 +70,6 @@ class StatementClassifier(
     )
 
     companion object {
-        private val log = LoggerFactory.getLogger(StatementClassifier::class.java)
-
         val INSTRUCTION =
             """
             You put card transactions in a person's spending categories. The JSON that follows lists their categories,

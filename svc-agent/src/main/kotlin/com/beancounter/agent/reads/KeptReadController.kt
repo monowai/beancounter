@@ -6,9 +6,9 @@ import com.beancounter.agent.conversation.ConversationOwner
 import com.beancounter.agent.screenshot.ScreenshotController
 import com.beancounter.agent.screenshot.ScreenshotReader
 import com.beancounter.agent.statement.SpendCategory
-import com.beancounter.agent.statement.StatementClassifier
 import com.beancounter.agent.statement.StatementController
-import com.beancounter.agent.statement.StatementReader
+import com.beancounter.agent.statement.StatementKind
+import com.beancounter.agent.statement.StatementReads
 import com.beancounter.agent.vision.Admitted
 import com.beancounter.agent.vision.ReadGate
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -37,8 +37,7 @@ import org.springframework.web.server.ResponseStatusException
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 @RequestMapping("/agent/reads")
 class KeptReadController(
-    private val statementReader: StatementReader,
-    private val classifier: StatementClassifier,
+    private val statements: StatementReads,
     private val screenshotReader: ScreenshotReader,
     private val gate: ReadGate,
     private val reads: KeptReads,
@@ -54,7 +53,23 @@ class KeptReadController(
         val document =
             gate.refusing(StatementController.SUBJECT) { StatementController.documentOf(admitted.bytes, consent) }
         return kept(StatementController.SUBJECT, admitted) {
-            classifier.classify(statementReader.read(document), categories.orEmpty())
+            statements.card(document, categories.orEmpty())
+        }
+    }
+
+    @PostMapping("/bank-statement", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun bankStatement(
+        @RequestPart("file") file: MultipartFile,
+        @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
+        @RequestParam("consent", defaultValue = "false") consent: Boolean = false
+    ): ResponseEntity<String> {
+        val admitted = gate.admit(file)
+        val document =
+            gate.refusing(StatementController.SUBJECT) {
+                StatementController.documentOf(admitted.bytes, consent, StatementKind.BANK)
+            }
+        return kept(StatementController.SUBJECT, admitted) {
+            statements.bank(document, categories.orEmpty())
         }
     }
 

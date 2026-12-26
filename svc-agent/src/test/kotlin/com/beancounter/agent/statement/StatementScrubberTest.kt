@@ -114,4 +114,43 @@ class StatementScrubberTest {
         assertThat(StatementScrubber.scrub("ID: T****567J TOTAL DUE 99.00")).isEqualTo("ID:  TOTAL DUE 99.00")
         assertThat(StatementScrubber.numbersMasked("FIN G7654321N")).isEqualTo("FIN ")
     }
+
+    @Test
+    fun `should keep the lines a bank prints under a transaction, but never a name and address block`() {
+        val page =
+            """
+            MR JOHN EXAMPLE
+            123 SAMPLE STREET #05-67
+            BALANCE BROUGHT FORWARD 100.00
+            SAMPLE TOWERS
+            02 OCT INWARD GIRO 5,000.00 5,100.00
+            SALARY
+            EXAMPLE PTE LTD 4111 2222 3333 4444
+            03 OCT DEBIT CARD 12.50 5,087.50
+            CORNER CAFE
+            REF LINE
+            THIRD LINE
+            SAMPLE FOOTER
+            """.trimIndent()
+
+        assertThat(StatementScrubber.scrubBank(page))
+            .isEqualTo(
+                """
+                BALANCE BROUGHT FORWARD 100.00
+                02 OCT INWARD GIRO 5,000.00 5,100.00
+                SALARY
+                EXAMPLE PTE LTD XXXX4444
+                03 OCT DEBIT CARD 12.50 5,087.50
+                CORNER CAFE
+                REF LINE
+                THIRD LINE
+                """.trimIndent()
+            )
+    }
+
+    @Test
+    fun `should take a name off a heading printed under a bank transaction`() {
+        assertThat(StatementScrubber.scrubBank("02 OCT FEE 1.00\nMR JOHN EXAMPLE STATEMENT DATE 15 OCT 2026"))
+            .isEqualTo("02 OCT FEE 1.00\nSTATEMENT DATE 15 OCT 2026")
+    }
 }

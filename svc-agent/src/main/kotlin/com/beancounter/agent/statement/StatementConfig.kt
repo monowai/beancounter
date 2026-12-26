@@ -23,8 +23,5 @@ class StatementConfig {
         }
 
     @Bean
-    fun statementReader(model: StatementModel): StatementReader = StatementReader(model)
-
-    @Bean
-    fun statementClassifier(model: StatementModel): StatementClassifier = StatementClassifier(model)
+    fun statementReads(model: StatementModel): StatementReads = StatementReads(model)
 }

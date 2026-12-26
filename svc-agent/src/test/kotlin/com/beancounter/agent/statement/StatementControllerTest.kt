@@ -54,14 +54,15 @@ class StatementControllerTest {
     private val authorizer = AgentScopeAuthorizer()
     private val controller =
         StatementController(
-            StatementReader { _, document ->
-                reads += document
-                modelFailure?.let { throw it }
-                reply
-            },
-            StatementClassifier { _, _ ->
-                classified++
-                """{"merchants":[{"key":"CORNER CAFE","merchant":"Corner Cafe","category":"Food"}]}"""
+            StatementReads { instruction, document ->
+                if (instruction == StatementClassifier.INSTRUCTION) {
+                    classified++
+                    """{"merchants":[{"key":"CORNER CAFE","merchant":"Corner Cafe","category":"Food"}]}"""
+                } else {
+                    reads += document
+                    modelFailure?.let { throw it }
+                    reply
+                }
             },
             ReadGate(authorizer, TurnMetering(authorizer, owner, quota), quota, owner)
         )

@@ -11,10 +11,10 @@ package com.beancounter.agent.statement
  * beside a heading, the words printed before a masked number, as a card's embossed name is, and
  * an address.
  * A bank prints the payee under the transaction, so a [StatementKind.BANK] page also keeps up to
- * [CONTINUED] lines after one, without a titled name, a policy number or a payment reference.
- * They end at a heading, a balance or a line of an address, so an address block is kept neither
- * before the first transaction nor after the last.
- * A name with no title straight under a transaction reads as its payee, and is kept.
+ * [CONTINUED] lines after one, without a titled name, a policy number, a payment reference or a
+ * street numbered with a slash. They end at a heading, a balance or a line known as an address, so
+ * no more of an address block is kept after one, nor any of it before the first transaction.
+ * A name with no title, or a town, straight under a transaction reads as its payee, and is kept.
  */
 object StatementScrubber {
     private const val MARK =
@@ -79,14 +79,20 @@ object StatementScrubber {
             RegexOption.IGNORE_CASE
         )
 
+    private const val STREET =
+        """\b(?:STREET|ST|ROAD|RD|AVENUE|AVE|DRIVE|LANE|CRESCENT|CLOSE|WAY)\b(?: \d{1,3}\b)?"""
+
     /** A line of an address: a unit number, a postcode after the country, or a numbered street. */
     private val ADDRESS =
         Regex(
             """#\d{1,3}-\d{1,5}\b|\bSINGAPORE \d{6}\b|""" +
-                """^(?:BLK )?\d{1,5}[A-Z]? (?!(?:$MONTH)\b).*?""" +
-                """\b(?:STREET|ST|ROAD|RD|AVENUE|AVE|DRIVE|LANE|CRESCENT|CLOSE|WAY)\b(?: \d{1,3}\b)?""",
+                """^(?:BLK )?\d{1,5}[A-Z]? (?!(?:$MONTH)\b).*?$STREET""",
             RegexOption.IGNORE_CASE
         )
+
+    /** A street numbered with a slash (10/12), which reads as a date where no transaction is above it. */
+    private val SLASHED_STREET =
+        Regex("""^\d{1,5}[A-Z]?/\d{1,5}[A-Z]? [\p{L}' .-]+?$STREET""", RegexOption.IGNORE_CASE)
 
     /** A policy number, payment reference or company number: letters with five or more digits. */
     private val REFERENCE = Regex("""\b(?=[A-Z]*\d)(?=\d*[A-Z])(?:[A-Z]*\d){5,}[A-Z]*\b""")
@@ -95,7 +101,7 @@ object StatementScrubber {
     private val FIGURES = Regex("""\b\d{5,}\b""")
 
     /** What is taken off a line under a transaction, and off any other line that is not one. */
-    private val PAYEE_IDENTITY = listOf(TITLED_NAME, REFERENCE, FIGURES)
+    private val PAYEE_IDENTITY = listOf(TITLED_NAME, REFERENCE, FIGURES, SLASHED_STREET)
     private val HOLDER_IDENTITY = listOf(TITLED_NAME, BEFORE_MASKED, ADDRESS)
 
     /** Under a transaction, a line that prints one of these is not its payee, and ends it. */

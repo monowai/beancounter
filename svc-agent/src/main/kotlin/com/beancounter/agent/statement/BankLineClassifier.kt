@@ -35,14 +35,16 @@ class BankLineClassifier(
         }
     }
 
-    /** The key drops what a bank prints between the words, and can drop one of them with a reference. */
-    private fun transfersOut(line: BankLine): Boolean =
-        !line.credit && listOf(line.description, line.merchantKey).any(BANK_TRANSFER::containsMatchIn)
+    private fun transfersOut(line: BankLine): Boolean = !line.credit && prints(line, BANK_TRANSFER)
 
     private fun paysCard(line: BankLine): Boolean =
-        CREDIT_CARD.containsMatchIn(line.description) &&
-            PAYMENT.containsMatchIn(line.description) &&
-            !CHARGE.containsMatchIn(line.description)
+        prints(line, CREDIT_CARD) && prints(line, PAYMENT) && !prints(line, CHARGE)
+
+    /** The key drops what a bank prints between the words, and can drop one of them with a reference. */
+    private fun prints(
+        line: BankLine,
+        words: Regex
+    ): Boolean = listOf(line.description, line.merchantKey).any(words::containsMatchIn)
 
     private fun placed(
         line: BankLine,

@@ -26,9 +26,10 @@ fun interface StatementModel {
 
 /**
  * The model's reply to [instruction] about each page of [document], all asked at once, in page
- * order.
+ * order. One page that fails, fails the read: a statement short of a page would miss its lines.
  *
  * @throws UnreadableStatementException when a reply is not a [type], naming [what] was expected
+ * @throws VisionUnavailableException when the model cannot be reached or answers nothing
  */
 internal fun <T : Any> StatementModel.readPages(
     instruction: String,

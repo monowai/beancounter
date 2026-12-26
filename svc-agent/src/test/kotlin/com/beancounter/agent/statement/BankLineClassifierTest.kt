@@ -201,4 +201,18 @@ class BankLineClassifierTest {
 
         assertThat(pay.single().kind).isEqualTo(BankLineKind.SALARY)
     }
+
+    @Test
+    fun `should know a credit card payment however the bank spaces it`() {
+        val lines =
+            classify(
+                """{"lines":[${(0..2).joinToString(",") { """{"id":$it,"kind":"EXPENSE"}""" }}]}""",
+                line("CREDIT  CARD PAYMENT"),
+                line("GIRO CREDIT 123456 CARD PAYMENT"),
+                line("CREDIT 123456 CARD LATE PAYMENT FEE")
+            )
+
+        assertThat(lines.map { it.kind })
+            .containsExactly(BankLineKind.TRANSFER, BankLineKind.TRANSFER, BankLineKind.EXPENSE)
+    }
 }

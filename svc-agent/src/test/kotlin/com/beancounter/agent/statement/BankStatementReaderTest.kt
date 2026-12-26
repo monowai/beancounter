@@ -233,4 +233,54 @@ class BankStatementReaderTest {
         assertThat(accounts.map { it.currency }).containsExactly("SGD", "USD")
         assertThat(accounts.map { it.lines.size }).containsExactly(1, 1)
     }
+
+    @Test
+    fun `should refuse a card statement that only a later page shows to be one`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) """{"accounts":[{"lines":[$rent]}]}""" else """{"account":"card","accounts":[]}"""
+            }
+
+        assertThatThrownBy { reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))) }
+            .isInstanceOf(UnreadableStatementException::class.java)
+            .hasMessageContaining("card statement")
+    }
+
+    @Test
+    fun `should keep two accounts on a page apart when neither prints its number`() {
+        val accounts =
+            read("""{"account":"bank","currency":"SGD","accounts":[{"lines":[$rent]},{"lines":[$salary]}]}""").accounts
+
+        assertThat(accounts.map { account -> account.lines.map { it.description } })
+            .containsExactly(listOf("RENT"), listOf("SALARY EXAMPLE"))
+    }
+
+    @Test
+    fun `should correct a line that shares its balance with one whose amount was not read`() {
+        val account =
+            read(
+                account(
+                    """{"date":"02 JAN","description":"NOTE","credit":true}""",
+                    """{"date":"02 JAN","description":"RENT","amount":"100.00","credit":true,"balance":"900.00"}"""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.credit }).containsExactly(true, false)
+    }
+
+    @Test
+    fun `should not let one misread date turn the others month first`() {
+        val account =
+            read(
+                account(
+                    *listOf("03/01/2027", "25/01/2027", "01/28/2027")
+                        .map { """{"date":"$it","description":"A","amount":"1.00"}""" }
+                        .toTypedArray()
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.date })
+            .containsExactly(LocalDate.of(2027, 1, 3), LocalDate.of(2027, 1, 25), null)
+    }
 }

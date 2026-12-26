@@ -26,19 +26,17 @@ object StatementDates {
 
     /**
      * Each of a statement's [printed] dates, one in figures (15/10/2026) included. Figures are
-     * read day first, or all month first when one of them can only be that.
+     * read all day first, or all month first when that makes a date of more of them.
      */
     fun all(
         printed: List<String?>,
         statementDate: LocalDate?
     ): List<LocalDate?> {
         val figures = printed.map { it?.trim()?.replace(SEPARATOR, "/") }
-        val monthFirst =
-            figures.filterNotNull().any {
-                DAY_FIRST.date(it, statementDate) == null &&
-                    MONTH_FIRST.date(it, statementDate) != null
+        val format =
+            listOf(DAY_FIRST, MONTH_FIRST).maxBy { format ->
+                figures.filterNotNull().count { format.date(it, statementDate) != null }
             }
-        val format = if (monthFirst) MONTH_FIRST else DAY_FIRST
         return printed.zip(figures) { text, figure ->
             text?.let { named(it.trim(), statementDate) } ?: figure?.let { format.date(it, statementDate) }
         }

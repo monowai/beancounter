@@ -26,7 +26,7 @@ class BankStatementReader(
             throw UnreadableStatementException("This is a credit card statement, not a bank account statement")
         }
         val statementDate = pages.firstNotNullOfOrNull { it.statementDate }
-        val accounts = joined(pages.flatMap(::inCurrency)).filter { it.lines.isNotEmpty() }
+        val accounts = joined(pages.map(::inCurrency)).filter { it.lines.isNotEmpty() }
         if (accounts.isEmpty()) throw UnreadableStatementException("No transactions were found in the statement")
         return BankStatementProposal(
             issuer = pages.firstNotNullOfOrNull { it.issuer }?.trim()?.ifEmpty { null },
@@ -53,13 +53,14 @@ class BankStatementReader(
         page.accounts.map { it.copy(currency = (it.currency ?: page.currency)?.uppercase()) }
 
     /**
-     * Accounts with the same number, or with none after one that has, are one account, unless they
-     * print different currencies.
+     * Accounts with the same number are one account, and so is one with no number at the top of a
+     * page with the last of the page before, unless they print different currencies. One with no
+     * number further down a page is another account.
      */
-    private fun joined(accounts: List<AccountReply>): List<AccountReply> =
-        accounts.fold(emptyList()) { joined, account ->
+    private fun joined(pages: List<List<AccountReply>>): List<AccountReply> =
+        pages.flatMap { it.withIndex() }.fold(emptyList()) { joined, (place, account) ->
             val last = joined.lastOrNull()
-            if (last != null && carriesOn(account, last)) {
+            if (last != null && carriesOn(account, last, topOfPage = place == 0)) {
                 joined.dropLast(1) +
                     last.copy(
                         // A balance between two pages of transactions is carried over, not opening or closing.
@@ -75,9 +76,10 @@ class BankStatementReader(
 
     private fun carriesOn(
         account: AccountReply,
-        last: AccountReply
+        last: AccountReply,
+        topOfPage: Boolean
     ): Boolean =
-        (account.accountNumber == null || lastFour(account) == lastFour(last)) &&
+        (if (account.accountNumber == null) topOfPage else lastFour(account) == lastFour(last)) &&
             (account.currency == null || account.currency == last.currency)
 
     private fun account(

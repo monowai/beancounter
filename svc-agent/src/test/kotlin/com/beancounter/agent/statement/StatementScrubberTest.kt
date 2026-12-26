@@ -235,4 +235,11 @@ class StatementScrubberTest {
             """.trimIndent()
         )
     }
+
+    @Test
+    fun `should take a street numbered with a slash off a line under a bank transaction`() {
+        val page = "02 NOV FEE 1.00\nCORNER CAFE\n10/12 SAMPLE ROAD\n12A/34 SAMPLE STREET 5"
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo("02 NOV FEE 1.00\nCORNER CAFE")
+    }
 }

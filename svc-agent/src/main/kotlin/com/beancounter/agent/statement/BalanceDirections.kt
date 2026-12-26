@@ -38,7 +38,8 @@ internal object BalanceDirections {
 
     /**
      * [lines] in the one set of directions that moves the balance by [change]. As the model read
-     * them when that already does, or when none or several do.
+     * them when that already does, or when none or several do. A line with no amount keeps its own
+     * direction, as it moves nothing.
      */
     private fun settled(
         lines: List<BankLine>,
@@ -49,8 +50,12 @@ internal object BalanceDirections {
         }
         return (0 until (1 shl lines.size))
             .asSequence()
-            .map { ways -> lines.mapIndexed { i, line -> line.copy(credit = ways shr i and 1 == 1) } }
-            .filter { it.sumOf(::moved).compareTo(change) == 0 }
+            .map { ways ->
+                lines.mapIndexed { i, line ->
+                    if (line.amount == null) line else line.copy(credit = ways shr i and 1 == 1)
+                }
+            }.filter { it.sumOf(::moved).compareTo(change) == 0 }
+            .distinct()
             .take(2)
             .toList()
             .singleOrNull() ?: lines

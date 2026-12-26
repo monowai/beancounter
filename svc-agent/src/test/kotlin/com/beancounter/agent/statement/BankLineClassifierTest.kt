@@ -106,7 +106,9 @@ class BankLineClassifierTest {
                 "BILL PAYMENT EXAMPLE BANK CREDIT CARDS",
                 "Autopay Credit Card",
                 "CREDIT CARD BILL",
-                "Bill Payment mBK-EXAMPLE Cards XXXX4444"
+                "Bill Payment mBK-EXAMPLE Cards XXXX4444",
+                "CREDIT CARD XXXX3333",
+                "GIRO CREDIT CARD 123456"
             )
         val wrong =
             payments.indices.joinToString(",") { """{"id":$it,"kind":"EXPENSE","category":"Food"}""" }
@@ -225,6 +227,7 @@ class BankLineClassifierTest {
                 "PAYMENT DEBIT-123456 CARDS CORNER CAFE",
                 "PAYMENT DEBIT AB123456 CARDS CORNER CAFE",
                 "DEBIT  CARD PAYMENT CORNER CAFE",
+                "DEBIT CARD PAYMENT CORNER GIFT CARDS",
                 "CREDIT  CARD LATE PAYMENT FEE-123456"
             )
         val answers = spent.indices.joinToString(",") { """{"id":$it,"kind":"EXPENSE","category":"Food"}""" }

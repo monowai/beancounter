@@ -4,6 +4,9 @@ import com.beancounter.agent.vision.PrintedNumber
 import java.math.BigDecimal
 import java.time.LocalDate
 
+/** What the model gave for a field; one left blank is not on the statement. */
+private fun shown(field: String?): String? = field?.trim()?.ifEmpty { null }
+
 /**
  * Turns a bank account statement into a [BankStatementProposal]. The model copies what is
  * printed; whole dates, the masked account number, which way each line moved the balance and
@@ -28,10 +31,10 @@ class BankStatementReader(
         }
         refuseLostPage(document, replies, Reply::isRead)
         val statementDate = pages.firstNotNullOfOrNull { it.statementDate }
-        val accounts = joined(pages.map(::inCurrency)).filter { it.lines.isNotEmpty() }
+        val accounts = joined(pages.map(::accountsOf)).filter { it.lines.isNotEmpty() }
         if (accounts.isEmpty()) throw UnreadableStatementException("No transactions were found in the statement")
         return BankStatementProposal(
-            issuer = pages.firstNotNullOfOrNull { it.issuer }?.trim()?.ifEmpty { null },
+            issuer = shown(pages.firstNotNullOfOrNull { it.issuer }),
             statementDate = statementDate,
             accounts = accounts.map { account(it, statementDate) }
         )
@@ -50,9 +53,14 @@ class BankStatementReader(
         }
     }
 
-    /** The page's accounts, each in its own printed currency, else the page's. */
-    private fun inCurrency(page: Reply): List<AccountReply> =
-        page.accounts.map { it.copy(currency = (it.currency ?: page.currency)?.uppercase()) }
+    /** The page's accounts, each with its number if shown, and in its own printed currency, else the page's. */
+    private fun accountsOf(page: Reply): List<AccountReply> =
+        page.accounts.map {
+            it.copy(
+                accountNumber = shown(it.accountNumber),
+                currency = (shown(it.currency) ?: shown(page.currency))?.uppercase()
+            )
+        }
 
     /**
      * Accounts with the same number are one account, and so is one with no number at the top of a
@@ -73,6 +81,10 @@ class BankStatementReader(
                             account.closingBalance ?: last.closingBalance.takeIf { account.lines.isEmpty() },
                         lines = last.lines + account.lines
                     )
+            } else if (last != null && place == 0) {
+                // The balance may only be carried over the page, and the rest of the account missed on this one:
+                // kept, it would agree with the lines though some are missing.
+                joined.dropLast(1) + last.copy(closingBalance = null) + account
             } else {
                 joined + account
             }
@@ -171,7 +183,7 @@ class BankStatementReader(
             One account for each account whose transactions are on the page, in the order shown. A balance held in another currency is an account of its own. accountNumber is the number as shown: a page of text shows it masked, XXXX and the last four digits.
             A page may start with transactions that carry on an account from an earlier page: give them as an account with no accountNumber.
             A summary that lists accounts and their balances gives no accounts.
-            openingBalance is the balance brought forward before the account's first transaction on the statement, and closingBalance the balance carried forward after its last, as printed, with "DR" when it is printed as overdrawn. Leave out a balance carried from one page to the next.
+            openingBalance is the balance printed before the account's first transaction on the page, and closingBalance the balance printed after its last, for example beside "BALANCE BROUGHT FORWARD" and "BALANCE CARRIED FORWARD", as printed, with "DR" when it is printed as overdrawn. Give one that is carried from or to another page too.
             One line for each transaction, in the order shown. Never a line for a balance brought or carried forward, or a total.
             date is the transaction date exactly as printed. Where one date heads several transactions, each has that date.
             lastDate is the last date printed for a transaction on the page, as printed. A line at the top of the page, before any date, has no date.

@@ -95,7 +95,8 @@ object StatementScrubber {
         Regex("""^\d{1,5}[A-Z]?/\d{1,5}[A-Z]? [\p{L}' .-]+?$STREET""", RegexOption.IGNORE_CASE)
 
     /** A policy number, payment reference or company number: letters with five or more digits. */
-    private val REFERENCE = Regex("""\b(?=[A-Z]*\d)(?=\d*[A-Z])(?:[A-Z]*\d){5,}[A-Z]*\b""")
+    private val REFERENCE =
+        Regex("""\b(?=[A-Z]*\d)(?=\d*[A-Z])(?:[A-Z]*\d){5,}[A-Z]*\b""", RegexOption.IGNORE_CASE)
 
     /** The same in figures alone. Only under a transaction, where no amount or date is printed. */
     private val FIGURES = Regex("""\b\d{5,}\b""")

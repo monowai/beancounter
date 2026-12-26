@@ -216,6 +216,7 @@ class StatementScrubberTest {
             03 NOV GIRO 20.00 980.00
             INSU 12345678
             OTHER INSURER XYZ0123456
+            Ref12345678
             04 NOV BILL PAYMENT 80.00 900.00
             EXAMPLE CARDS
             4111-2222-3333-4444

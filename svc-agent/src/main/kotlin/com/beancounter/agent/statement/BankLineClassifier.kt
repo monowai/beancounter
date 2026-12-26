@@ -105,8 +105,14 @@ class BankLineClassifier(
         private val CARDS = Regex("""\bCARDS\b""", RegexOption.IGNORE_CASE)
 
         /** With only spaces, or a reference in figures, between the words. */
-        private val DEBIT_CARDS = Regex("""\bDEBIT\P{L}+CARDS\b""", RegexOption.IGNORE_CASE)
-        private val PAYMENT = Regex("""\b(?:(?:RE)?PAYMENT|PYMT|AUTOPAY|BILL)\b""", RegexOption.IGNORE_CASE)
+        private val DEBIT_CARDS = Regex("""\bDEBIT\P{L}+CARDS?\b""", RegexOption.IGNORE_CASE)
+
+        /** Named as a payment, or nothing but the card that was paid. */
+        private val PAYMENT =
+            Regex(
+                """\b(?:(?:RE)?PAYMENT|PYMT|AUTOPAY|BILL)\b|^(?:GIRO )?CREDIT CARDS?$""",
+                RegexOption.IGNORE_CASE
+            )
 
         /** Named as a transfer, where a payment to a business over the same network (PayNow, FAST) is not. */
         private val BANK_TRANSFER =

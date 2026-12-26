@@ -219,6 +219,36 @@ class BankStatementReaderTest {
         assertThat(account.closingBalance).isNull()
     }
 
+    private val closed = """"openingBalance":"1,000.00","closingBalance":"900.00","lines":[$rent]"""
+    private val other =
+        """{"accountNumber":"XXXX1111","openingBalance":"0.00","closingBalance":"5,000.00","lines":[$salary]}"""
+
+    @Test
+    fun `should not check an account when the next page starts with another, as the rest of it can be missing`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) {
+                    """{"accounts":[{"accountNumber":"XXXX6789",$closed}]}"""
+                } else {
+                    """{"accounts":[$other]}"""
+                }
+            }
+
+        val accounts = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts
+
+        assertThat(accounts.first().closingBalance).isNull()
+        assertThat(accounts.first().difference).isNull()
+        assertThat(accounts.last().difference).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should check an account that ends on the page where another starts`() {
+        val accounts = read("""{"accounts":[{"accountNumber":"XXXX6789",$closed},$other]}""").accounts
+
+        assertThat(accounts).hasSize(2).allSatisfy { assertThat(it.difference).isEqualByComparingTo("0") }
+    }
+
     @Test
     fun `should not join pages in different currencies, however the currency is given`() {
         val first = StatementPage.Text("page one")
@@ -305,6 +335,25 @@ class BankStatementReaderTest {
             ).accounts
 
         assertThat(accounts.map { it.lines.size }).containsExactly(1, 1)
+    }
+
+    @Test
+    fun `should take a blank number or currency as one that is not printed`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) {
+                    """{"accounts":[{"accountNumber":"XXXX6789","currency":"SGD ","lines":[$rent]}]}"""
+                } else {
+                    """{"currency":" sgd","accounts":[{"accountNumber":"","currency":"","lines":[$salary]},
+                       {"accountNumber":" ","currency":"","lines":[$rent]}]}"""
+                }
+            }
+
+        val accounts = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts
+
+        assertThat(accounts.map { it.lines.size }).containsExactly(2, 1)
+        assertThat(accounts.map { it.currency }).containsOnly("SGD")
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.broker.BrokerService
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.registration.SystemUserService
+import com.beancounter.marketdata.trn.RecordedUploads
 import com.beancounter.marketdata.trn.TrnService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -63,7 +64,7 @@ class ReconcileCommitService(
         // held, and the user should be told it is recorded, not that it reduces too much.
         commitGuard.refuseRecorded(confirmed.uploadId, owner)
         commitGuard.refuseOverReduction(confirmed)
-        val recordedBy = ReconcileCommitGuard.recordedBy(owner)
+        val recordedBy = RecordedUploads.recordedBy(owner)
         val inputs =
             confirmed.rows.map { row ->
                 trnInput(row, row.tradeDate ?: tradeDate).copy(

@@ -71,7 +71,21 @@ data class Payslip(
     val trnIds: List<String>,
     val cpfSource: CpfSource,
     val status: TrnStatus
-)
+) {
+    /** The request that records this payslip again with its own figures, on [date]. */
+    fun requestOn(date: LocalDate) =
+        PayslipRequest(
+            portfolioId = portfolioId,
+            cashAssetId = cashAssetId,
+            tradeDate = date,
+            grossSalary = grossSalary,
+            tax = tax,
+            cpfAssetId = cpfAssetId,
+            employeeContribution = employeeContribution,
+            buckets = buckets,
+            cpfSource = cpfSource
+        )
+}
 
 data class PayslipResponse(
     val data: Payslip

@@ -94,7 +94,18 @@ class PayslipAccess(
             }
         if (problem != null) throw BusinessException(problem)
         request.cpfAssetId?.let { usableAsset(portfolio, it) }
-        val cash = usableAsset(portfolio, request.cashAssetId)
+        return accountCurrency(portfolio, request.cashAssetId)
+    }
+
+    /**
+     * The currency of the cash asset [cashAssetId]. Throws [BusinessException] (400) when it does
+     * not exist or belongs to a user other than the portfolio's owner.
+     */
+    fun accountCurrency(
+        portfolio: Portfolio,
+        cashAssetId: String
+    ): String {
+        val cash = usableAsset(portfolio, cashAssetId)
         return (cash.accountingType?.currency ?: cash.market.currency).code
     }
 

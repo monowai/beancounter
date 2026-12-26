@@ -1,11 +1,5 @@
 package com.beancounter.agent.statement
 
-import com.beancounter.agent.vision.VisionUnavailableException
-import com.beancounter.agent.vision.withoutCodeFence
-import com.beancounter.common.utils.BcJson
-import org.slf4j.LoggerFactory
-import tools.jackson.core.JacksonException
-
 /**
  * One of the caller's spending categories.
  *
@@ -16,6 +10,16 @@ data class SpendCategory(
     val name: String,
     val description: String? = null
 )
+
+/** The caller's [categories], found by the name a model gives. */
+internal class SpendCategories(
+    categories: List<SpendCategory>
+) {
+    private val byName = categories.associateBy { it.name.lowercase() }
+
+    /** The caller's own name for the category the model [answered]; null when they have no such category. */
+    fun named(answered: String?): String? = answered?.let { byName[it.trim().lowercase()]?.name }
+}
 
 /**
  * Puts a statement's lines in the caller's categories: names each merchant and picks the
@@ -43,47 +47,26 @@ class StatementClassifier(
                 .groupBy({ it.merchantKey }, { it.description })
         if (categories.isEmpty() || printed.isEmpty()) return proposal
         val answers = ask(categories, printed).associateBy { it.key }.filterKeys(printed::containsKey)
-        val byName = categories.associateBy { it.name.lowercase() }
-        return proposal.mapLines { line -> answers[line.merchantKey]?.let { placed(line, it, byName) } ?: line }
+        val named = SpendCategories(categories)
+        return proposal.mapLines { line -> answers[line.merchantKey]?.let { placed(line, it, named) } ?: line }
     }
 
     private fun placed(
         line: StatementLine,
         answer: Answer,
-        byName: Map<String, SpendCategory>
+        categories: SpendCategories
     ) = line.copy(
         merchant = answer.merchant?.trim()?.ifEmpty { null },
-        category = answer.category?.let { byName[it.trim().lowercase()]?.name }
+        category = categories.named(answer.category)
     )
 
     private fun ask(
         categories: List<SpendCategory>,
         printed: Map<String, List<String>>
     ): List<Answer> {
-        val question =
-            BcJson.objectMapper.writeValueAsString(
-                mapOf(
-                    "categories" to categories,
-                    "merchants" to
-                        printed.map { (key, descriptions) -> mapOf("key" to key, "printed" to descriptions.distinct()) }
-                )
-            )
-        return try {
-            BcJson.objectMapper
-                .readValue(
-                    withoutCodeFence(model.read(INSTRUCTION, StatementPage.Text(question))),
-                    Reply::class.java
-                ).merchants
-        } catch (e: JacksonException) {
-            unplaced(e)
-        } catch (e: VisionUnavailableException) {
-            unplaced(e)
-        }
-    }
-
-    private fun unplaced(e: RuntimeException): List<Answer> {
-        log.warn("The merchants could not be classified; every line is left unplaced: {}", e.javaClass.simpleName)
-        return emptyList()
+        val merchants = printed.map { (key, descriptions) -> mapOf("key" to key, "printed" to descriptions.distinct()) }
+        val question = mapOf("categories" to categories, "merchants" to merchants)
+        return model.suggest(INSTRUCTION, question, Reply()).merchants
     }
 
     private data class Reply(
@@ -97,8 +80,6 @@ class StatementClassifier(
     )
 
     companion object {
-        private val log = LoggerFactory.getLogger(StatementClassifier::class.java)
-
         val INSTRUCTION =
             """
             You put card transactions in a person's spending categories. The JSON that follows lists their categories,

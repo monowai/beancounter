@@ -2,33 +2,9 @@ package com.beancounter.agent.statement
 
 import com.beancounter.agent.vision.PrintedNumber
 import com.beancounter.agent.vision.UnreadableRead
-import com.beancounter.agent.vision.withoutCodeFence
-import com.beancounter.common.telemetry.runBlockingTraced
-import com.beancounter.common.utils.BcJson
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import tools.jackson.core.JacksonException
 import java.time.LocalDate
-import java.time.MonthDay
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
-import java.time.format.DateTimeParseException
-import java.util.Locale
 
-/** A model that answers an instruction about one page of a card statement with text. */
-fun interface StatementModel {
-    /**
-     * @throws com.beancounter.agent.screenshot.VisionUnavailableException when the model cannot
-     * be reached or answers nothing
-     */
-    fun read(
-        instruction: String,
-        page: StatementPage
-    ): String
-}
-
-/** The file or the model's answer is not a card statement this reader can read. */
+/** The file or the model's answer is not a statement that can be read. */
 class UnreadableStatementException(
     message: String,
     cause: Throwable? = null
@@ -47,20 +23,16 @@ class StatementReader(
      * Each page read on its own, all at once, and joined in page order: a card that runs onto
      * the next page goes on there without its header, and is joined to the card before it.
      *
-     * @throws UnreadableStatementException when the model's reply to a page is not a statement
+     * @throws UnreadableStatementException when the model's reply to a page is not a statement or
+     * misses every transaction on it
      */
     fun read(document: StatementDocument): StatementProposal {
-        val reply =
-            joined(
-                dated(
-                    runBlockingTraced(Dispatchers.IO) {
-                        document.pages.map { page -> async { replyTo(page) } }.awaitAll()
-                    }
-                )
-            )
+        val replies = model.readPages(INSTRUCTION, document, Reply::class.java, "card transactions", Reply::isRead)
+        val reply = joined(dated(replies))
         if (reply.account == BANK_ACCOUNT) {
             throw UnreadableStatementException("This is a bank account statement: only card statements are read")
         }
+        refuseLostPage(document, replies, Reply::isRead)
         if (reply.cards.none { it.lines.isNotEmpty() }) {
             throw UnreadableStatementException("No card transactions were found in the statement")
         }
@@ -77,34 +49,18 @@ class StatementReader(
         )
     }
 
-    private fun replyTo(page: StatementPage): Reply =
-        try {
-            BcJson.objectMapper.readValue(withoutCodeFence(model.read(INSTRUCTION, page)), Reply::class.java)
-        } catch (e: JacksonException) {
-            throw UnreadableStatementException("The statement could not be read as card transactions", e)
-        }
-
     /**
      * Each line with no date dated by the date heading above it: the last date heading of the
      * page before, for a line at the top of a page, or the date of the line before it.
      */
     private fun dated(pages: List<Reply>): List<Reply> {
-        var heading: String? = null
+        val heading = DateHeading()
         return pages.map { page ->
             val cards =
                 page.cards.map { card ->
-                    card.copy(
-                        lines =
-                            card.lines.map { line ->
-                                if (line.date.isNullOrBlank()) {
-                                    line.copy(date = heading)
-                                } else {
-                                    line.also { heading = it.date }
-                                }
-                            }
-                    )
+                    card.copy(lines = card.lines.map { it.copy(date = heading.lineDate(it.date)) })
                 }
-            heading = page.lastDate ?: heading
+            heading.endPage(page.lastDate)
             page.copy(cards = cards)
         }
     }
@@ -168,7 +124,7 @@ class StatementReader(
         // An image is read whole: a number the model copies into a description is masked here.
         val description = StatementScrubber.numbersMasked(line.description).trim()
         return StatementLine(
-            date = line.date?.let { dateOf(it.trim(), statementDate) },
+            date = line.date?.let { StatementDates.named(it.trim(), statementDate) },
             printedDate = line.date,
             description = description,
             merchantKey = MerchantKey.of(description),
@@ -179,30 +135,6 @@ class StatementReader(
         )
     }
 
-    /**
-     * [printed] as a whole date: as it is when it carries its year, else in [statementDate]'s
-     * year, or the year before when its month comes after the statement's month (a December
-     * line on a January statement). Null when it is neither.
-     */
-    private fun dateOf(
-        printed: String,
-        statementDate: LocalDate?
-    ): LocalDate? =
-        parsed { LocalDate.parse(printed) }
-            ?: parsed { LocalDate.parse(printed, DAY_MONTH_YEAR) }
-            ?: statementDate?.let { statement ->
-                parsed { MonthDay.parse(printed, DAY_MONTH) }?.let { dayMonth ->
-                    dayMonth.atYear(if (dayMonth.month > statement.month) statement.year - 1 else statement.year)
-                }
-            }
-
-    private fun <T> parsed(parse: () -> T): T? =
-        try {
-            parse()
-        } catch (_: DateTimeParseException) {
-            null
-        }
-
     private data class Reply(
         val account: String? = null,
         val issuer: String? = null,
@@ -211,7 +143,11 @@ class StatementReader(
         val currency: String? = null,
         val lastDate: String? = null,
         val cards: List<CardReply> = emptyList()
-    )
+    ) {
+        /** The page gave a transaction or a payment, or is of a bank statement, which is refused as one. */
+        val isRead
+            get() = account == BANK_ACCOUNT || cards.any { it.lines.isNotEmpty() || it.payments.isNotEmpty() }
+    }
 
     private data class CardReply(
         val cardNumber: String? = null,
@@ -233,12 +169,6 @@ class StatementReader(
 
     companion object {
         private const val BANK_ACCOUNT = "bank"
-        private val DAY_MONTH: DateTimeFormatter = printed("d MMM")
-        private val DAY_MONTH_YEAR: DateTimeFormatter = printed("d MMM uuuu")
-
-        private fun printed(pattern: String): DateTimeFormatter =
-            DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH)
-
         val INSTRUCTION =
             """
             You read one page of a credit card statement. It may hold several cards. Reply with JSON only, in this shape:

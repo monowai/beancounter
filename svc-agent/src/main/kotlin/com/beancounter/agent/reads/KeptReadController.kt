@@ -6,10 +6,9 @@ import com.beancounter.agent.conversation.ConversationOwner
 import com.beancounter.agent.screenshot.ScreenshotController
 import com.beancounter.agent.screenshot.ScreenshotReader
 import com.beancounter.agent.statement.SpendCategory
-import com.beancounter.agent.statement.StatementClassifier
 import com.beancounter.agent.statement.StatementController
-import com.beancounter.agent.statement.StatementReader
-import com.beancounter.agent.vision.Admitted
+import com.beancounter.agent.statement.StatementRead
+import com.beancounter.agent.statement.StatementReads
 import com.beancounter.agent.vision.ReadGate
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
@@ -31,14 +30,13 @@ import org.springframework.web.server.ResponseStatusException
  * the synchronous read checks it, and refused the same way, before the model is asked; then
  * the read is kept and answered with its id at once (202), and runs on in the server. The
  * caller fetches the outcome by id later: the same status and body the synchronous read
- * would have answered with.
+ * would have answered with. A bank account statement is read only this way.
  */
 @RestController
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 @RequestMapping("/agent/reads")
 class KeptReadController(
-    private val statementReader: StatementReader,
-    private val classifier: StatementClassifier,
+    private val statements: StatementReads,
     private val screenshotReader: ScreenshotReader,
     private val gate: ReadGate,
     private val reads: KeptReads,
@@ -49,14 +47,14 @@ class KeptReadController(
         @RequestPart("file") file: MultipartFile,
         @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
-    ): ResponseEntity<String> {
-        val admitted = gate.admit(file)
-        val document =
-            gate.refusing(StatementController.SUBJECT) { StatementController.documentOf(admitted.bytes, consent) }
-        return kept(StatementController.SUBJECT, admitted) {
-            classifier.classify(statementReader.read(document), categories.orEmpty())
-        }
-    }
+    ): ResponseEntity<String> = keptStatement(file, consent, categories.orEmpty(), statements.card)
+
+    @PostMapping("/bank-statement", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun bankStatement(
+        @RequestPart("file") file: MultipartFile,
+        @RequestPart("categories", required = false) categories: List<SpendCategory>? = null,
+        @RequestParam("consent", defaultValue = "false") consent: Boolean = false
+    ): ResponseEntity<String> = keptStatement(file, consent, categories.orEmpty(), statements.bank)
 
     @PostMapping("/screenshot", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun screenshot(
@@ -64,17 +62,34 @@ class KeptReadController(
     ): ResponseEntity<String> {
         val admitted = gate.admit(file)
         val screenshot = ScreenshotController.screenshotOf(admitted.bytes)
-        return kept(ScreenshotController.SUBJECT, admitted) { screenshotReader.read(screenshot) }
+        return kept(ScreenshotController.SUBJECT, admitted.meter) { screenshotReader.read(screenshot) }
     }
 
-    /** Keeps [read], counted against [admitted]'s meter as the synchronous read counts it. */
+    private fun keptStatement(
+        file: MultipartFile,
+        consent: Boolean,
+        categories: List<SpendCategory>,
+        statement: StatementRead<*>
+    ): ResponseEntity<String> {
+        val admitted = gate.admit(file)
+        val document =
+            gate.refusing(StatementController.SUBJECT) {
+                StatementController.documentOf(admitted.bytes, consent, statement.kind)
+            }
+        return kept(StatementController.SUBJECT, admitted.meter) { statement.read(document, categories) }
+    }
+
+    /**
+     * Keeps [read], counted against [meter] as the synchronous read counts it. Takes no more of the
+     * upload than that: the read runs on after the request, and would hold the file until it ends.
+     */
     private fun kept(
         subject: String,
-        admitted: Admitted,
+        meter: String?,
         read: () -> Any
     ): ResponseEntity<String> {
-        val ownerId = admitted.meter ?: owner.id()
-        val id = reads.start(ownerId, subject) { gate.answer(subject, admitted.meter, read) }
+        val ownerId = meter ?: owner.id()
+        val id = reads.start(ownerId, subject) { gate.answer(subject, meter, read) }
         return answered(reads.pending(id))
     }
 }

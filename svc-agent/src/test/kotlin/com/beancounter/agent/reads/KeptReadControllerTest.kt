@@ -5,6 +5,7 @@ import com.beancounter.agent.conversation.ConversationTitler
 import com.beancounter.agent.quota.AgentQuota
 import com.beancounter.agent.quota.AgentQuotaLimit
 import com.beancounter.agent.quota.AgentQuotaLimitRepository
+import com.beancounter.agent.statement.BankLineClassifier
 import com.beancounter.agent.statement.StatementClassifier
 import com.beancounter.agent.statement.StatementController
 import com.beancounter.agent.statement.statementPdf
@@ -189,6 +190,30 @@ class KeptReadControllerTest {
         assertThat(kept.response.contentAsString).isEqualTo(synchronous)
         assertThat(JsonPath.read<String>(kept.response.contentAsString, "$.cards[0].lines[0].category"))
             .isEqualTo("Food")
+    }
+
+    @Test
+    fun `should keep a bank statement read and answer it with each line's kind and category`() {
+        answerWith { instruction ->
+            if (instruction == BankLineClassifier.INSTRUCTION) {
+                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}"""
+            } else {
+                """{"account":"bank","accounts":[{"accountNumber":"1234","openingBalance":"10.00","closingBalance":"5.50",
+                   "lines":[{"date":"02 JAN","description":"CORNER CAFE","amount":"4.50"}]}]}"""
+            }
+        }
+
+        val kept = settled(started(statement(path = "/agent/reads/bank-statement")))
+
+        val body = kept.response.contentAsString
+        assertThat(kept.response.status).isEqualTo(HttpStatus.OK.value())
+        assertThat(JsonPath.read<String>(body, "$.accounts[0].lines[0].kind")).isEqualTo("EXPENSE")
+        assertThat(JsonPath.read<String>(body, "$.accounts[0].lines[0].category")).isEqualTo("Food")
+        assertThat(JsonPath.read<Double>(body, "$.accounts[0].difference")).isZero()
+        assertThat(quota.statusOf(me).used).isEqualTo(1)
+        mockMvc
+            .perform(multipart("/agent/reads/bank-statement").file(file()).with(jwt()))
+            .andExpect(status().isForbidden)
     }
 
     @Test

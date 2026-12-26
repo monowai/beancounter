@@ -114,4 +114,133 @@ class StatementScrubberTest {
         assertThat(StatementScrubber.scrub("ID: T****567J TOTAL DUE 99.00")).isEqualTo("ID:  TOTAL DUE 99.00")
         assertThat(StatementScrubber.numbersMasked("FIN G7654321N")).isEqualTo("FIN ")
     }
+
+    @Test
+    fun `should keep the lines a bank prints under a transaction, but never a name and address block`() {
+        val page =
+            """
+            MR JOHN EXAMPLE
+            123 SAMPLE STREET #05-67
+            BALANCE BROUGHT FORWARD 100.00
+            SAMPLE TOWERS
+            02 OCT INWARD GIRO 5,000.00 5,100.00
+            SALARY
+            EXAMPLE PTE LTD 4111 2222 3333 4444
+            03 OCT DEBIT CARD 12.50 5,087.50
+            CORNER CAFE
+            REF LINE
+            THIRD LINE
+            SAMPLE FOOTER
+            """.trimIndent()
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK))
+            .isEqualTo(
+                """
+                BALANCE BROUGHT FORWARD 100.00
+                02 OCT INWARD GIRO 5,000.00 5,100.00
+                SALARY
+                EXAMPLE PTE LTD XXXX4444
+                03 OCT DEBIT CARD 12.50 5,087.50
+                CORNER CAFE
+                REF LINE
+                THIRD LINE
+                """.trimIndent()
+            )
+    }
+
+    @Test
+    fun `should take a name off a heading printed under a bank transaction`() {
+        assertThat(
+            StatementScrubber.scrub("02 OCT FEE 1.00\nMR JOHN EXAMPLE STATEMENT DATE 15 OCT 2026", StatementKind.BANK)
+        ).isEqualTo("02 OCT FEE 1.00\nSTATEMENT DATE 15 OCT 2026")
+    }
+
+    @Test
+    fun `should drop a name and address printed after the last bank transaction or its balance`() {
+        val address = "JOHN EXAMPLE\n123 SAMPLE STREET\n#05-67 SAMPLE TOWERS\nSINGAPORE 238888"
+
+        listOf(
+            "BALANCE CARRIED FORWARD 7,761.92",
+            "30 NOV BALANCE CARRIED FORWARD 7,761.92",
+            "30 NOV CLOSING BALANCE 7,761.92",
+            "30 NOV BALANCE C/F 7,761.92"
+        ).forEach { balance ->
+            assertThat(StatementScrubber.scrub("02 NOV FEE 1.00\n$balance\n$address", StatementKind.BANK))
+                .isEqualTo("02 NOV FEE 1.00\n$balance")
+        }
+        listOf("123 SAMPLE STREET", "#05-67 SAMPLE TOWERS", "SINGAPORE 238888").forEach { line ->
+            assertThat(
+                StatementScrubber.scrub("02 NOV FEE 1.00\n$line\nJOHN EXAMPLE", StatementKind.BANK)
+            ).isEqualTo("02 NOV FEE 1.00")
+        }
+    }
+
+    @Test
+    fun `should take a titled name off a line under a bank transaction`() {
+        assertThat(
+            StatementScrubber.scrub(
+                "02 NOV FAST TRANSFER 1.00\nRENT MR JOHN EXAMPLE\nMDM JANE EXAMPLE",
+                StatementKind.BANK
+            )
+        ).isEqualTo("02 NOV FAST TRANSFER 1.00\nRENT")
+    }
+
+    @Test
+    fun `should keep an overdrawn amount printed with its mark against it`() {
+        val page = "BALANCE B/F 50.00DR\n02 OCT OVERDRAFT INTEREST 1.25DR\nBALANCE C/F 51.25OD"
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo(page)
+    }
+
+    @Test
+    fun `should take an address off a line it shares with what is needed`() {
+        for (kind in StatementKind.entries) {
+            assertThat(StatementScrubber.scrub("#09-123 1800 555 0000 (Within Singapore)", kind))
+                .isEqualTo("XXXX0000 (Within Singapore)")
+            assertThat(StatementScrubber.scrub("BLK 12 EXAMPLE STREET 4 STATEMENT DATE 15 OCT 2026", kind))
+                .isEqualTo("STATEMENT DATE 15 OCT 2026")
+            assertThat(StatementScrubber.scrub("SINGAPORE 123456 TOTAL DUE 99.00", kind)).isEqualTo("TOTAL DUE 99.00")
+            assertThat(StatementScrubber.scrub("30 NOV STATEMENT CLOSE DATE", kind))
+                .isEqualTo("30 NOV STATEMENT CLOSE DATE")
+        }
+    }
+
+    @Test
+    fun `should take policy numbers and payment references off a bank transaction`() {
+        val page =
+            """
+            02 NOV GIRO 13.27 1,000.00
+            COLL P123456789
+            EXAMPLE INSURER
+            P123456789
+            03 NOV GIRO 20.00 980.00
+            INSU 12345678
+            OTHER INSURER XYZ0123456
+            Ref12345678
+            04 NOV BILL PAYMENT 80.00 900.00
+            EXAMPLE CARDS
+            4111-2222-3333-4444
+            """.trimIndent()
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo(
+            """
+            02 NOV GIRO 13.27 1,000.00
+            COLL
+            EXAMPLE INSURER
+            03 NOV GIRO 20.00 980.00
+            INSU
+            OTHER INSURER
+            04 NOV BILL PAYMENT 80.00 900.00
+            EXAMPLE CARDS
+            XXXX4444
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `should take a street numbered with a slash off a line under a bank transaction`() {
+        val page = "02 NOV FEE 1.00\nCORNER CAFE\n10/12 SAMPLE ROAD\n12A/34 SAMPLE STREET 5"
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo("02 NOV FEE 1.00\nCORNER CAFE")
+    }
 }

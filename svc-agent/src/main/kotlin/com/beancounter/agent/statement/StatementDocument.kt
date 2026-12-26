@@ -25,16 +25,22 @@ sealed interface StatementPage {
     ) : StatementPage
 }
 
+/** Which statement the user says they uploaded: it decides how a page is scrubbed and split. */
+enum class StatementKind {
+    CARD,
+    BANK
+}
+
 /**
- * An uploaded card statement as the pages the model reads, one at a time: the text of each
+ * An uploaded card or bank account statement as the pages the model reads, one at a time: the text of each
  * page of a PDF that has a text layer, which is exact and cheap, or images of its pages for a
  * scan or a photo. Of a PDF with text, only the first page (where the statement date is
  * printed) and the pages that print a transaction are kept: the points tables, terms and
- * offers a bank adds are never sent, and each page is [StatementScrubber.scrub]bed of the
- * card holder's name, address and card number. A card carried over from the page before is a
- * page of its own, so its figures are not read with those of the next card. An image cannot be scrubbed: it is sent
- * whole, so it is made only with the user's consent. Held in memory for one read and never
- * stored.
+ * offers a bank adds are never sent, and each page is scrubbed as its [StatementKind] needs
+ * ([StatementScrubber.scrub]). A card carried over from the page
+ * before is a page of its own, so its figures are not read with those of the next card. An image
+ * cannot be scrubbed: it is sent whole, so it is made only with the user's consent. Held in
+ * memory for one read and never stored.
  */
 class StatementDocument(
     val pages: List<StatementPage>
@@ -59,9 +65,10 @@ class StatementDocument(
          */
         fun of(
             bytes: ByteArray,
-            consent: Boolean = false
+            consent: Boolean = false,
+            kind: StatementKind = StatementKind.CARD
         ): StatementDocument? {
-            if (bytes.size >= PDF.size && PDF.indices.all { bytes[it] == PDF[it] }) return pdf(bytes, consent)
+            if (bytes.size >= PDF.size && PDF.indices.all { bytes[it] == PDF[it] }) return pdf(bytes, consent, kind)
             val format = ImageFormat.of(bytes) ?: return null
             consented(consent)
             return StatementDocument(listOf(StatementPage.Image(Screenshot(bytes, format.mediaType))))
@@ -73,7 +80,8 @@ class StatementDocument(
 
         private fun pdf(
             bytes: ByteArray,
-            consent: Boolean
+            consent: Boolean,
+            kind: StatementKind
         ): StatementDocument =
             try {
                 Loader.loadPDF(bytes).use { document ->
@@ -82,12 +90,7 @@ class StatementDocument(
                     }
                     val texts = texts(document)
                     if (texts.sumOf { it.count(Char::isLetterOrDigit) } >= MIN_TEXT) {
-                        StatementDocument(
-                            read(texts)
-                                .map(StatementScrubber::scrub)
-                                .flatMapIndexed { page, text -> if (page == 0) listOf(text) else parted(text) }
-                                .map(StatementPage::Text)
-                        )
+                        StatementDocument(scrubbed(read(texts), kind).map(StatementPage::Text))
                     } else {
                         consented(consent)
                         StatementDocument(rendered(document))
@@ -98,6 +101,16 @@ class StatementDocument(
             } catch (e: IOException) {
                 throw UnreadableStatementException("The statement is not a readable PDF", e)
             }
+
+        private fun scrubbed(
+            texts: List<String>,
+            kind: StatementKind
+        ): List<String> =
+            texts
+                .map { StatementScrubber.scrub(it, kind) }
+                .flatMapIndexed { page, text ->
+                    if (page == 0 || kind == StatementKind.BANK) listOf(text) else parted(text)
+                }
 
         private fun texts(document: PDDocument): List<String> {
             val stripper = PDFTextStripper().apply { sortByPosition = true }

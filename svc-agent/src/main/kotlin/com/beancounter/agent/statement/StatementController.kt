@@ -30,8 +30,7 @@ import org.springframework.web.server.ResponseStatusException
 @ConditionalOnProperty(name = [AgentProvider.PROPERTY], havingValue = AgentProvider.DEEPSEEK, matchIfMissing = true)
 @RequestMapping("/agent/statement")
 class StatementController(
-    private val reader: StatementReader,
-    private val classifier: StatementClassifier,
+    private val statements: StatementReads,
     private val gate: ReadGate
 ) {
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
@@ -41,7 +40,7 @@ class StatementController(
         @RequestParam("consent", defaultValue = "false") consent: Boolean = false
     ): StatementProposal =
         gate.read(SUBJECT, file) { bytes ->
-            classifier.classify(reader.read(documentOf(bytes, consent)), categories.orEmpty())
+            statements.card.read(documentOf(bytes, consent, statements.card.kind), categories.orEmpty())
         }
 
     companion object {
@@ -54,10 +53,11 @@ class StatementController(
          */
         fun documentOf(
             bytes: ByteArray,
-            consent: Boolean
+            consent: Boolean,
+            kind: StatementKind
         ): StatementDocument =
             try {
-                StatementDocument.of(bytes, consent)
+                StatementDocument.of(bytes, consent, kind)
             } catch (e: ImageConsentRequiredException) {
                 throw ReadRefusal(HttpStatus.UNPROCESSABLE_CONTENT, IMAGE_CONSENT, e.message.orEmpty(), e)
             } ?: throw ResponseStatusException(

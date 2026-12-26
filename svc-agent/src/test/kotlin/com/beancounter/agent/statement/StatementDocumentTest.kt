@@ -137,4 +137,17 @@ class StatementDocumentTest {
         assertThatThrownBy { StatementDocument.of("%PDF-1.7 truncated".toByteArray()) }
             .isInstanceOf(UnreadableStatementException::class.java)
     }
+
+    @Test
+    fun `should keep a bank page whole at a line naming a card, with the lines printed under each transaction`() {
+        val page = "02 JAN DEBIT CARD 12.50 87.50\nCARD NO 4000 1111 2222 3333\nCORNER CAFE\n03 JAN FEE 1.00 86.50"
+
+        val document =
+            checkNotNull(
+                StatementDocument.of(statementPdf(listOf("02 JAN SHOP 1.00", page)), kind = StatementKind.BANK)
+            )
+
+        assertThat(document.pages).hasSize(2)
+        assertThat(textOf(document.pages.last())).contains("CORNER CAFE", "XXXX3333").doesNotContain("4000")
+    }
 }

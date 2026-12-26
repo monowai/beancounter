@@ -4,6 +4,7 @@ import com.beancounter.agent.vision.DeepSeekVision
 import com.beancounter.common.utils.BcJson
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestClient
@@ -58,20 +59,40 @@ class LiveStatementEvaluation {
             SpendCategory("Subscriptions", "Streaming, software and memberships")
         )
 
+    /** Set `STATEMENT_KIND=BANK` for a bank account statement. */
     @Test
-    fun `should read a real statement that comes to each card's printed total`() {
+    @EnabledIfEnvironmentVariable(named = "STATEMENT_KIND", matches = "BANK")
+    fun `should read a real bank statement that comes to each account's closing balance`() {
         val statement = Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))
-        val document = checkNotNull(StatementDocument.of(statement, consent = true))
+        val document = checkNotNull(StatementDocument.of(statement, consent = true, kind = StatementKind.BANK))
 
-        println("Pages read: ${document.pages.size}")
-        val proposal = StatementClassifier(model).classify(StatementReader(model).read(document), categories)
+        val proposal = StatementReads(model).bank.read(document, categories)
 
+        report(proposal)
+        proposal.accounts.forEach { account ->
+            account.difference?.let { assertThat(it).`as`("account ${account.lastFour}").isEqualByComparingTo("0") }
+        }
+    }
+
+    private fun report(proposal: Any) {
         System.getenv("STATEMENT_REPORT")?.let {
             Files.writeString(
                 Path.of(it),
                 BcJson.objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(proposal)
             )
         }
+    }
+
+    @Test
+    @DisabledIfEnvironmentVariable(named = "STATEMENT_KIND", matches = "BANK")
+    fun `should read a real statement that comes to each card's printed total`() {
+        val statement = Files.readAllBytes(Path.of(System.getenv("STATEMENT_FILE")))
+        val document = checkNotNull(StatementDocument.of(statement, consent = true))
+
+        println("Pages read: ${document.pages.size}")
+        val proposal = StatementReads(model).card.read(document, categories)
+
+        report(proposal)
         proposal.cards.forEach { card ->
             card.difference?.let { assertThat(it).`as`("card ${card.lastFour}").isEqualByComparingTo("0") }
         }

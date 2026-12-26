@@ -9,7 +9,6 @@ import com.beancounter.agent.statement.SpendCategory
 import com.beancounter.agent.statement.StatementController
 import com.beancounter.agent.statement.StatementRead
 import com.beancounter.agent.statement.StatementReads
-import com.beancounter.agent.vision.Admitted
 import com.beancounter.agent.vision.ReadGate
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus

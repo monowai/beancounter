@@ -160,6 +160,42 @@ class BankLineClassifierTest {
     }
 
     @Test
+    fun `should leave a bank transfer out unclassified however the bank spaces it`() {
+        val lines =
+            classify(
+                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""",
+                line("EXAMPLE LANDLORD"),
+                line("FUNDS  TRF JOHN EXAMPLE"),
+                line("FUNDS 123456 TRF JOHN EXAMPLE"),
+                line("FUNDS TRF-123456 EXAMPLE LANDLORD"),
+                line("BANK TRF-123456 FUNDS JOHN")
+            )
+
+        assertThat(lines.map { it.kind })
+            .containsExactly(
+                BankLineKind.EXPENSE,
+                BankLineKind.UNCLASSIFIED,
+                BankLineKind.UNCLASSIFIED,
+                BankLineKind.UNCLASSIFIED,
+                BankLineKind.UNCLASSIFIED
+            )
+        assertThat(asked.single()).doesNotContain("JOHN")
+    }
+
+    @Test
+    fun `should not give a bank transfer out the answer about a payee with the same key`() {
+        val lines =
+            classify(
+                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""",
+                line("EXAMPLE LANDLORD BANK"),
+                line("EXAMPLE LANDLORD BANK TRF-123456")
+            )
+
+        assertThat(lines.map { it.merchantKey }.distinct()).hasSize(1)
+        assertThat(lines.map { it.kind }).containsExactly(BankLineKind.EXPENSE, BankLineKind.UNCLASSIFIED)
+    }
+
+    @Test
     fun `should still ask about a transfer in, which can be pay`() {
         val pay = classify("""{"lines":[{"id":0,"kind":"SALARY"}]}""", line("FUNDS TRANSFER PAY NOV", credit = true))
 

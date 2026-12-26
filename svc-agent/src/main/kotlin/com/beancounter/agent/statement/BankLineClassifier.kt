@@ -7,7 +7,8 @@ package com.beancounter.agent.statement
  *
  * A credit card payment is always a [BankLineKind.TRANSFER], whatever the model says and when it
  * says nothing: the card's own statement holds what was bought, so it would count twice as spending.
- * A bank transfer out is never asked about: the bank prints who was paid, not what for.
+ * A bank transfer out is never asked about, and takes no answer given for another line: the bank
+ * prints who was paid, not what for.
  */
 class BankLineClassifier(
     private val model: StatementModel
@@ -28,12 +29,15 @@ class BankLineClassifier(
         val answers = if (printed.isEmpty()) emptyMap() else ask(categories, printed)
         val named = SpendCategories(categories)
         return proposal.mapLines { line ->
-            val answered = answers[Payee(line.merchantKey, line.credit)]?.let { placed(line, it, named) } ?: line
+            val answer = answers[Payee(line.merchantKey, line.credit)].takeUnless { transfersOut(line) }
+            val answered = answer?.let { placed(line, it, named) } ?: line
             if (paysCard(line)) answered.copy(kind = BankLineKind.TRANSFER, category = null) else answered
         }
     }
 
-    private fun transfersOut(line: BankLine): Boolean = !line.credit && BANK_TRANSFER.containsMatchIn(line.description)
+    /** The key drops what a bank prints between the words, and can drop one of them with a reference. */
+    private fun transfersOut(line: BankLine): Boolean =
+        !line.credit && listOf(line.description, line.merchantKey).any(BANK_TRANSFER::containsMatchIn)
 
     private fun paysCard(line: BankLine): Boolean =
         CREDIT_CARD.containsMatchIn(line.description) &&
@@ -67,10 +71,9 @@ class BankLineClassifier(
                     "printed" to printed.getValue(payee).distinct()
                 )
             }
-        val reply = model.suggest(INSTRUCTION, mapOf("categories" to categories, "lines" to lines), Reply::class.java)
-        return reply
-            ?.lines
-            .orEmpty()
+        return model
+            .suggest(INSTRUCTION, mapOf("categories" to categories, "lines" to lines), Reply())
+            .lines
             .mapNotNull { answer -> payees.getOrNull(answer.id)?.let { it to answer } }
             .toMap()
     }

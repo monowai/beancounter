@@ -52,7 +52,10 @@ class BankStatementReader(
     private fun inCurrency(page: Reply): List<AccountReply> =
         page.accounts.map { it.copy(currency = (it.currency ?: page.currency)?.uppercase()) }
 
-    /** Accounts with the same number, or with none after one that has, are one account. */
+    /**
+     * Accounts with the same number, or with none after one that has, are one account, unless they
+     * print different currencies.
+     */
     private fun joined(accounts: List<AccountReply>): List<AccountReply> =
         accounts.fold(emptyList()) { joined, account ->
             val last = joined.lastOrNull()

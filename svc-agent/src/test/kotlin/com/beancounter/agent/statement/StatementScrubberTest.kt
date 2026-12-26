@@ -187,7 +187,7 @@ class StatementScrubberTest {
 
     @Test
     fun `should keep an overdrawn amount printed with its mark against it`() {
-        val page = "BALANCE B/F 50.00DR\n02 OCT OVERDRAFT INTEREST 1.25DR\n51.25OD"
+        val page = "BALANCE B/F 50.00DR\n02 OCT OVERDRAFT INTEREST 1.25DR\nBALANCE C/F 51.25OD"
 
         assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo(page)
     }

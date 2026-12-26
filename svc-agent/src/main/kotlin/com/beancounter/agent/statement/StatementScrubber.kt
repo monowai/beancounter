@@ -8,7 +8,8 @@ package com.beancounter.agent.statement
  * name and address block prints none of these, so it is never sent; a number in an address that
  * reads like a date (10/12) keeps its line only when the line is nothing but a date. Off a line
  * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
- * beside a heading, and the words printed before a masked number, as a card's embossed name is.
+ * beside a heading, the words printed before a masked number, as a card's embossed name is, and
+ * an address.
  * A bank prints the payee under the transaction, so a [StatementKind.BANK] page also keeps up to
  * [CONTINUED] lines after one, without a titled name, a policy number or a payment reference.
  * They end at a heading, a balance or a line of an address, so an address block is kept neither

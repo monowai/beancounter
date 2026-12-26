@@ -50,24 +50,29 @@ internal fun <T : Any> StatementModel.readPages(
     }
 
 /**
- * The model's reply to [instruction] about [question], sent as JSON; null when the reply cannot
+ * The model's reply to [instruction] about [question], sent as JSON; [none] when the reply cannot
  * be read or there is none, so that a suggestion that failed never loses the read.
  */
 internal fun <T : Any> StatementModel.suggest(
     instruction: String,
     question: Any,
-    type: Class<T>
-): T? =
-    try {
-        val asked = StatementPage.Text(BcJson.objectMapper.writeValueAsString(question))
-        BcJson.objectMapper.readValue(withoutCodeFence(read(instruction, asked)), type)
+    none: T
+): T {
+    val asked = StatementPage.Text(BcJson.objectMapper.writeValueAsString(question))
+    return try {
+        // A reply of JSON null is no answer either.
+        BcJson.objectMapper.readValue(withoutCodeFence(read(instruction, asked)), none.javaClass) ?: none
     } catch (e: JacksonException) {
-        unanswered(e)
+        unanswered(e, none)
     } catch (e: VisionUnavailableException) {
-        unanswered(e)
+        unanswered(e, none)
     }
+}
 
-private fun unanswered(e: RuntimeException): Nothing? {
+private fun <T> unanswered(
+    e: RuntimeException,
+    none: T
+): T {
     log.warn("The lines could not be classified; every one is left for the user: {}", e.javaClass.simpleName)
-    return null
+    return none
 }

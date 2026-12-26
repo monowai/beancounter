@@ -66,7 +66,7 @@ class StatementClassifier(
     ): List<Answer> {
         val merchants = printed.map { (key, descriptions) -> mapOf("key" to key, "printed" to descriptions.distinct()) }
         val question = mapOf("categories" to categories, "merchants" to merchants)
-        return model.suggest(INSTRUCTION, question, Reply::class.java)?.merchants ?: emptyList()
+        return model.suggest(INSTRUCTION, question, Reply()).merchants
     }
 
     private data class Reply(

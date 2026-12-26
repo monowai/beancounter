@@ -10,8 +10,9 @@ package com.beancounter.agent.statement
  * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
  * beside a heading, and the words printed before a masked number, as a card's embossed name is.
  * A bank prints the payee under the transaction, so a [StatementKind.BANK] page also keeps up to
- * [CONTINUED] lines after one, without a titled name. They end at a heading, a balance or a line of
- * an address, so an address block is kept neither before the first transaction nor after the last.
+ * [CONTINUED] lines after one, without a titled name, a policy number or a payment reference.
+ * They end at a heading, a balance or a line of an address, so an address block is kept neither
+ * before the first transaction nor after the last.
  * A name with no title straight under a transaction reads as its payee, and is kept.
  */
 object StatementScrubber {
@@ -81,9 +82,20 @@ object StatementScrubber {
     private val ADDRESS =
         Regex(
             """#\d{1,3}-\d{1,5}\b|\bSINGAPORE \d{6}\b|""" +
-                """^(?:BLK )?\d{1,5}[A-Z]? .*\b(?:STREET|ST|ROAD|RD|AVENUE|AVE|DRIVE|LANE|CRESCENT|CLOSE|WAY)\b""",
+                """^(?:BLK )?\d{1,5}[A-Z]? (?!(?:$MONTH)\b).*?""" +
+                """\b(?:STREET|ST|ROAD|RD|AVENUE|AVE|DRIVE|LANE|CRESCENT|CLOSE|WAY)\b(?: \d{1,3}\b)?""",
             RegexOption.IGNORE_CASE
         )
+
+    /** A policy number, payment reference or company number: letters with five or more digits. */
+    private val REFERENCE = Regex("""\b(?=[A-Z]*\d)(?=\d*[A-Z])(?:[A-Z]*\d){5,}[A-Z]*\b""")
+
+    /** The same in figures alone. Only under a transaction, where no amount or date is printed. */
+    private val FIGURES = Regex("""\b\d{5,}\b""")
+
+    /** What is taken off a line under a transaction, and off any other line that is not one. */
+    private val PAYEE_IDENTITY = listOf(TITLED_NAME, REFERENCE, FIGURES)
+    private val HOLDER_IDENTITY = listOf(TITLED_NAME, BEFORE_MASKED, ADDRESS)
 
     /** Under a transaction, a line that prints one of these is not its payee, and ends it. */
     private val NOT_PAYEE = listOf(HEADING, ADDRESS)
@@ -103,7 +115,7 @@ object StatementScrubber {
             val transaction = TRANSACTION.containsMatchIn(line)
             val ends = endsPayee(line, transaction)
             val continued = left > 0 && !ends && !transaction
-            val scrubbed = if (continued) line.replace(TITLED_NAME, "").trim() else namesRemoved(line)
+            val scrubbed = identityRemoved(line, transaction, continued)
             if (continued || isNeeded(scrubbed)) kept += scrubbed
             started = started || transaction
             left =
@@ -136,12 +148,19 @@ object StatementScrubber {
         transaction: Boolean
     ): Boolean = BALANCE.containsMatchIn(line) || (!transaction && NOT_PAYEE.any { it.containsMatchIn(line) })
 
-    private fun namesRemoved(line: String): String =
-        if (TRANSACTION.containsMatchIn(line)) {
-            line
-        } else {
-            line.replace(TITLED_NAME, "").replace(BEFORE_MASKED, "").trim()
-        }
+    private fun identityRemoved(
+        line: String,
+        transaction: Boolean,
+        continued: Boolean
+    ): String {
+        val patterns =
+            when {
+                transaction -> emptyList()
+                continued -> PAYEE_IDENTITY
+                else -> HOLDER_IDENTITY
+            }
+        return patterns.fold(line) { left, pattern -> left.replace(pattern, "") }.trim()
+    }
 
     private fun maskedNumber(number: String): String {
         if (number.count { it != ' ' && it != '-' } < NUMBER_LENGTH) return number

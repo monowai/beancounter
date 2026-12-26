@@ -191,4 +191,48 @@ class StatementScrubberTest {
 
         assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo(page)
     }
+
+    @Test
+    fun `should take an address off a line it shares with what is needed`() {
+        for (kind in StatementKind.entries) {
+            assertThat(StatementScrubber.scrub("#09-123 1800 555 0000 (Within Singapore)", kind))
+                .isEqualTo("XXXX0000 (Within Singapore)")
+            assertThat(StatementScrubber.scrub("BLK 12 EXAMPLE STREET 4 STATEMENT DATE 15 OCT 2026", kind))
+                .isEqualTo("STATEMENT DATE 15 OCT 2026")
+            assertThat(StatementScrubber.scrub("SINGAPORE 123456 TOTAL DUE 99.00", kind)).isEqualTo("TOTAL DUE 99.00")
+            assertThat(StatementScrubber.scrub("30 NOV STATEMENT CLOSE DATE", kind))
+                .isEqualTo("30 NOV STATEMENT CLOSE DATE")
+        }
+    }
+
+    @Test
+    fun `should take policy numbers and payment references off a bank transaction`() {
+        val page =
+            """
+            02 NOV GIRO 13.27 1,000.00
+            COLL P123456789
+            EXAMPLE INSURER
+            P123456789
+            03 NOV GIRO 20.00 980.00
+            INSU 12345678
+            OTHER INSURER XYZ0123456
+            04 NOV BILL PAYMENT 80.00 900.00
+            EXAMPLE CARDS
+            4111-2222-3333-4444
+            """.trimIndent()
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo(
+            """
+            02 NOV GIRO 13.27 1,000.00
+            COLL
+            EXAMPLE INSURER
+            03 NOV GIRO 20.00 980.00
+            INSU
+            OTHER INSURER
+            04 NOV BILL PAYMENT 80.00 900.00
+            EXAMPLE CARDS
+            XXXX4444
+            """.trimIndent()
+        )
+    }
 }

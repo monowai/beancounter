@@ -89,7 +89,8 @@ class BankLineClassifier(
     )
 
     companion object {
-        private val CREDIT_CARD = Regex("""\bCREDIT CARDS?\b""", RegexOption.IGNORE_CASE)
+        /** A bank also names its own cards by the plural alone: "Bill Payment, Example Cards". */
+        private val CREDIT_CARD = Regex("""\bCREDIT CARDS?\b|(?<!DEBIT )\bCARDS\b""", RegexOption.IGNORE_CASE)
         private val PAYMENT = Regex("""\b(?:(?:RE)?PAYMENT|PYMT|AUTOPAY|BILL)\b""", RegexOption.IGNORE_CASE)
 
         /** What the bank itself charges for a card, which is spending. */

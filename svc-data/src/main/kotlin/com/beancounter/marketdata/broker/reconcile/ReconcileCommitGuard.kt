@@ -5,7 +5,7 @@ import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.trn.TrnRepository
+import com.beancounter.marketdata.trn.RecordedUploads
 import com.beancounter.marketdata.trn.broker.BrokerHoldingAggregation
 import com.beancounter.marketdata.trn.broker.TrnBrokerService
 import org.springframework.stereotype.Component
@@ -16,28 +16,14 @@ import java.time.LocalDate
  */
 @Component
 class ReconcileCommitGuard(
-    private val trnRepository: TrnRepository,
+    private val recordedUploads: RecordedUploads,
     private val trnBrokerService: TrnBrokerService
 ) {
-    /**
-     * The repository query spans every user, so the match is narrowed to the caller here:
-     * someone else's upload id must neither block this one nor reveal that it exists, even
-     * when they recorded it into a portfolio the caller owns and shares with them. The caller
-     * id of every recorded row starts with the id of the user who recorded it.
-     *
-     * @throws BusinessException if [owner] has already recorded [uploadId]
-     */
+    /** @throws BusinessException if [owner] has already recorded [uploadId] */
     fun refuseRecorded(
         uploadId: String,
         owner: SystemUser
-    ) {
-        val recorded =
-            trnRepository
-                .findByCallerRefProviderAndCallerRefBatch(PROVIDER, uploadId)
-                // Found by its caller reference, so every row carries one.
-                .any { checkNotNull(it.callerRef).callerId.startsWith(recordedBy(owner)) }
-        if (recorded) throw BusinessException("Upload $uploadId is already recorded")
-    }
+    ) = recordedUploads.refuseRecorded(PROVIDER, uploadId, owner)
 
     /**
      * A reduction is checked on its own date, not against today's holding: replayed among the
@@ -88,8 +74,5 @@ class ReconcileCommitGuard(
     companion object {
         /** The caller reference provider of every transaction recorded from a statement screenshot. */
         const val PROVIDER = "SCREENSHOT"
-
-        /** The prefix of the caller id of every row [owner] records. */
-        fun recordedBy(owner: SystemUser): String = "${owner.id}:"
     }
 }

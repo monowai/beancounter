@@ -1,0 +1,556 @@
+package com.beancounter.marketdata.cash.statement
+
+import com.beancounter.auth.MockAuthConfig
+import com.beancounter.client.ingest.FxTransactions
+import com.beancounter.common.contracts.AssetRequest
+import com.beancounter.common.contracts.TrnRequest
+import com.beancounter.common.input.AssetInput
+import com.beancounter.common.input.PortfolioInput
+import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
+import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.BcJson.Companion.objectMapper
+import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.Constants.Companion.SGD
+import com.beancounter.marketdata.SpringMvcDbTest
+import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
+import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
+import com.beancounter.marketdata.assets.figi.FigiProxy
+import com.beancounter.marketdata.cache.CacheInvalidationProducer
+import com.beancounter.marketdata.cash.CashAutoSettleService
+import com.beancounter.marketdata.payslip.PayslipLegs
+import com.beancounter.marketdata.trn.TrnRepository
+import com.beancounter.marketdata.trn.TrnService
+import com.beancounter.marketdata.utils.BcMvcHelper
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.ResultMatcher
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import tools.jackson.databind.JsonNode
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/**
+ * A bank account statement previewed against, and recorded into, a cash account, through MockMvc
+ * against the H2 test database. Each test registers its own users.
+ */
+@SpringMvcDbTest
+class AccountStatementTest {
+    @MockitoBean
+    private lateinit var jwtDecoder: JwtDecoder
+
+    @MockitoBean
+    private lateinit var figiProxy: FigiProxy
+
+    @MockitoBean
+    private lateinit var fxTransactions: FxTransactions
+
+    @MockitoBean
+    private lateinit var cacheInvalidationProducer: CacheInvalidationProducer
+
+    @Autowired
+    private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var mockAuthConfig: MockAuthConfig
+
+    @Autowired
+    private lateinit var enrichmentFactory: EnrichmentFactory
+
+    @Autowired
+    private lateinit var defaultEnricher: DefaultEnricher
+
+    @Autowired
+    private lateinit var trnRepository: TrnRepository
+
+    @Autowired
+    private lateinit var trnService: TrnService
+
+    @Autowired
+    private lateinit var dateUtils: DateUtils
+
+    /** The statement's last day; every line sits before it. */
+    private val closing: LocalDate get() = dateUtils.date.minusDays(5)
+
+    private fun day(before: Long): LocalDate = closing.minusDays(before)
+
+    @BeforeEach
+    fun configure() {
+        enrichmentFactory.register(defaultEnricher)
+    }
+
+    /** A registered user with an SGD portfolio and a bank account. */
+    private inner class Holder(
+        val name: String
+    ) {
+        val helper = BcMvcHelper(mockMvc, mockAuthConfig.getUserToken(SystemUser(name, "$name@testing.com")))
+        val token: Jwt = helper.token
+
+        init {
+            helper.registerUser()
+        }
+
+        val portfolio: Portfolio = helper.portfolio(PortfolioInput(name.uppercase(), name, currency = SGD.code))
+        val bank: Asset = account("$name-BANK")
+        val cpf: Asset = account("$name-CPF")
+
+        private fun account(code: String): Asset =
+            helper.asset(AssetRequest(AssetInput.toAccount(SGD, code, code, owner = "")))
+
+        fun entry(
+            type: TrnType,
+            amount: String,
+            date: LocalDate,
+            status: TrnStatus = TrnStatus.SETTLED,
+            callerRef: CallerRef = CallerRef(),
+            asset: Asset = bank
+        ): Trn {
+            val value = BigDecimal(amount)
+            val input =
+                TrnInput(
+                    callerRef = callerRef,
+                    assetId = asset.id,
+                    cashAssetId = if (type == TrnType.ADD) null else bank.id,
+                    trnType = type,
+                    quantity = value,
+                    price = BigDecimal.ONE,
+                    tradeCurrency = SGD.code,
+                    cashCurrency = SGD.code,
+                    tradeAmount = value,
+                    cashAmount =
+                        when {
+                            type == TrnType.ADD -> BigDecimal.ZERO
+                            TrnType.isCashCredited(type) -> value
+                            else -> value.negate()
+                        },
+                    tradeDate = date,
+                    status = status,
+                    subAccounts = if (type == TrnType.ADD) mapOf("OA" to value) else null
+                )
+            return trnService.save(portfolio, TrnRequest(portfolio.id, listOf(input))).single()
+        }
+
+        /** A calculated payslip waiting to be accepted: 10,000 gross, 1,000 CPF, 500 tax, 8,500 net. */
+        fun payslip(
+            payDate: LocalDate,
+            batch: String = "$name-pay"
+        ) {
+            fun leg(
+                leg: Int,
+                type: TrnType,
+                amount: String,
+                asset: Asset = bank
+            ) = entry(
+                type,
+                amount,
+                payDate,
+                TrnStatus.PROPOSED,
+                CallerRef(PayslipLegs.PROVIDER, batch, PayslipLegs.callerId(payDate, leg)),
+                asset
+            )
+            leg(PayslipLegs.SALARY, TrnType.DEPOSIT, "10000")
+            leg(PayslipLegs.EMPLOYEE_CPF, TrnType.DEDUCTION, "1000", cpf)
+            leg(PayslipLegs.TAX, TrnType.DEDUCTION, "500")
+            leg(PayslipLegs.CPF_CREDIT, TrnType.ADD, "2700", cpf)
+        }
+
+        fun trns(status: TrnStatus): List<Trn> =
+            trnRepository.findByPortfolioId(portfolio.id, LocalDate.of(2100, 1, 1), status).toList()
+
+        fun cash(): BigDecimal = trns(TrnStatus.SETTLED).fold(BigDecimal.ZERO) { sum, trn -> sum + trn.cashAmount }
+
+        fun preview(
+            vararg lines: Map<String, Any?>,
+            closingBalance: String? = null,
+            currency: String = SGD.code,
+            expect: ResultMatcher = status().isOk
+        ): JsonNode =
+            call(
+                "/cash/statements/preview",
+                token,
+                mapOf(
+                    "portfolioId" to portfolio.id,
+                    "cashAssetId" to bank.id,
+                    "lines" to lines.toList(),
+                    "closingBalance" to closingBalance,
+                    "closingDate" to closing.toString(),
+                    "currency" to currency
+                ),
+                expect
+            ).path("data")
+
+        fun commit(
+            vararg lines: Map<String, Any?>,
+            uploadId: String = "$name-upload",
+            adjustment: String? = null,
+            currency: String = SGD.code,
+            expect: ResultMatcher = status().isOk
+        ): JsonNode =
+            call(
+                "/cash/statements/commit",
+                token,
+                mapOf(
+                    "portfolioId" to portfolio.id,
+                    "cashAssetId" to bank.id,
+                    "uploadId" to uploadId,
+                    "lines" to lines.toList(),
+                    "adjustment" to adjustment,
+                    "closingDate" to closing.toString(),
+                    "currency" to currency
+                ),
+                expect
+            ).path("data")
+    }
+
+    private fun call(
+        path: String,
+        token: Jwt,
+        body: Any,
+        expect: ResultMatcher = status().isOk
+    ): JsonNode =
+        objectMapper.readTree(
+            mockMvc
+                .perform(
+                    post(path)
+                        .with(jwt().jwt(token))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(body))
+                ).andExpect(expect)
+                .andReturn()
+                .response.contentAsString
+                .ifBlank { "{}" }
+        )
+
+    private fun line(
+        id: String,
+        amount: String,
+        date: LocalDate,
+        credit: Boolean = false,
+        salary: Boolean = false,
+        vararg settles: Pair<String, Any?>
+    ): Map<String, Any?> =
+        mapOf(
+            "id" to id,
+            "date" to date.toString(),
+            "amount" to amount,
+            "credit" to credit,
+            "salary" to salary,
+            "description" to "line $id"
+        ) + settles
+
+    private fun JsonNode.match(id: String): String =
+        path("lines")
+            .toList()
+            .single { it.path("id").asString() == id }
+            .path("match")
+            .asString()
+
+    private fun JsonNode.candidates(id: String): List<JsonNode> =
+        path("lines")
+            .toList()
+            .single { it.path("id").asString() == id }
+            .path("candidates")
+            .toList()
+
+    private fun JsonNode.payslip(id: String): Pair<String, Any?> = "payslip" to candidates(id).single().path("payslip")
+
+    @Test
+    fun `should settle a proposed payslip at the statement date when its net matches`() {
+        val holder = Holder("ast-salary")
+        holder.payslip(day(3))
+        val paid = day(5)
+
+        val preview = holder.preview(line("1", "8500.00", paid, credit = true, salary = true))
+        assertThat(preview.match("1")).isEqualTo("SETTLES")
+        holder.commit(line("1", "8500.00", paid, credit = true, settles = arrayOf(preview.payslip("1"))))
+
+        assertThat(holder.trns(TrnStatus.PROPOSED)).isEmpty()
+        val legs = holder.trns(TrnStatus.SETTLED)
+        assertThat(legs).hasSize(4).allSatisfy { assertThat(it.tradeDate).isEqualTo(paid) }
+        assertThat(legs.single { it.trnType == TrnType.ADD }.subAccounts).containsOnlyKeys("OA")
+        assertThat(holder.cash()).isEqualByComparingTo("8500")
+    }
+
+    @Test
+    fun `should only ask to check a payslip whose net differs from the salary paid`() {
+        val holder = Holder("ast-differs")
+        holder.payslip(day(3))
+        val salary = line("1", "8400.00", day(3), credit = true, salary = true)
+
+        val preview = holder.preview(salary)
+
+        assertThat(preview.match("1")).isEqualTo("CHECK")
+        assertThat(
+            preview
+                .candidates("1")
+                .single()
+                .path("amount")
+                .decimalValue()
+        ).isEqualByComparingTo("8500")
+        holder.commit(salary + preview.payslip("1"), expect = status().isBadRequest)
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should settle another proposed cash entry at the statement date`() {
+        val holder = Holder("ast-proposed")
+        val waiting = holder.entry(TrnType.WITHDRAWAL, "75.50", day(4), TrnStatus.PROPOSED)
+
+        val preview = holder.preview(line("1", "75.50", day(2)))
+        assertThat(preview.match("1")).isEqualTo("SETTLES")
+        val trnId =
+            preview
+                .candidates("1")
+                .single()
+                .path("trnId")
+                .asString()
+        assertThat(trnId).isEqualTo(waiting.id)
+        holder.commit(line("1", "75.50", day(2), settles = arrayOf("trnId" to trnId)))
+
+        val settled = holder.trns(TrnStatus.SETTLED).single()
+        assertThat(settled.id).isEqualTo(waiting.id)
+        assertThat(settled.tradeDate).isEqualTo(day(2))
+        assertThat(holder.trns(TrnStatus.PROPOSED)).isEmpty()
+        assertThat(holder.cash()).isEqualByComparingTo("-75.50")
+    }
+
+    @Test
+    fun `should find a card payment already entered by hand and each entry only once`() {
+        val holder = Holder("ast-recorded")
+        holder.entry(TrnType.WITHDRAWAL, "920.15", day(4))
+
+        val preview = holder.preview(line("1", "920.15", day(8)), line("2", "920.15", day(4)))
+
+        assertThat(preview.match("2")).describedAs("same day wins over the earlier line").isEqualTo("RECORDED")
+        assertThat(preview.match("1")).isEqualTo("NEW")
+        assertThat(holder.preview(line("1", "920.15", day(4), credit = true)).match("1"))
+            .describedAs("money the other way")
+            .isEqualTo("NEW")
+        assertThat(holder.preview(line("1", "920.15", day(12))).match("1")).describedAs("too far").isEqualTo("NEW")
+    }
+
+    @Test
+    fun `should find a settled payslip by its net pay`() {
+        val holder = Holder("ast-paid")
+        holder.payslip(day(3))
+        val salary = line("1", "8500.00", day(3), credit = true, salary = true)
+        holder.commit(salary + holder.preview(salary).payslip("1"))
+
+        assertThat(holder.preview(salary).match("1")).isEqualTo("RECORDED")
+    }
+
+    @Test
+    fun `should leave the choice to the user when two entries fit`() {
+        val holder = Holder("ast-choose")
+        holder.entry(TrnType.WITHDRAWAL, "40", day(4), TrnStatus.PROPOSED)
+        holder.entry(TrnType.WITHDRAWAL, "40", day(2), TrnStatus.PROPOSED)
+
+        val preview = holder.preview(line("1", "40.00", day(3)))
+
+        assertThat(preview.match("1")).isEqualTo("CHOOSE")
+        assertThat(preview.candidates("1")).hasSize(2)
+    }
+
+    @Test
+    fun `should never match the withdrawals of a month's recorded spend`() {
+        val holder = Holder("ast-spend")
+        holder.entry(TrnType.WITHDRAWAL, "300", day(3), callerRef = CallerRef("SPEND", day(3).toString().take(7), "s"))
+
+        assertThat(holder.preview(line("1", "300.00", day(3))).match("1")).isEqualTo("NEW")
+    }
+
+    @Test
+    fun `should post each new line once on its own date`() {
+        val holder = Holder("ast-post")
+        val lines = arrayOf(line("1", "18.40", day(6)), line("2", "3.12", day(1), credit = true))
+
+        holder.commit(*lines)
+        holder.commit(*lines, expect = status().isBadRequest)
+
+        val posted = holder.trns(TrnStatus.SETTLED).sortedBy { it.tradeDate }
+        assertThat(posted.map { it.trnType }).containsExactly(TrnType.WITHDRAWAL, TrnType.DEPOSIT)
+        assertThat(posted.map { it.tradeDate }).containsExactly(day(6), day(1))
+        assertThat(posted.map { it.cashAsset?.id }).containsOnly(holder.bank.id)
+        assertThat(posted.first().comments).isEqualTo("line 1")
+        assertThat(holder.cash()).isEqualByComparingTo("-15.28")
+        assertThat(holder.preview(*lines).match("1")).describedAs("read again").isEqualTo("RECORDED")
+    }
+
+    @Test
+    fun `should record nothing when one line is refused`() {
+        val holder = Holder("ast-atomic")
+        val gone = line("2", "5.00", day(1), settles = arrayOf("trnId" to "no-such-trn"))
+
+        holder.commit(line("1", "18.40", day(6)), gone, expect = status().isBadRequest)
+        holder.commit(line("1", "18.40", dateUtils.date.plusDays(3)), expect = status().isBadRequest)
+        holder.commit(line("1", "-18.40", day(1)), expect = status().isBadRequest)
+        holder.commit(line("1", "1.00", day(1)), line("1", "2.00", day(1)), expect = status().isBadRequest)
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should show the gap to the closing balance and post it only when asked`() {
+        val holder = Holder("ast-gap")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.entry(TrnType.WITHDRAWAL, "50", day(4))
+        holder.entry(TrnType.DEPOSIT, "999", closing.plusDays(1))
+        val lines = arrayOf(line("1", "50.00", day(4)), line("2", "100.00", day(2)))
+
+        val balance = holder.preview(*lines, closingBalance = "860.00").path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("950")
+        assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("850")
+        assertThat(balance.path("gap").decimalValue()).isEqualByComparingTo("10")
+
+        holder.commit(lines[1])
+        assertThat(holder.cash()).describedAs("no adjustment by itself").isEqualByComparingTo("1849")
+        holder.commit(uploadId = "ast-gap-2", adjustment = "10.00")
+
+        val adjusted = holder.trns(TrnStatus.SETTLED).single { it.tradeAmount.compareTo(BigDecimal.TEN) == 0 }
+        assertThat(adjusted.trnType).isEqualTo(TrnType.DEPOSIT)
+        assertThat(adjusted.tradeDate).isEqualTo(closing)
+        assertThat(
+            holder
+                .preview(*lines, closingBalance = "860.00")
+                .path("balance")
+                .path("gap")
+                .decimalValue()
+        ).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should not reach another user's portfolio, account or entries`() {
+        val holder = Holder("ast-mine")
+        val other = Holder("ast-theirs")
+        other.payslip(day(3))
+        val theirs = other.entry(TrnType.WITHDRAWAL, "40", day(3), TrnStatus.PROPOSED)
+        val body =
+            mapOf(
+                "portfolioId" to other.portfolio.id,
+                "cashAssetId" to other.bank.id,
+                "uploadId" to "u",
+                "currency" to SGD.code,
+                "lines" to listOf(line("1", "1.00", day(1)))
+            )
+
+        call("/cash/statements/preview", holder.token, body, status().isNotFound)
+        call("/cash/statements/commit", holder.token, body, status().isNotFound)
+        call(
+            "/cash/statements/commit",
+            holder.token,
+            body + ("portfolioId" to holder.portfolio.id),
+            status().isBadRequest
+        )
+        holder.commit(
+            line("1", "40.00", day(3), settles = arrayOf("trnId" to theirs.id)),
+            expect = status().isBadRequest
+        )
+        holder.commit(
+            line(
+                "1",
+                "8500.00",
+                day(3),
+                credit = true,
+                settles = arrayOf("payslip" to mapOf("batch" to "ast-theirs-pay", "payDate" to day(3).toString()))
+            ),
+            expect = status().isNotFound
+        )
+        assertThat(other.trns(TrnStatus.SETTLED)).isEmpty()
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should let two users record the same upload id`() {
+        val first = Holder("ast-one")
+        val second = Holder("ast-two")
+
+        first.commit(line("1", "5.00", day(1)), uploadId = "shared")
+        second.commit(line("1", "5.00", day(1)), uploadId = "shared")
+
+        assertThat(second.cash()).isEqualByComparingTo("-5")
+    }
+
+    @Test
+    fun `should keep a dividend's own date when the bank shows it paid`() {
+        val holder = Holder("ast-dividend")
+        val dividend = holder.entry(TrnType.DIVI, "12.00", day(3), TrnStatus.PROPOSED)
+
+        holder.commit(line("1", "12.00", day(1), credit = true, settles = arrayOf("trnId" to dividend.id)))
+
+        val settled = holder.trns(TrnStatus.SETTLED).single()
+        assertThat(settled.id).isEqualTo(dividend.id)
+        assertThat(settled.tradeDate).isEqualTo(day(3))
+    }
+
+    @Test
+    fun `should not settle a trade's own transfer without the trade`() {
+        val holder = Holder("ast-transfer")
+        val leg =
+            holder.entry(
+                TrnType.WITHDRAWAL,
+                "60",
+                day(3),
+                TrnStatus.PROPOSED,
+                CallerRef(CashAutoSettleService.AUTO_PROVIDER, "ast-trade", "ast-leg")
+            )
+        val shown = line("1", "60.00", day(3))
+
+        assertThat(holder.preview(shown).match("1")).isEqualTo("NEW")
+        holder.commit(shown + ("trnId" to leg.id), expect = status().isBadRequest)
+    }
+
+    @Test
+    fun `should put a settled payslip back when a later line is refused`() {
+        val holder = Holder("ast-rollback")
+        holder.payslip(day(3))
+        val salary = line("1", "8500.00", day(3), credit = true, salary = true)
+        val settles = salary + holder.preview(salary).payslip("1")
+
+        holder.commit(settles, line("2", "5.00", day(1)) + ("trnId" to "gone"), expect = status().isBadRequest)
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+        assertThat(holder.trns(TrnStatus.PROPOSED)).hasSize(4)
+    }
+
+    @Test
+    fun `should not let two lines settle one entry`() {
+        val holder = Holder("ast-twice")
+        val waiting = holder.entry(TrnType.WITHDRAWAL, "40", day(3), TrnStatus.PROPOSED)
+
+        holder.commit(
+            line("1", "40.00", day(3)) + ("trnId" to waiting.id),
+            line("2", "40.00", day(2)) + ("trnId" to waiting.id),
+            expect = status().isBadRequest
+        )
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should refuse a statement in another currency than the account`() {
+        val holder = Holder("ast-currency")
+        val shown = line("1", "40.00", day(3))
+
+        holder.preview(shown, currency = "USD", expect = status().isBadRequest)
+        holder.commit(shown, currency = "USD", expect = status().isBadRequest)
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+}

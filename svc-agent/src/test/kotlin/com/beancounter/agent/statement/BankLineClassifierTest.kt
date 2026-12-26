@@ -56,7 +56,7 @@ class BankLineClassifierTest {
                 line("B", credit = true)
             )
 
-        assertThat(lines.map { it.kind }).containsExactly(BankLineKind.EXPENSE, BankLineKind.INCOME)
+        assertThat(lines.map { it.kind }).containsOnly(BankLineKind.UNCLASSIFIED)
     }
 
     @Test
@@ -72,20 +72,20 @@ class BankLineClassifierTest {
     }
 
     @Test
-    fun `should show money out as spending and money in as income when the model does not answer`() {
+    fun `should leave every line unclassified when the model does not answer`() {
         val lines = arrayOf(line("A"), line("B", credit = true))
         val down =
             BankLineClassifier { _, _ -> throw VisionUnavailableException("down") }
                 .classify(BankStatementProposal(accounts = listOf(BankAccount(lines = lines.toList()))), categories)
 
         assertThat(classify("no idea", *lines).map { it.kind })
-            .containsExactly(BankLineKind.EXPENSE, BankLineKind.INCOME)
+            .containsOnly(BankLineKind.UNCLASSIFIED)
         assertThat(
             down.accounts
                 .single()
                 .lines
                 .map { it.kind }
-        ).containsExactly(BankLineKind.EXPENSE, BankLineKind.INCOME)
+        ).containsOnly(BankLineKind.UNCLASSIFIED)
     }
 
     @Test
@@ -125,7 +125,7 @@ class BankLineClassifierTest {
     fun `should still count a debit card purchase and a credit card fee as spending`() {
         val lines =
             classify(
-                "no idea",
+                """{"lines":[${(0..3).joinToString(",") { """{"id":$it,"kind":"EXPENSE"}""" }}]}""",
                 line("DEBIT CARD PAYMENT CORNER CAFE"),
                 line("CARD PAYMENT CORNER CAFE"),
                 line("PAYMENT DEBIT CARDS CORNER CAFE"),
@@ -133,5 +133,36 @@ class BankLineClassifierTest {
             )
 
         assertThat(lines.map { it.kind }).containsOnly(BankLineKind.EXPENSE)
+    }
+
+    @Test
+    fun `should leave a bank transfer out unclassified and not ask the model about it`() {
+        val transfers =
+            arrayOf(
+                line("Funds Trf - FAST JOHN EXAMPLE OTHR Transfer"),
+                line("FAST TRANSFER EXAMPLE LANDLORD"),
+                line("Funds Transfer-IB JOHN EXAMPLE")
+            )
+
+        val lines =
+            classify(
+                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""",
+                *transfers,
+                line("PAYNOW-FAST CORNER CAFE"),
+                line("FAST TRANSFER CREDIT CARD PAYMENT")
+            )
+
+        assertThat(lines.take(3).map { it.kind }).containsOnly(BankLineKind.UNCLASSIFIED)
+        assertThat(lines.take(3).map { it.category }).containsOnlyNulls()
+        assertThat(lines[3].category).describedAs("a payment to a business over the same network").isEqualTo("Food")
+        assertThat(lines[4].kind).isEqualTo(BankLineKind.TRANSFER)
+        assertThat(asked.single()).doesNotContain("JOHN", "LANDLORD")
+    }
+
+    @Test
+    fun `should still ask about a transfer in, which can be pay`() {
+        val pay = classify("""{"lines":[{"id":0,"kind":"SALARY"}]}""", line("FUNDS TRANSFER PAY NOV", credit = true))
+
+        assertThat(pay.single().kind).isEqualTo(BankLineKind.SALARY)
     }
 }

@@ -54,7 +54,7 @@ data class BankAccount(
  * @property balance the account's balance after the line, when printed
  * @property merchantKey [description] without references, phone numbers or country ([MerchantKey])
  * @property merchant the payee's usual name, when the model knew it
- * @property kind what the money was for, as the model suggests
+ * @property kind what the money was for, as suggested; the user classifies one that is not
  * @property category the caller's category, only for an expense or its refund
  */
 data class BankLine(
@@ -66,7 +66,7 @@ data class BankLine(
     val balance: BigDecimal? = null,
     val merchantKey: String = "",
     val merchant: String? = null,
-    val kind: BankLineKind = BankLineKind.unsure(credit),
+    val kind: BankLineKind = BankLineKind.UNCLASSIFIED,
     val category: String? = null
 )
 
@@ -80,18 +80,18 @@ enum class BankLineKind {
     SALARY,
 
     /** Any other money in, such as interest. */
-    INCOME;
+    INCOME,
+
+    /** Only the user knows: nothing printed says what it was for. */
+    UNCLASSIFIED;
 
     val spending: Boolean
         get() = this == EXPENSE || this == REFUND
 
     /** Whether money moving in ([credit]) or out can be of this kind. */
-    fun fits(credit: Boolean): Boolean = this == TRANSFER || credit == (this != EXPENSE)
+    fun fits(credit: Boolean): Boolean = this == TRANSFER || this == UNCLASSIFIED || credit == (this != EXPENSE)
 
     companion object {
-        /** A line the model is unsure of: money out is shown as spending, so that the user sees it. */
-        fun unsure(credit: Boolean): BankLineKind = if (credit) INCOME else EXPENSE
-
         fun of(name: String?): BankLineKind? = entries.find { it.name.equals(name?.trim(), ignoreCase = true) }
     }
 }

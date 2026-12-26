@@ -49,15 +49,10 @@ internal object BalanceDirections {
         }
         return (0 until (1 shl lines.size))
             .asSequence()
-            .map { ways -> lines.mapIndexed { i, line -> going(line, ways shr i and 1 == 1) } }
+            .map { ways -> lines.mapIndexed { i, line -> line.copy(credit = ways shr i and 1 == 1) } }
             .filter { it.sumOf(::moved).compareTo(change) == 0 }
             .take(2)
             .toList()
             .singleOrNull() ?: lines
     }
-
-    private fun going(
-        line: BankLine,
-        credit: Boolean
-    ): BankLine = line.copy(credit = credit, kind = BankLineKind.unsure(credit))
 }

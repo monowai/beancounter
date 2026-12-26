@@ -7,13 +7,14 @@ package com.beancounter.agent.statement
  *
  * A credit card payment is always a [BankLineKind.TRANSFER], whatever the model says and when it
  * says nothing: the card's own statement holds what was bought, so it would count twice as spending.
+ * A bank transfer out is never asked about: the bank prints who was paid, not what for.
  */
 class BankLineClassifier(
     private val model: StatementModel
 ) {
     /**
      * [proposal] with each line's kind, payee and category, where the model knew them. A kind that
-     * goes the other way, or none, leaves the line as [BankLineKind.unsure] has it.
+     * goes the other way, or none, leaves the line [BankLineKind.UNCLASSIFIED].
      */
     fun classify(
         proposal: BankStatementProposal,
@@ -22,7 +23,7 @@ class BankLineClassifier(
         val printed =
             proposal.accounts
                 .flatMap { it.lines }
-                .filter { it.merchantKey.isNotBlank() }
+                .filter { it.merchantKey.isNotBlank() && !transfersOut(it) }
                 .groupBy({ Payee(it.merchantKey, it.credit) }, { it.description })
         val answers = if (printed.isEmpty()) emptyMap() else ask(categories, printed)
         val named = SpendCategories(categories)
@@ -31,6 +32,8 @@ class BankLineClassifier(
             if (paysCard(line)) answered.copy(kind = BankLineKind.TRANSFER, category = null) else answered
         }
     }
+
+    private fun transfersOut(line: BankLine): Boolean = !line.credit && BANK_TRANSFER.containsMatchIn(line.description)
 
     private fun paysCard(line: BankLine): Boolean =
         CREDIT_CARD.containsMatchIn(line.description) &&
@@ -93,6 +96,10 @@ class BankLineClassifier(
         private val CREDIT_CARD = Regex("""\bCREDIT CARDS?\b|(?<!DEBIT )\bCARDS\b""", RegexOption.IGNORE_CASE)
         private val PAYMENT = Regex("""\b(?:(?:RE)?PAYMENT|PYMT|AUTOPAY|BILL)\b""", RegexOption.IGNORE_CASE)
 
+        /** Named as a transfer, where a payment to a business over the same network (PayNow, FAST) is not. */
+        private val BANK_TRANSFER =
+            Regex("""\b(?:FUNDS?|FAST|BANK|INTERBANK) (?:TRANSFERS?|TRF|TFR)\b""", RegexOption.IGNORE_CASE)
+
         /** What the bank itself charges for a card, which is spending. */
         private val CHARGE = Regex("""\b(?:FEES?|INTEREST|CHARGES?)\b""", RegexOption.IGNORE_CASE)
 
@@ -105,12 +112,13 @@ class BankLineClassifier(
             {"lines": [{"id": number, "kind": string, "merchant": string | null, "category": string | null}]}
             One entry for each line, with its id exactly as given.
             kind is one of:
-            "EXPENSE": money out for goods, services, rent, bills, taxes, fees or a payment to another person.
+            "EXPENSE": money out for goods, services, rent, bills, taxes or fees.
             "REFUND": money in that gives back an expense.
             "TRANSFER": money moved between the person's own accounts, a wallet top-up, a credit card repayment, or money to or from an investment or broker.
             "SALARY": pay from an employer.
-            "INCOME": any other money in, such as interest, a dividend or a payment from another person.
-            When you are not sure, use "EXPENSE" for money out and "INCOME" for money in.
+            "INCOME": any other money in, such as interest or a dividend.
+            "UNCLASSIFIED": the text does not say what it was for, such as a payment to or from a person with no reason given.
+            When you are not sure, use "UNCLASSIFIED". Do not guess.
             merchant is the business's usual name, for example "Netflix" for "NETFLIX.COM"; null when you do not know the business.
             category is the name of one of the given categories, exactly as given, for an "EXPENSE" or a "REFUND" only.
             Use null when you do not know, or when no given category fits. Never name a category that is not given.

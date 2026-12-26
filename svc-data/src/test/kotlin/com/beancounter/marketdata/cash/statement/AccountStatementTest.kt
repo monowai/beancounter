@@ -3,6 +3,7 @@ package com.beancounter.marketdata.cash.statement
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.client.ingest.FxTransactions
 import com.beancounter.common.contracts.AssetRequest
+import com.beancounter.common.contracts.PositionMoveRequest
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.PortfolioInput
@@ -575,6 +576,30 @@ class AccountStatementTest {
         )
 
         assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should leave a payslip's CPF in the portfolio it was moved to`() {
+        val holder = Holder("ast-split")
+        holder.payslip(day(3))
+        val elsewhere = holder.helper.portfolio(PortfolioInput("AST-SPLIT-2", "ast-split 2", currency = SGD.code))
+        call(
+            "/trns/move",
+            holder.token,
+            PositionMoveRequest(
+                sourcePortfolioId = holder.portfolio.id,
+                targetPortfolioId = elsewhere.id,
+                assetId = holder.cpf.id
+            )
+        )
+        val salary = line("1", "8500.00", day(3), credit = true, salary = true)
+
+        holder.commit(salary + holder.preview(salary).payslip("1"), expect = status().isBadRequest)
+
+        assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+        assertThat(holder.trns(TrnStatus.PROPOSED)).hasSize(3)
+        val moved = trnRepository.findByPortfolioId(elsewhere.id, LocalDate.of(2100, 1, 1), TrnStatus.PROPOSED)
+        assertThat(moved.map { it.trnType }).containsExactly(TrnType.ADD)
     }
 
     @Test

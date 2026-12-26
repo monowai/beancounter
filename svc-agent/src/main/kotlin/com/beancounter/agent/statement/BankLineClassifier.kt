@@ -38,7 +38,11 @@ class BankLineClassifier(
     private fun transfersOut(line: BankLine): Boolean = !line.credit && prints(line, BANK_TRANSFER)
 
     private fun paysCard(line: BankLine): Boolean =
-        prints(line, CREDIT_CARD) && prints(line, PAYMENT) && !prints(line, CHARGE)
+        namesCreditCard(line) && prints(line, PAYMENT) && !prints(line, CHARGE)
+
+    /** A bank also names its own cards by the plural alone: "Bill Payment, Example Cards". */
+    private fun namesCreditCard(line: BankLine): Boolean =
+        prints(line, CREDIT_CARD) || (prints(line, CARDS) && !prints(line, DEBIT_CARDS))
 
     /** The key drops what a bank prints between the words, and can drop one of them with a reference. */
     private fun prints(
@@ -97,8 +101,11 @@ class BankLineClassifier(
     )
 
     companion object {
-        /** A bank also names its own cards by the plural alone: "Bill Payment, Example Cards". */
-        private val CREDIT_CARD = Regex("""\bCREDIT CARDS?\b|(?<!DEBIT )\bCARDS\b""", RegexOption.IGNORE_CASE)
+        private val CREDIT_CARD = Regex("""\bCREDIT CARDS?\b""", RegexOption.IGNORE_CASE)
+        private val CARDS = Regex("""\bCARDS\b""", RegexOption.IGNORE_CASE)
+
+        /** With only spaces, or a reference in figures, between the words. */
+        private val DEBIT_CARDS = Regex("""\bDEBIT\P{L}+CARDS\b""", RegexOption.IGNORE_CASE)
         private val PAYMENT = Regex("""\b(?:(?:RE)?PAYMENT|PYMT|AUTOPAY|BILL)\b""", RegexOption.IGNORE_CASE)
 
         /** Named as a transfer, where a payment to a business over the same network (PayNow, FAST) is not. */

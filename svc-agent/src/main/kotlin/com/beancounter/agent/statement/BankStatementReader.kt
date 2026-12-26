@@ -55,7 +55,8 @@ class BankStatementReader(
     /**
      * Accounts with the same number are one account, and so is one with no number at the top of a
      * page with the last of the page before, unless they print different currencies. One with no
-     * number further down a page is another account.
+     * number further down a page is another account. A page can print the currency of an account
+     * that the page before left out, but on one page a balance with a currency is not that of one without.
      */
     private fun joined(pages: List<List<AccountReply>>): List<AccountReply> =
         pages.flatMap { it.withIndex() }.fold(emptyList()) { joined, (place, account) ->
@@ -63,6 +64,7 @@ class BankStatementReader(
             if (last != null && carriesOn(account, last, topOfPage = place == 0)) {
                 joined.dropLast(1) +
                     last.copy(
+                        currency = last.currency ?: account.currency,
                         // A balance between two pages of transactions is carried over, not opening or closing.
                         openingBalance = last.openingBalance ?: account.openingBalance.takeIf { last.lines.isEmpty() },
                         closingBalance =
@@ -79,8 +81,8 @@ class BankStatementReader(
         last: AccountReply,
         topOfPage: Boolean
     ): Boolean =
-        (if (account.accountNumber == null) topOfPage else lastFour(account) == lastFour(last)) &&
-            (account.currency == null || account.currency == last.currency)
+        (if (account.accountNumber == null) topOfPage else number(account) == number(last)) &&
+            (account.currency in setOf(null, last.currency) || (topOfPage && last.currency == null))
 
     private fun account(
         account: AccountReply,
@@ -117,6 +119,9 @@ class BankStatementReader(
             balance = line.balance?.let(::balance)
         )
     }
+
+    /** What tells the account from another: its last four digits, or a shorter number as printed. */
+    private fun number(account: AccountReply): String? = lastFour(account) ?: account.accountNumber
 
     private fun lastFour(account: AccountReply): String? = account.accountNumber?.let(StatementScrubber::lastFour)
 

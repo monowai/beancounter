@@ -215,4 +215,24 @@ class BankLineClassifierTest {
         assertThat(lines.map { it.kind })
             .containsExactly(BankLineKind.TRANSFER, BankLineKind.TRANSFER, BankLineKind.EXPENSE)
     }
+
+    @Test
+    fun `should still count a debit card purchase or a card fee as spending however the bank spaces it`() {
+        val spent =
+            listOf(
+                "PAYMENT DEBIT  CARDS CORNER CAFE",
+                "PAYMENT DEBIT 123456 CARDS CORNER CAFE",
+                "PAYMENT DEBIT-123456 CARDS CORNER CAFE",
+                "PAYMENT DEBIT AB123456 CARDS CORNER CAFE",
+                "DEBIT  CARD PAYMENT CORNER CAFE",
+                "CREDIT  CARD LATE PAYMENT FEE-123456"
+            )
+        val answers = spent.indices.joinToString(",") { """{"id":$it,"kind":"EXPENSE","category":"Food"}""" }
+
+        // Asked one at a time: some come to the same merchant key.
+        val lines = spent.map { classify("""{"lines":[$answers]}""", line(it)).single() }
+
+        assertThat(lines.filter { it.kind != BankLineKind.EXPENSE }.map { it.description }).isEmpty()
+        assertThat(lines.map { it.category }).containsOnly("Food")
+    }
 }

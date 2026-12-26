@@ -283,4 +283,58 @@ class BankStatementReaderTest {
         assertThat(account.lines.map { it.date })
             .containsExactly(LocalDate.of(2027, 1, 3), LocalDate.of(2027, 1, 25), null)
     }
+
+    @Test
+    fun `should correct a line that shares its balance with others that moved nothing`() {
+        val account =
+            read(
+                account(
+                    """{"date":"02 JAN","description":"WAIVED FEE","amount":"0.00"}""",
+                    """{"date":"02 JAN","description":"RENT","amount":"100.00","credit":true,"balance":"900.00"}"""
+                )
+            ).accounts.single()
+
+        assertThat(account.lines.map { it.credit }).containsExactly(false, false)
+    }
+
+    @Test
+    fun `should keep accounts apart when their numbers are too short to have a last four`() {
+        val accounts =
+            read(
+                """{"account":"bank","accounts":[{"accountNumber":"12","lines":[$rent]},
+                   {"accountNumber":"34","lines":[$salary]}]}"""
+            ).accounts
+
+        assertThat(accounts.map { it.lines.size }).containsExactly(1, 1)
+    }
+
+    @Test
+    fun `should give a joined account the currency that only its later page prints`() {
+        val first = StatementPage.Text("page one")
+        val reader =
+            BankStatementReader { _, page ->
+                if (page === first) {
+                    """{"accounts":[{"accountNumber":"XXXX6789","lines":[$rent]}]}"""
+                } else {
+                    """{"accounts":[{"accountNumber":"XXXX6789","currency":"SGD","lines":[$salary]},
+                       {"accountNumber":"XXXX6789","currency":"USD","lines":[$rent]}]}"""
+                }
+            }
+
+        val accounts = reader.read(StatementDocument(listOf(first, StatementPage.Text("page two")))).accounts
+
+        assertThat(accounts.map { it.currency }).containsExactly("SGD", "USD")
+        assertThat(accounts.map { it.lines.size }).containsExactly(2, 1)
+    }
+
+    @Test
+    fun `should not join a balance in a printed currency to one on the same page that prints none`() {
+        val accounts =
+            read(
+                """{"accounts":[{"accountNumber":"XXXX6789","lines":[$rent]},
+                   {"accountNumber":"XXXX6789","currency":"USD","lines":[$salary]}]}"""
+            ).accounts
+
+        assertThat(accounts.map { it.currency }).containsExactly(null, "USD")
+    }
 }

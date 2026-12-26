@@ -49,8 +49,7 @@ class MarketDataUtilityService(
     ) {
         val priceAssets = listOf(PriceAsset(asset))
 
-        val providers = providerUtils.splitProviders(priceAssets)
-        val provider = providers.keys.firstOrNull()
+        val provider = providerUtils.splitProviders(priceAssets).keys.firstOrNull()
         if (provider == null) {
             log.info(
                 "No price provider for asset {}:{}; skipping refresh",
@@ -80,7 +79,7 @@ class MarketDataUtilityService(
         }
 
         // Only fetch fresh data if it doesn't exist (building up history)
-        val freshData = getMarketDataFromProvider(asset, priceRequest, marketDate)
+        val freshData = getMarketDataFromProvider(provider, asset, priceRequest, marketDate)
         if (freshData != null) {
             priceService.handle(PriceResponse(listOf(freshData)))
         }
@@ -103,13 +102,11 @@ class MarketDataUtilityService(
     }
 
     private fun getMarketDataFromProvider(
+        provider: MarketDataPriceProvider,
         asset: Asset,
         priceRequest: PriceRequest,
         marketDate: LocalDate
     ): MarketData? {
-        val providers = providerUtils.splitProviders(listOf(PriceAsset(asset)))
-        val provider = providers.keys.firstOrNull() ?: return null
-
         val assetInputs = providerUtils.getInputs(listOf(asset))
         val freshPriceRequest =
             PriceRequest(

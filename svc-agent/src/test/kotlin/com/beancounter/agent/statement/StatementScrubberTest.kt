@@ -78,6 +78,14 @@ class StatementScrubberTest {
     }
 
     @Test
+    fun `should keep a currency printed only as a column heading`() {
+        val page = "JOHN EXAMPLE\nDate Description Withdrawals\nSGD\nDeposits\nSGD\nALL SAINTS\nBalance (SGD)"
+
+        assertThat(StatementScrubber.scrub(page, StatementKind.BANK)).isEqualTo("SGD\nSGD\nBalance (SGD)")
+        assertThat(StatementScrubber.scrub("Date Date SGD SGD SGD")).isEqualTo("Date Date SGD SGD SGD")
+    }
+
+    @Test
     fun `should keep an amount printed with CR against it`() {
         val page = "PREVIOUS BALANCE 50.00CR\n02 OCT DR SMITH CLINIC 12.50CR\nCASHBACK 4.10cr"
 

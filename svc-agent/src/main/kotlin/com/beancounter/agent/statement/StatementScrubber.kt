@@ -4,7 +4,8 @@ package com.beancounter.agent.statement
  * A statement page's text with what identifies the card holder taken out, before any model
  * sees it. A card or account number is masked to its last four digits, which is all the reader
  * keeps of it; an email address and an identity card number go; and a page keeps only the lines
- * a read needs: those that print a date, an amount, a masked number or a statement heading. The
+ * a read needs: those that print a date, an amount, a masked number, a statement heading or the
+ * currency over a column. The
  * name and address block prints none of these, so it is never sent; a number in an address that
  * reads like a date (10/12) keeps its line only when the line is nothing but a date. Off a line
  * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
@@ -72,6 +73,17 @@ object StatementScrubber {
         )
     private val HEADING = Regex("""\b(?:STATEMENT|DUE|TOTAL|BANK|CURRENCY|AMOUNT)\b""", RegexOption.IGNORE_CASE)
 
+    /** Words that head a column of transactions. */
+    private const val COLUMN =
+        "TRANSACTION|VALUE|DATE|DESCRIPTION|PARTICULARS|WITHDRAWALS?|DEPOSITS?|DEBIT|CREDIT|BALANCE"
+
+    /** A currency over the columns, printed with nothing but their headings: often the only place it is. */
+    private val CURRENCY_HEADING =
+        Regex(
+            """^(?=.*\b(?:${TransactionRow.CURRENCY})\b)""" +
+                """(?:(?:(?i:$COLUMN)|\(?(?:${TransactionRow.CURRENCY})\)?)(?:\s+|$))+$"""
+        )
+
     /** An opening, closing or carried balance, dated or not: no payee is printed under it. */
     private val BALANCE =
         Regex(
@@ -109,7 +121,7 @@ object StatementScrubber {
     private val NOT_PAYEE = listOf(HEADING, ADDRESS)
 
     /** A line is sent when it prints one of these; the name and address block prints none. */
-    private val NEEDED = listOf(AMOUNT, DATE, MASKED, HEADING)
+    private val NEEDED = listOf(AMOUNT, DATE, MASKED, HEADING, CURRENCY_HEADING)
 
     fun scrub(
         text: String,

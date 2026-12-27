@@ -19,6 +19,16 @@ internal class SpendCategories(
 
     /** The caller's own name for the category the model [answered]; null when they have no such category. */
     fun named(answered: String?): String? = answered?.let { byName[it.trim().lowercase()]?.name }
+
+    /** The caller's category that [printed] names in whole words, "Dad" in "Dad OCBC"; the longest when several are. */
+    fun namedIn(printed: String): String? =
+        byName.values
+            .map { it.name }
+            .filter { it.isNotBlank() && wholeWords(it).containsMatchIn(printed) }
+            .maxByOrNull { it.length }
+
+    private fun wholeWords(name: String) =
+        Regex("""(?<![\p{L}\d])${Regex.escape(name.trim())}(?![\p{L}\d])""", RegexOption.IGNORE_CASE)
 }
 
 /**

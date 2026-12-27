@@ -138,63 +138,76 @@ class BankLineClassifierTest {
     }
 
     @Test
-    fun `should leave a bank transfer out unclassified and not ask the model about it`() {
-        val transfers =
-            arrayOf(
-                line("Funds Trf - FAST JOHN EXAMPLE OTHR Transfer"),
-                line("FAST TRANSFER EXAMPLE LANDLORD"),
-                line("Funds Transfer-IB JOHN EXAMPLE")
-            )
-
+    fun `should suggest the category of a bank transfer out from the reason printed on it`() {
         val lines =
             classify(
-                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""",
-                *transfers,
+                """{"lines":[
+                  {"id":0,"kind":"EXPENSE","merchant":"John","category":"Food"},
+                  {"id":1,"kind":"UNCLASSIFIED"}]}""",
+                line("Funds Trf - FAST JOHN EXAMPLE OTHR Lunch today"),
+                line("Funds Trf - FAST JOHN EXAMPLE OTHR Transfer")
+            )
+
+        assertThat(asked.single()).contains("OTHR Lunch today", "OTHR Transfer")
+        assertThat(lines.map { it.kind }).containsExactly(BankLineKind.EXPENSE, BankLineKind.UNCLASSIFIED)
+        assertThat(lines.map { it.category }).containsExactly("Food", null)
+    }
+
+    @Test
+    fun `should place a bank transfer out in the category it names, whatever the model says`() {
+        val named = listOf("Dad", "Rent", "Rent Parking", "Food").map { SpendCategory(it) }
+        val transfers =
+            arrayOf(
+                line("Funds Trf - FAST Dad OCBC OTHR Transfer"),
+                line("Funds Trf - FAST John OTHR rent parking"),
+                line("Funds Trf - FAST Daddy Cool OTHR Transfer"),
+                line("Funds Trf - FAST John & me OTHR Transfer")
+            )
+
+        val unanswered = classify("no idea", *transfers, categories = named)
+        val wrong =
+            classify("""{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""", transfers[0], categories = named)
+
+        assertThat(unanswered.map { it.category }).containsExactly("Dad", "Rent Parking", null, null)
+        assertThat(unanswered.map { it.kind })
+            .containsExactly(
+                BankLineKind.EXPENSE,
+                BankLineKind.EXPENSE,
+                BankLineKind.UNCLASSIFIED,
+                BankLineKind.UNCLASSIFIED
+            )
+        assertThat(wrong.single().category).isEqualTo("Dad")
+    }
+
+    @Test
+    fun `should leave a bank transfer out unclassified without a category of the user's, however the bank spaces it`() {
+        val transfers =
+            arrayOf(
+                line("FAST TRANSFER EXAMPLE LANDLORD"),
+                line("FUNDS  TRF JOHN EXAMPLE"),
+                line("FUNDS 123456 TRF JANE EXAMPLE"),
+                line("FUNDS TRF-123456 SAVINGS")
+            )
+        val answers =
+            """{"id":0,"kind":"EXPENSE"},{"id":1,"kind":"EXPENSE","category":"Rent"},""" +
+                """{"id":2,"kind":"TRANSFER"},{"id":3,"kind":"TRANSFER","category":"Food"}"""
+
+        val lines = classify("""{"lines":[$answers]}""", *transfers)
+
+        assertThat(lines.map { it.kind }).containsOnly(BankLineKind.UNCLASSIFIED)
+        assertThat(lines.map { it.category }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should still take the kind of a payment to a business over the same network, and of a card payment`() {
+        val lines =
+            classify(
+                """{"lines":[{"id":0,"kind":"EXPENSE"}]}""",
                 line("PAYNOW-FAST CORNER CAFE"),
                 line("FAST TRANSFER CREDIT CARD PAYMENT")
             )
 
-        assertThat(lines.take(3).map { it.kind }).containsOnly(BankLineKind.UNCLASSIFIED)
-        assertThat(lines.take(3).map { it.category }).containsOnlyNulls()
-        assertThat(lines[3].category).describedAs("a payment to a business over the same network").isEqualTo("Food")
-        assertThat(lines[4].kind).isEqualTo(BankLineKind.TRANSFER)
-        assertThat(asked.single()).doesNotContain("JOHN", "LANDLORD")
-    }
-
-    @Test
-    fun `should leave a bank transfer out unclassified however the bank spaces it`() {
-        val lines =
-            classify(
-                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""",
-                line("EXAMPLE LANDLORD"),
-                line("FUNDS  TRF JOHN EXAMPLE"),
-                line("FUNDS 123456 TRF JOHN EXAMPLE"),
-                line("FUNDS TRF-123456 EXAMPLE LANDLORD"),
-                line("BANK TRF-123456 FUNDS JOHN")
-            )
-
-        assertThat(lines.map { it.kind })
-            .containsExactly(
-                BankLineKind.EXPENSE,
-                BankLineKind.UNCLASSIFIED,
-                BankLineKind.UNCLASSIFIED,
-                BankLineKind.UNCLASSIFIED,
-                BankLineKind.UNCLASSIFIED
-            )
-        assertThat(asked.single()).doesNotContain("JOHN")
-    }
-
-    @Test
-    fun `should not give a bank transfer out the answer about a payee with the same key`() {
-        val lines =
-            classify(
-                """{"lines":[{"id":0,"kind":"EXPENSE","category":"Food"}]}""",
-                line("EXAMPLE LANDLORD BANK"),
-                line("EXAMPLE LANDLORD BANK TRF-123456")
-            )
-
-        assertThat(lines.map { it.merchantKey }.distinct()).hasSize(1)
-        assertThat(lines.map { it.kind }).containsExactly(BankLineKind.EXPENSE, BankLineKind.UNCLASSIFIED)
+        assertThat(lines.map { it.kind }).containsExactly(BankLineKind.EXPENSE, BankLineKind.TRANSFER)
     }
 
     @Test

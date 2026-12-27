@@ -7,15 +7,17 @@ package com.beancounter.agent.statement
  *
  * A credit card payment is always a [BankLineKind.TRANSFER], whatever the model says and when it
  * says nothing: the card's own statement holds what was bought, so it would count twice as spending.
- * A bank transfer out is never asked about, and takes no answer given for another line: the bank
- * prints who was paid, not what for.
+ * A bank transfer out that names one of the caller's categories, in the payer's label for the payee
+ * or their reason, is in it, whatever the model says; else it is in the model's category, if any.
+ * The model's kind is not used, as nothing printed shows one: with a category it is an expense,
+ * and without one it stays [BankLineKind.UNCLASSIFIED].
  */
 class BankLineClassifier(
     private val model: StatementModel
 ) {
     /**
      * [proposal] with each line's kind, payee and category, where the model knew them. A kind that
-     * goes the other way, or none, leaves the line [BankLineKind.UNCLASSIFIED].
+     * goes the other way, or none, leaves any line but a transfer out [BankLineKind.UNCLASSIFIED].
      */
     fun classify(
         proposal: BankStatementProposal,
@@ -24,15 +26,27 @@ class BankLineClassifier(
         val printed =
             proposal.accounts
                 .flatMap { it.lines }
-                .filter { it.merchantKey.isNotBlank() && !transfersOut(it) }
+                .filter { it.merchantKey.isNotBlank() }
                 .groupBy({ Payee(it.merchantKey, it.credit) }, { it.description })
         val answers = if (printed.isEmpty()) emptyMap() else ask(categories, printed)
         val named = SpendCategories(categories)
         return proposal.mapLines { line ->
-            val answer = answers[Payee(line.merchantKey, line.credit)].takeUnless { transfersOut(line) }
-            val answered = answer?.let { placed(line, it, named) } ?: line
-            if (paysCard(line)) answered.copy(kind = BankLineKind.TRANSFER, category = null) else answered
+            val answered = answers[Payee(line.merchantKey, line.credit)]?.let { placed(line, it, named) } ?: line
+            when {
+                paysCard(line) -> answered.copy(kind = BankLineKind.TRANSFER, category = null)
+                transfersOut(line) -> transferred(answered, named)
+                else -> answered
+            }
         }
+    }
+
+    private fun transferred(
+        line: BankLine,
+        categories: SpendCategories
+    ): BankLine {
+        val category = categories.namedIn(BANK_TRANSFER.replace(line.description, " ")) ?: line.category
+        val kind = if (category == null) BankLineKind.UNCLASSIFIED else BankLineKind.EXPENSE
+        return line.copy(kind = kind, category = category)
     }
 
     private fun transfersOut(line: BankLine): Boolean = !line.credit && prints(line, BANK_TRANSFER)
@@ -136,6 +150,8 @@ class BankLineClassifier(
             "SALARY": pay from an employer.
             "INCOME": any other money in, such as interest or a dividend.
             "UNCLASSIFIED": the text does not say what it was for, such as a payment to or from a person with no reason given.
+            In a transfer to a person, the words after "OTHR" are the payer's own reason for it, for example "OTHR Lunch today":
+            use them for the kind and the category. "OTHR Transfer", or nothing after "OTHR", gives no reason.
             When you are not sure, use "UNCLASSIFIED". Do not guess.
             merchant is the business's usual name, for example "Netflix" for "NETFLIX.COM"; null when you do not know the business.
             category is the name of one of the given categories, exactly as given, for an "EXPENSE" or a "REFUND" only.

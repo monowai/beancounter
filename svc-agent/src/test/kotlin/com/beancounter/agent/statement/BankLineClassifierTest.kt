@@ -180,6 +180,20 @@ class BankLineClassifierTest {
     }
 
     @Test
+    fun `should never place a line in a category with no name`() {
+        val lines =
+            classify(
+                """{"lines":[{"id":0,"kind":"EXPENSE","category":""},{"id":1,"kind":"EXPENSE","category":" "}]}""",
+                line("FAST TRANSFER EXAMPLE LANDLORD"),
+                line("CORNER CAFE"),
+                categories = listOf(SpendCategory(""), SpendCategory(" "))
+            )
+
+        assertThat(lines.map { it.category }).containsOnlyNulls()
+        assertThat(lines.map { it.kind }).containsExactly(BankLineKind.UNCLASSIFIED, BankLineKind.EXPENSE)
+    }
+
+    @Test
     fun `should leave a bank transfer out unclassified without a category of the user's, however the bank spaces it`() {
         val transfers =
             arrayOf(

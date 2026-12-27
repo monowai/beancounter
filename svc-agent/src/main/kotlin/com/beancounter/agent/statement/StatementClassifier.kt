@@ -11,11 +11,11 @@ data class SpendCategory(
     val description: String? = null
 )
 
-/** The caller's [categories], found by the name a model gives. */
+/** The caller's [categories] that have a name, found by the name a model gives. */
 internal class SpendCategories(
     categories: List<SpendCategory>
 ) {
-    private val byName = categories.associateBy { it.name.lowercase() }
+    private val byName = categories.filter { it.name.isNotBlank() }.associateBy { it.name.lowercase() }
 
     /** The caller's own name for the category the model [answered]; null when they have no such category. */
     fun named(answered: String?): String? = answered?.let { byName[it.trim().lowercase()]?.name }
@@ -24,7 +24,7 @@ internal class SpendCategories(
     fun namedIn(printed: String): String? =
         byName.values
             .map { it.name }
-            .filter { it.isNotBlank() && wholeWords(it).containsMatchIn(printed) }
+            .filter { wholeWords(it).containsMatchIn(printed) }
             .maxByOrNull { it.length }
 
     private fun wholeWords(name: String) =

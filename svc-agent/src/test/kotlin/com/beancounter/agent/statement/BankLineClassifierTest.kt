@@ -124,6 +124,20 @@ class BankLineClassifierTest {
     }
 
     @Test
+    fun `should say which lines the bank names as paying a card, not those only the model takes for transfers`() {
+        val lines =
+            classify(
+                """{"lines":[{"id":1,"kind":"TRANSFER"},{"id":3,"kind":"EXPENSE"}]}""",
+                line("GIRO CREDIT CARD PAYMENT XXXX3333"),
+                line("WALLET TOP-UP"),
+                line("CREDIT CARD PAYMENT RETURNED", credit = true),
+                line("CREDIT CARD LATE PAYMENT FEE")
+            )
+
+        assertThat(lines.map { it.paysCard }).containsExactly(true, false, false, false)
+    }
+
+    @Test
     fun `should still count a debit card purchase and a credit card fee as spending`() {
         val lines =
             classify(

@@ -3,7 +3,7 @@ package com.beancounter.agent.statement
 /**
  * Suggests what each bank line's money was for, and the caller's category for what was spent.
  * One question per statement, each payee asked about once in each direction, with only its
- * printed descriptions: no amounts, dates or balances. The user confirms every line.
+ * printed descriptions: no amounts, dates or balances. The user confirms what is suggested.
  *
  * A credit card payment is always a [BankLineKind.TRANSFER], whatever the model says and when it
  * says nothing: the card's own statement holds what was bought, so it would count twice as spending.
@@ -33,9 +33,15 @@ class BankLineClassifier(
         return proposal.mapLines { line ->
             val answered = answers[Payee(line.merchantKey, line.credit)]?.let { placed(line, it, named) } ?: line
             when {
-                paysCard(line) -> answered.copy(kind = BankLineKind.TRANSFER, category = null)
-                transfersOut(line) -> transferred(answered, named)
-                else -> answered
+                paysCard(line) -> {
+                    answered.copy(kind = BankLineKind.TRANSFER, category = null, paysCard = !line.credit)
+                }
+                transfersOut(line) -> {
+                    transferred(answered, named)
+                }
+                else -> {
+                    answered
+                }
             }
         }
     }

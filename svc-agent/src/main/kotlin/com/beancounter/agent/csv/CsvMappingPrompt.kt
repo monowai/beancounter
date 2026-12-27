@@ -19,6 +19,9 @@ object CsvMappingPrompt {
             "Transaction types: ${TRN_TYPES.joinToString(", ")}.",
             "BUY and SELL are trades for cash. ADD and REDUCE move shares in or out with no cash (transfers, gifts).",
             "DIVI is a dividend. DEPOSIT and WITHDRAWAL move cash.",
+            "Code is the security's ticker, under a header such as Symbol, Ticker or Stock Code. " +
+                "Name is the company or fund in words, such as Description; never put a ticker there. " +
+                "Market is the exchange it is listed on, never a ticker.",
             "CallerId is the broker's own unique id for a transaction (trade id, order id, reference). " +
                 "Batch groups transactions, such as a statement or settlement date. " +
                 "Leave both null when the file has no such column.",

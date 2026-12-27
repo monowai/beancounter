@@ -54,6 +54,14 @@ class CsvMappingPromptTest {
     }
 
     @Test
+    fun `should say that a ticker is the code, not the name or the market`() {
+        assertThat(CsvMappingPrompt.SYSTEM)
+            .contains("Code is the security's ticker, under a header such as Symbol, Ticker or Stock Code.")
+            .contains("never put a ticker there")
+            .contains("Market is the exchange it is listed on, never a ticker.")
+    }
+
+    @Test
     fun `should keep the instructions in the system prompt and treat the csv as data`() {
         assertThat(CsvMappingPrompt.SYSTEM)
             .contains("Columns you may use: CallerId, Batch, Date, Type, Code, Market, Name, Quantity")

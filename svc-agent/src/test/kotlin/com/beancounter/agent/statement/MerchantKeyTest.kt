@@ -23,6 +23,8 @@ class MerchantKeyTest {
             "VIDEO PRIME*AB2CD3EF4 SHOP.COM/BILL WA|VIDEO PRIME SHOP.COM/BILL",
             "FARM SHOP - TP|FARM SHOP",
             "GROCER FINEST-100AM|GROCER",
+            "Funds Trf - FAST PIB1234567890123456 John OTHR Transfer|FUNDS TRF FAST JOHN OTHR TRANSFER",
+            "Funds Trf - FAST PIB1234567890123457 John & me OTHR Transfer|FUNDS TRF FAST JOHN ME OTHR TRANSFER",
             "FOOD HALL - 100AM|FOOD HALL"
         ]
     )

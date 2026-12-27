@@ -16,7 +16,7 @@ object TransactionRow {
     private val SUMMARY = Regex("""\b(?:BALANCE|STATEMENT|DUE|TOTAL|[BC]/F|FORWARD)\b""", RegexOption.IGNORE_CASE)
     private val ENDS_IN_AMOUNT = Regex("""$CENTS(?: ?(?i:$MARK)\b)?\s*$""")
     private val LETTER = Regex("""\p{L}""")
-    private val CURRENCY = Currency.getAvailableCurrencies().joinToString("|") { it.currencyCode }
+    internal val CURRENCY = Currency.getAvailableCurrencies().joinToString("|") { it.currencyCode }
 
     /** Letters that do not say what a line is for: a month, a masked number, or a currency or mark by an amount. */
     private val NOT_WORDS =

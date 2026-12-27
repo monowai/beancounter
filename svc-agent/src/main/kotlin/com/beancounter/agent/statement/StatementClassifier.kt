@@ -11,14 +11,29 @@ data class SpendCategory(
     val description: String? = null
 )
 
-/** The caller's [categories], found by the name a model gives. */
+/** The caller's [categories] that have a name, found by the name a model gives. */
 internal class SpendCategories(
     categories: List<SpendCategory>
 ) {
-    private val byName = categories.associateBy { it.name.lowercase() }
+    private val byName = categories.filter { it.name.isNotBlank() }.associateBy { it.name.lowercase() }
+
+    /** Each name in whole words, the longest first. */
+    private val inWords by lazy {
+        byName.values
+            .map { it.name }
+            .sortedByDescending { it.length }
+            .associateWith(::wholeWords)
+    }
 
     /** The caller's own name for the category the model [answered]; null when they have no such category. */
     fun named(answered: String?): String? = answered?.let { byName[it.trim().lowercase()]?.name }
+
+    /** The caller's category that [printed] names in whole words, "Dad" in "Dad OCBC"; the longest when several are. */
+    fun namedIn(printed: String): String? =
+        inWords.entries.firstOrNull { (_, words) -> words.containsMatchIn(printed) }?.key
+
+    private fun wholeWords(name: String) =
+        Regex("""(?<![\p{L}\d])${Regex.escape(name.trim())}(?![\p{L}\d])""", RegexOption.IGNORE_CASE)
 }
 
 /**

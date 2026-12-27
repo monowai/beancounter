@@ -33,7 +33,7 @@ class BankLineClassifier(
         return proposal.mapLines { line ->
             val answered = answers[Payee(line.merchantKey, line.credit)]?.let { placed(line, it, named) } ?: line
             when {
-                paysCard(line) -> {
+                isCardPayment(line) -> {
                     answered.copy(kind = BankLineKind.TRANSFER, category = null, paysCard = !line.credit)
                 }
                 transfersOut(line) -> {
@@ -57,7 +57,7 @@ class BankLineClassifier(
 
     private fun transfersOut(line: BankLine): Boolean = !line.credit && prints(line, BANK_TRANSFER)
 
-    private fun paysCard(line: BankLine): Boolean =
+    private fun isCardPayment(line: BankLine): Boolean =
         namesCreditCard(line) && prints(line, PAYMENT) && !prints(line, CHARGE)
 
     /** A bank also names its own cards by the plural alone: "Bill Payment, Example Cards". */

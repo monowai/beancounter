@@ -44,7 +44,7 @@ class BankLineClassifier(
         line: BankLine,
         categories: SpendCategories
     ): BankLine {
-        val category = categories.namedIn(BANK_TRANSFER.replace(line.description, " ")) ?: line.category
+        val category = categories.namedIn(BANK_WORDS.replace(line.description, " ")) ?: line.category
         val kind = if (category == null) BankLineKind.UNCLASSIFIED else BankLineKind.EXPENSE
         return line.copy(kind = kind, category = category)
     }
@@ -131,6 +131,13 @@ class BankLineClassifier(
         /** Named as a transfer, where a payment to a business over the same network (PayNow, FAST) is not. */
         private val BANK_TRANSFER =
             Regex("""\b(?:FUNDS?|FAST|BANK|INTERBANK) (?:TRANSFERS?|TRF|TFR)\b""", RegexOption.IGNORE_CASE)
+
+        /** What the bank prints in a transfer around the payee and the payer's reason, its default reason too. */
+        private val BANK_WORDS =
+            Regex(
+                """${BANK_TRANSFER.pattern}(?:\s*-\s*FAST\b)?|\bOTHR\b(?:\s+(?:FUNDS? )?(?:TRANSFER|PAYMENT)\s*$)?""",
+                RegexOption.IGNORE_CASE
+            )
 
         /** What the bank itself charges for a card, which is spending. */
         private val CHARGE = Regex("""\b(?:FEES?|INTEREST|CHARGES?)\b""", RegexOption.IGNORE_CASE)

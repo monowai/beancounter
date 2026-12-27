@@ -180,6 +180,20 @@ class BankLineClassifierTest {
     }
 
     @Test
+    fun `should not take the bank's own words in a transfer for a category`() {
+        val lines =
+            classify(
+                """{"lines":[]}""",
+                line("Funds Trf - FAST JOHN EXAMPLE OTHR Transfer"),
+                line("FAST TRANSFER JOHN EXAMPLE"),
+                line("Funds Trf - FAST JOHN EXAMPLE OTHR Fast food"),
+                categories = listOf(SpendCategory("Transfer"), SpendCategory("Fast"))
+            )
+
+        assertThat(lines.map { it.category }).containsExactly(null, null, "Fast")
+    }
+
+    @Test
     fun `should never place a line in a category with no name`() {
         val lines =
             classify(

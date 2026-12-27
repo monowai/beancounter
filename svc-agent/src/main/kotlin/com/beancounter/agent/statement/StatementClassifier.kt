@@ -17,15 +17,20 @@ internal class SpendCategories(
 ) {
     private val byName = categories.filter { it.name.isNotBlank() }.associateBy { it.name.lowercase() }
 
+    /** Each name in whole words, the longest first. */
+    private val inWords by lazy {
+        byName.values
+            .map { it.name }
+            .sortedByDescending { it.length }
+            .associateWith(::wholeWords)
+    }
+
     /** The caller's own name for the category the model [answered]; null when they have no such category. */
     fun named(answered: String?): String? = answered?.let { byName[it.trim().lowercase()]?.name }
 
     /** The caller's category that [printed] names in whole words, "Dad" in "Dad OCBC"; the longest when several are. */
     fun namedIn(printed: String): String? =
-        byName.values
-            .map { it.name }
-            .filter { wholeWords(it).containsMatchIn(printed) }
-            .maxByOrNull { it.length }
+        inWords.entries.firstOrNull { (_, words) -> words.containsMatchIn(printed) }?.key
 
     private fun wholeWords(name: String) =
         Regex("""(?<![\p{L}\d])${Regex.escape(name.trim())}(?![\p{L}\d])""", RegexOption.IGNORE_CASE)

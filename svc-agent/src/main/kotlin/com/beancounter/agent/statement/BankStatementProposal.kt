@@ -58,6 +58,7 @@ data class BankAccount(
  * @property merchant the payee's usual name, when the model knew it
  * @property kind what the money was for, as suggested; the user classifies one that is not
  * @property category the caller's category, only for an expense or its refund
+ * @property paysCard true for money out that the bank's own words name as a credit card payment, not the model's guess
  */
 data class BankLine(
     val date: LocalDate? = null,
@@ -69,7 +70,8 @@ data class BankLine(
     val merchantKey: String = "",
     val merchant: String? = null,
     val kind: BankLineKind = BankLineKind.UNCLASSIFIED,
-    val category: String? = null
+    val category: String? = null,
+    val paysCard: Boolean = false
 )
 
 /** What a bank line's money was for. Only an [EXPENSE] and a [REFUND] of one are spending. */

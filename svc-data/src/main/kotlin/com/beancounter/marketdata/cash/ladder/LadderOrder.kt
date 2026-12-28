@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.cash.ladder
 
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import java.time.LocalDate
 
@@ -24,11 +25,14 @@ object LadderOrder {
 
     private fun isLeg(trn: Trn) = trn.callerRef?.provider == AUTO_PROVIDER
 
-    /** How a leg names [trn], when it is a trade a leg could settle. */
+    /**
+     * How a leg names [trn], when it is a trade a leg could settle. A trade edited to a `BALANCE`
+     * keeps its legs, and a balance comes first in its day, so none goes above it.
+     */
     private fun asTrade(trn: Trn): SettledTrade? =
         trn.callerRef
             ?.callerId
-            ?.takeIf { it.isNotEmpty() && !isLeg(trn) }
+            ?.takeIf { it.isNotEmpty() && !isLeg(trn) && trn.trnType != TrnType.BALANCE }
             ?.let { SettledTrade(it, trn.tradeDate) }
 
     /** The trade [trn] settles that day, when it is a leg. */

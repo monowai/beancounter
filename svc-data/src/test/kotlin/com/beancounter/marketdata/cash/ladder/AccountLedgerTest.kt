@@ -165,6 +165,14 @@ class AccountLedgerTest {
     }
 
     @Test
+    fun `should keep a balance above the legs of the trade it was edited from`() {
+        val balance =
+            trn(TrnType.BALANCE, tradeAmount = "500", id = "b1", callerRef = CallerRef("BC", "20260320", "c1"))
+
+        assertThat(ordered(balance, leg("1"), trade("2"))).containsExactly("b1", "l1", "t2")
+    }
+
+    @Test
     fun `should not move a leg to another day or without its trade`() {
         val between = trn(TrnType.DEPOSIT, id = "d1", date = today)
 

@@ -57,6 +57,16 @@ class CashUtilsTest {
     }
 
     @Test
+    fun `should count bank and trade settlement accounts as cash`() {
+        val accounts =
+            listOf("ACCOUNT", "TRADE").map {
+                TestHelpers.createTestAsset(code = "MAIN-$it", market = "PRIVATE", name = it, category = it)
+            }
+
+        assertThat(accounts).allMatch(cashUtils::isCash)
+    }
+
+    @Test
     fun `should count anything on the cash market as cash, and a bank account anywhere`() {
         val noCategory = TestHelpers.createTestAsset(code = "NZD", market = "CASH", name = "NZD", category = "Equity")
         val account = TestHelpers.createTestAsset(code = "DBS", market = "PRIVATE", name = "DBS", category = "ACCOUNT")

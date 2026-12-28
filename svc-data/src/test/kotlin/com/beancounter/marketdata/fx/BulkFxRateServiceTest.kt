@@ -239,5 +239,12 @@ class BulkFxRateServiceTest {
                 .getValue(gbpSgd)
                 .rate
         ).isEqualByComparingTo("3.0")
+        assertThat(
+            result.data
+                .getValue("2026-03-01")
+                .rates
+                .getValue(gbpSgd)
+                .date
+        ).isEqualTo(friday)
     }
 }

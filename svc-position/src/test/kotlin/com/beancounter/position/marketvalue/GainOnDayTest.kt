@@ -1,0 +1,94 @@
+package com.beancounter.position.marketvalue
+
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.FxRate
+import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.Market
+import com.beancounter.common.model.MarketData
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
+import com.beancounter.position.Constants.Companion.SGD
+import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.SellBehaviour
+import com.beancounter.position.accumulation.TrnBehaviourFactory
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/** A share that closed at 100 the day before and at 110 today. */
+class GainOnDayTest {
+    private val today = LocalDate.of(2024, 5, 15)
+    private val yesterday = today.minusDays(1)
+    private val portfolio = Portfolio("P", currency = SGD, base = USD)
+    private val asset = Asset("AAA", id = "AAA", market = Market("US", currencyId = "USD"))
+    private val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour())))
+    private val rates = mapOf(IsoCurrencyPair("USD", "SGD") to FxRate(USD, SGD, BigDecimal("1.5"), today))
+
+    @Test
+    fun `should measure what was held before from the previous close`() {
+        assertThat(gain(deal("10", "900", yesterday))).isEqualByComparingTo("100")
+    }
+
+    @Test
+    fun `should measure units bought today from the price paid`() {
+        val held = deal("10", "900", yesterday)
+        val bought = deal("4", "460", today)
+
+        assertThat(gain(held, bought)).isEqualByComparingTo("80")
+        assertThat(gain(held, bought, view = Position.In.PORTFOLIO)).isEqualByComparingTo("120")
+    }
+
+    @Test
+    fun `should measure units sold today to the price they fetched`() {
+        assertThat(gain(deal("10", "900", yesterday), deal("4", "420", today, TrnType.SELL)))
+            .isEqualByComparingTo("80")
+        assertThat(gain(deal("10", "900", yesterday), deal("10", "1050", today, TrnType.SELL)))
+            .isEqualByComparingTo("50")
+    }
+
+    @Test
+    fun `should know the gain of units bought today without a previous close`() {
+        assertThat(gain(deal("4", "460", today), previousClose = "0")).isEqualByComparingTo("-20")
+        assertThat(gain(deal("1", "90", yesterday), deal("4", "460", today), previousClose = "0")).isNull()
+    }
+
+    @Test
+    fun `should measure units from the price paid while the price is of a day before they were bought`() {
+        val friday = MarketData(asset, yesterday, close = BigDecimal("110"), previousClose = BigDecimal("100"))
+
+        assertThat(gain(deal("4", "460", today), price = friday)).isEqualByComparingTo("-20")
+    }
+
+    private fun gain(
+        vararg deals: Trn,
+        view: Position.In = Position.In.TRADE,
+        previousClose: String = "100",
+        price: MarketData =
+            MarketData(asset, today, close = BigDecimal("110"), previousClose = BigDecimal(previousClose))
+    ): BigDecimal? {
+        val positions = Positions(portfolio)
+        deals.forEach { accumulator.accumulate(it, positions) }
+        return MarketValue(Gains()).value(positions, price, rates).getMoneyValues(view).gainOnDay
+    }
+
+    private fun deal(
+        units: String,
+        amount: String,
+        date: LocalDate,
+        type: TrnType = TrnType.BUY
+    ) = Trn(
+        trnType = type,
+        asset = asset,
+        tradeDate = date,
+        quantity = BigDecimal(units),
+        tradeAmount = BigDecimal(amount),
+        tradePortfolioRate = BigDecimal("1.5"),
+        portfolio = portfolio
+    )
+}

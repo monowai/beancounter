@@ -27,6 +27,7 @@ class MergePositionsCompletenessTest {
             "held", // per-broker quantities, summed by broker name
             "subAccounts", // per-sub-account balances, summed by code
             "dateValues", // adoptDates
+            "lastDeals", // each portfolio's, one after the other
             "earmarkedQuantity" // signed net PROPOSED cash-leg qty, summed
         )
 

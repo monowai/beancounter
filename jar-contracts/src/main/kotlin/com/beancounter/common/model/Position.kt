@@ -1,7 +1,9 @@
 package com.beancounter.common.model
 
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.utils.convertedAt
 import com.fasterxml.jackson.annotation.JsonIgnore
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.EnumMap
 
@@ -37,16 +39,16 @@ class Position(
      * Key is the broker name, value is the quantity held.
      * Only populated when transactions have broker information.
      */
-    var held: MutableMap<String, java.math.BigDecimal> = mutableMapOf()
+    var held: MutableMap<String, BigDecimal> = mutableMapOf()
 
-    var subAccounts: MutableMap<String, java.math.BigDecimal> = mutableMapOf()
+    var subAccounts: MutableMap<String, BigDecimal> = mutableMapOf()
 
     // Signed net quantity of PROPOSED cash legs (DEPOSIT +, WITHDRAWAL −) in this
     // cash asset's own currency. Accumulation-time scalar; MarketValue mints the
     // per-bucket money figure (MoneyValues.earmarked) from it using the same FX
     // rate as marketValue. @JsonIgnore — only the derived money is serialized.
     @JsonIgnore
-    var earmarkedQuantity: java.math.BigDecimal = java.math.BigDecimal.ZERO
+    var earmarkedQuantity: BigDecimal = BigDecimal.ZERO
 
     /**
      * Per-portfolio contribution for aggregated views.
@@ -75,6 +77,23 @@ class Position(
     /** Records what [trn] paid into or returned from the holding, in every currency it is tracked in. */
     fun recordCashFlow(trn: Trn) =
         distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it))) }
+
+    /** The deals of the last day there were any: their units did not see that whole day's price move. */
+    @JsonIgnore
+    var lastDeals: List<DayDeal> = emptyList()
+
+    /** Keeps the units and the price of [trn] when it bought or sold. */
+    fun recordDeal(trn: Trn) {
+        val direction =
+            when (trn.trnType) {
+                TrnType.BUY -> BigDecimal.ONE
+                TrnType.SELL -> BigDecimal.ONE.negate()
+                else -> return
+            }
+        val paid = trn.tradeAmount.multiply(direction) convertedAt trn.rateInto(In.TRADE, getMoneyValues(In.TRADE))
+        val deal = DayDeal(trn.tradeDate, trn.quantity.abs().multiply(direction), paid)
+        lastDeals = lastDeals.filter { it.date == trn.tradeDate } + deal
+    }
 
     /** When the holding was held before, each time from its opening to its sell-out. */
     @JsonIgnore

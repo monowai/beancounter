@@ -94,6 +94,7 @@ class Accumulator(
         if (shouldAddToCashFlows(trn.trnType)) {
             position.recordCashFlow(trn)
         }
+        position.recordDeal(trn)
 
         // Track broker holdings - only for trades that affect quantity per broker
         // DIVI transactions should be generated per-broker when creating dividend transactions

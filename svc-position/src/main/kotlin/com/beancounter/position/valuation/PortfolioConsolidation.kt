@@ -100,6 +100,7 @@ class PortfolioConsolidation(
 private fun Position.addHolding(source: Position) {
     quantityValues.add(source.quantityValues)
     earmarkedQuantity = earmarkedQuantity.add(source.earmarkedQuantity)
+    lastDeals = lastDeals + source.lastDeals
     source.moneyValues.forEach { (bucket, values) -> getMoneyValues(bucket, values.currency).add(values) }
     // Per-broker holdings survive aggregation so the UI can cap
     // a sell at what the chosen broker actually holds.

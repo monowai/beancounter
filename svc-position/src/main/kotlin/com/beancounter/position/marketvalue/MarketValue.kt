@@ -9,9 +9,12 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.minusKnown
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.performance.TwrBoundary
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
  * What the price moved by on its day. bc-data gives no previous close as zero: the move is then not
@@ -23,6 +26,21 @@ private fun MarketData.changeOnDay(): BigDecimal? =
         asset.market.code == TwrBoundary.PRIVATE_MARKET -> BigDecimal.ZERO
         else -> null
     }
+
+/**
+ * What [position] gained on the day of this price. Units dealt in since are measured from the price paid
+ * or to the price they fetched, those held before from the previous close. Null when that is not known.
+ */
+private fun MarketData.gainOnDay(position: Position): BigDecimal? {
+    val deals = if (asset.market.code == TwrBoundary.PRIVATE_MARKET) emptyList() else position.dealsSince(priceDate)
+    val held = position.quantityValues.getTotal()
+    val before = held.subtract(deals.sumOf { it.units })
+    val valueBefore =
+        if (before.signum() == 0) BigDecimal.ZERO else changeOnDay()?.let { close.subtract(it).multiply(before) }
+    return close.multiply(held) minusKnown valueBefore minusKnown deals.map { it.paid }.sumKnown()
+}
+
+private fun Position.dealsSince(date: LocalDate) = lastDeals.filterNot { it.date.isBefore(date) }
 
 /**
  * Compute the market value and accumulate gains
@@ -78,9 +96,7 @@ class MarketValue(
         // From the price as quoted: priceData's converted unit price is rounded for display.
         val marketValue = mktData.close.multiply(total) convertedAt rate
         moneyValues.marketValue = marketValue
-        if (total.signum() != 0 && !isCash) {
-            moneyValues.gainOnDay = mktData.changeOnDay()?.multiply(total) convertedAt rate
-        }
+        if (!isCash) moneyValues.gainOnDay = mktData.gainOnDay(position) convertedAt rate
 
         if (isCash) {
             moneyValues.realisedGain = BigDecimal.ZERO // Will figure this out later

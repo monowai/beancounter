@@ -2,7 +2,9 @@ package com.beancounter.common.contracts
 
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.DateUtils.Companion.TODAY
 import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
@@ -59,6 +61,12 @@ data class PriceRequest(
                 listOf(PriceAsset(asset))
             )
 
+        /** What was sold out of on the day still gained or lost that day. */
+        private fun Position.isDealtOn(date: String): Boolean {
+            val day = DateUtils().getFormattedDate(date)
+            return lastDeals.any { it.date == day }
+        }
+
         fun of(
             date: String,
             positions: Positions,
@@ -68,7 +76,7 @@ data class PriceRequest(
             PriceRequest(
                 date,
                 positions.positions.values
-                    .filter { includeZeroQuantity || it.quantityValues.getTotal().signum() != 0 }
+                    .filter { includeZeroQuantity || it.quantityValues.hasPosition() || it.isDealtOn(date) }
                     .map { parse(it.asset) },
                 currentMode
             )

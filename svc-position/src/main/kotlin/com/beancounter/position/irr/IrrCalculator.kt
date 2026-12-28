@@ -1,15 +1,15 @@
 package com.beancounter.position.irr
 
-import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.utils.DateUtils
 import org.apache.commons.math3.analysis.UnivariateFunction
 import org.apache.commons.math3.analysis.solvers.BrentSolver
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.absoluteValue
+import java.util.SortedMap
 import kotlin.math.exp
 import kotlin.math.expm1
 
@@ -31,20 +31,33 @@ class IrrCalculator(
     private val solver = BrentSolver(ACCURACY)
 
     /**
-     * The return of [periodicCashFlows], negative amounts being money put in. Null when there is
-     * none: no money went in, or no rate makes what came back repay it. A total loss is -1.
+     * The return of [periodicCashFlows], negative amounts being money put in, each day's netted
+     * first. Null when there is none: every day nets to nothing, no money went in, or no rate makes
+     * what came back repay it. It is -1 when money went in and none came back.
      */
     fun calculate(periodicCashFlows: PeriodicCashFlows): Double? {
-        val cashFlows = periodicCashFlows.cashFlows
-        val first = cashFlows.filter { it.amount != 0.0 }.minOfOrNull { it.date }
-        if (first == null || cashFlows.none { it.amount < 0 }) return null
-        if (cashFlows.none { it.amount > 0 }) return TOTAL_LOSS
+        val net = periodicCashFlows.netByDay()
+        val flows = net.filterValues { it.signum() != 0 }.toSortedMap()
+        // The period runs from the first money moved, though that day may net to nothing.
+        val first = periodicCashFlows.cashFlows.filter { it.amount != 0.0 }.minOfOrNull { it.date }
+        if (first == null || flows.isEmpty()) return null
+        val span = ChronoUnit.DAYS.between(first, net.lastKey())
+        return when {
+            span == 0L -> calculateSimpleRoi(periodicCashFlows).takeIf { periodicCashFlows.cashFlows.any { it.amount < 0 } }
+            flows.values.all { it.signum() < 0 } -> TOTAL_LOSS
+            flows.values.all { it.signum() > 0 } -> null
+            else -> annualised(logGrowth(flows, first, span), first, net.lastKey())
+        }
+    }
 
-        val last = cashFlows.maxOf { it.date }
-        if (last == first) return calculateSimpleRoi(periodicCashFlows)
-        val growth = logGrowth(cashFlows, first, ChronoUnit.DAYS.between(first, last)) ?: return null
+    /** The return a log [growth] over the period comes to: a yearly one when the period is long enough. */
+    private fun annualised(
+        growth: Double?,
+        first: LocalDate,
+        last: LocalDate
+    ): Double? {
         val years = if (ChronoUnit.DAYS.between(first, last) < minHoldingDays) 1.0 else yearsBetween(first, last)
-        return expm1(growth / years).takeIf { it.isFinite() }
+        return growth?.let { expm1(it / years) }?.takeIf { it.isFinite() }
     }
 
     /** Gain over money put in, whenever each moved: the return when every flow is on one day. */
@@ -60,27 +73,20 @@ class IrrCalculator(
     ) = dateUtils.calculateYearFraction(first, last)
 
     /**
-     * The log of the growth, over the [span] days from [first], that makes [cashFlows] worth
-     * nothing at the start. Each day's flows are netted. Null when no growth does.
+     * The log of the growth, over the [span] days from [first], that makes the [flows] of each day
+     * worth nothing at the start. Null when no growth does.
      */
     private fun logGrowth(
-        cashFlows: List<CashFlow>,
+        flows: SortedMap<LocalDate, BigDecimal>,
         first: LocalDate,
         span: Long
     ): Double? {
-        val byDay = cashFlows.groupBy { it.date }.mapValues { (_, flows) -> flows.sumOf { it.amount } }.toSortedMap()
-        // Flows that net to nothing leave floating-point dust, which is not a flow.
-        val dust = cashFlows.sumOf { it.amount.absoluteValue } * DUST
-        val flows = byDay.filterValues { it.absoluteValue > dust }
-        val amounts = flows.values.toDoubleArray()
+        val gain = flows.values.sumOf { it }.signum()
+        if (gain == 0) return 0.0
+        val amounts = flows.values.map { it.toDouble() }.toDoubleArray()
         val times = flows.keys.map { ChronoUnit.DAYS.between(first, it).toDouble() / span }.toDoubleArray()
         val signChanges = amounts.asSequence().zipWithNext().count { (one, next) -> one * next < 0 }
-        val gain = amounts.sum()
-        return when {
-            signChanges == 0 -> null
-            gain.absoluteValue <= dust -> 0.0
-            else -> solve(amounts, times, side = if (gain > 0) 1 else -1, step = if (signChanges == 1) COARSE else FINE)
-        }
+        return solve(amounts, times, side = gain, step = if (signChanges == 1) COARSE else FINE)
     }
 
     /**
@@ -97,7 +103,7 @@ class IrrCalculator(
         // the largest term never leaves the range of a Double.
         val presentValue =
             UnivariateFunction { growth ->
-                val from = if (growth < 0) times.last() else 0.0
+                val from = if (growth < 0) times.last() else times.first()
                 amounts.indices.sumOf { amounts[it] * exp(growth * (from - times[it])) }
             }
         return bracket(presentValue, side, step) ?: bracket(presentValue, -side, step)
@@ -126,7 +132,6 @@ class IrrCalculator(
     companion object {
         private const val TOTAL_LOSS = -1.0
         private const val ACCURACY = 1e-14
-        private const val DUST = 1e-12
         private const val MAX_EVALUATIONS = 1000
 
         // Log growth: a first step that cannot straddle two roots worth telling apart, and one for a single root.

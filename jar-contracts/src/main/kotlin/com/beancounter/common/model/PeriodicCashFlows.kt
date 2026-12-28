@@ -4,6 +4,7 @@ import com.beancounter.common.utils.MathUtils
 import java.math.BigDecimal
 import java.math.MathContext
 import java.time.LocalDate
+import java.util.SortedMap
 
 /**
  * What this trn returned from the holding to its investor, in trade currency: negative when it
@@ -95,20 +96,21 @@ class PeriodicCashFlows {
     }
 
     fun addAll(toAdd: List<CashFlow>) {
-        val dateToAmountMap =
-            (cashFlows + toAdd)
-                .groupBy(CashFlow::date)
-                .mapValues { (_, cashFlows) -> cashFlows.sumOf(CashFlow::amount) }
+        cashFlows.addAll(toAdd)
+        val net = netByDay()
         clear()
-        cashFlows.addAll(
-            dateToAmountMap.map { (date, amount) ->
-                CashFlow(
-                    amount,
-                    date
-                )
-            }
-        )
+        cashFlows.addAll(net.map { (date, amount) -> CashFlow(amount.toDouble(), date) })
     }
+
+    /**
+     * What each day's cash flows come to, oldest first. Added in decimals, so flows that cancel out
+     * come to exactly nothing.
+     */
+    fun netByDay(): SortedMap<LocalDate, BigDecimal> =
+        cashFlows
+            .groupBy(CashFlow::date)
+            .mapValues { (_, flows) -> flows.sumOf { BigDecimal.valueOf(it.amount) } }
+            .toSortedMap()
 
     /** Every cash flow the asset has had: closed cycles, then the current one. */
     fun lifetime(): PeriodicCashFlows = PeriodicCashFlows().also { it.cashFlows.addAll(closedCycles + cashFlows) }

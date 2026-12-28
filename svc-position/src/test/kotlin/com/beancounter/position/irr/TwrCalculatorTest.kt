@@ -43,7 +43,7 @@ class TwrCalculatorTest {
                 )
             )
         val result = calculator.calculate(snapshots)
-        assertThat(result.toDouble()).isCloseTo(0.10, Offset.offset(0.0001))
+        assertThat(result?.toDouble()).isCloseTo(0.10, Offset.offset(0.0001))
     }
 
     @Test
@@ -73,7 +73,7 @@ class TwrCalculatorTest {
                 )
             )
         val result = calculator.calculate(snapshots)
-        assertThat(result.toDouble()).isCloseTo(0.155, Offset.offset(0.0001))
+        assertThat(result?.toDouble()).isCloseTo(0.155, Offset.offset(0.0001))
     }
 
     @Test
@@ -103,7 +103,7 @@ class TwrCalculatorTest {
                 )
             )
         val result = calculator.calculate(snapshots)
-        assertThat(result.toDouble()).isCloseTo(0.155, Offset.offset(0.0001))
+        assertThat(result?.toDouble()).isCloseTo(0.155, Offset.offset(0.0001))
     }
 
     @Test
@@ -124,7 +124,7 @@ class TwrCalculatorTest {
 
         val depositTwr = calculator.calculate(depositSnapshots)
         val withdrawalTwr = calculator.calculate(withdrawalSnapshots)
-        assertThat(depositTwr.toDouble()).isCloseTo(withdrawalTwr.toDouble(), Offset.offset(0.0001))
+        assertThat(depositTwr?.toDouble()).isCloseTo(withdrawalTwr!!.toDouble(), Offset.offset(0.0001))
     }
 
     @Test
@@ -145,7 +145,7 @@ class TwrCalculatorTest {
             )
         val result = calculator.calculate(snapshots)
         val expected = 1.05 * 0.98 * 1.08 - 1.0 // = 0.11132
-        assertThat(result.toDouble()).isCloseTo(expected, Offset.offset(0.001))
+        assertThat(result?.toDouble()).isCloseTo(expected, Offset.offset(0.001))
     }
 
     @Test
@@ -157,7 +157,7 @@ class TwrCalculatorTest {
                 ValuationSnapshot(LocalDate.of(2024, 2, 1), BigDecimal("8000"))
             )
         val result = calculator.calculate(snapshots)
-        assertThat(result.toDouble()).isCloseTo(-0.20, Offset.offset(0.0001))
+        assertThat(result?.toDouble()).isCloseTo(-0.20, Offset.offset(0.0001))
     }
 
     @Test
@@ -176,7 +176,7 @@ class TwrCalculatorTest {
                 ValuationSnapshot(LocalDate.of(2024, 1, 30), BigDecimal("10500"))
             )
         val result = calculator.calculate(snapshots)
-        assertThat(result.toDouble()).isCloseTo(0.05, Offset.offset(0.0001))
+        assertThat(result?.toDouble()).isCloseTo(0.05, Offset.offset(0.0001))
     }
 
     @Test
@@ -191,9 +191,9 @@ class TwrCalculatorTest {
             )
         val series = calculator.calculateSeries(snapshots)
         assertThat(series).hasSize(3)
-        assertThat(series[0].toDouble()).isCloseTo(1000.0, Offset.offset(0.01))
-        assertThat(series[1].toDouble()).isCloseTo(1100.0, Offset.offset(0.01))
-        assertThat(series[2].toDouble()).isCloseTo(1155.0, Offset.offset(0.01))
+        assertThat(series[0]?.toDouble()).isCloseTo(1000.0, Offset.offset(0.01))
+        assertThat(series[1]?.toDouble()).isCloseTo(1100.0, Offset.offset(0.01))
+        assertThat(series[2]?.toDouble()).isCloseTo(1155.0, Offset.offset(0.01))
     }
 
     @Test
@@ -208,14 +208,16 @@ class TwrCalculatorTest {
             )
         val series = calculator.calculateSeries(snapshots)
         assertThat(series).hasSize(3)
-        assertThat(series[0].toDouble()).isCloseTo(1000.0, Offset.offset(0.01))
-        assertThat(series[1].toDouble()).isCloseTo(1050.0, Offset.offset(0.01))
-        assertThat(series[2].toDouble()).isCloseTo(1155.0, Offset.offset(0.01))
+        assertThat(series[0]?.toDouble()).isCloseTo(1000.0, Offset.offset(0.01))
+        assertThat(series[1]?.toDouble()).isCloseTo(1050.0, Offset.offset(0.01))
+        assertThat(series[2]?.toDouble()).isCloseTo(1155.0, Offset.offset(0.01))
     }
 
     /** The growth series of one snapshot a day, each given as its market value and external flow. */
-    private fun growth(vararg days: Pair<String, String>): List<Double> =
-        snapshots(*days).let(calculator::calculateSeries).map { it.toDouble() }
+    private fun growth(vararg days: Pair<String, String>): List<Double?> = growth(snapshots(*days))
+
+    private fun growth(days: List<ValuationSnapshot>): List<Double?> =
+        calculator.calculateSeries(days).map { it?.toDouble() }
 
     private fun snapshots(vararg days: Pair<String, String>) =
         days.mapIndexed { day, (value, flow) ->
@@ -239,18 +241,29 @@ class TwrCalculatorTest {
     }
 
     @Test
-    fun `should carry growth while the opening value is negative`() {
-        // Overdrawn by 100: a return on a negative stake has no meaning.
-        val days = arrayOf("1000" to "0", "1200" to "0", "-100" to "-1300", "-50" to "0", "500" to "550", "550" to "0")
-
-        assertThat(growth(*days)).containsExactly(1000.0, 1200.0, 1200.0, 1200.0, 1200.0, 1320.0)
+    fun `should measure money paid into an empty portfolio from the close of that day`() {
+        assertThat(growth("0" to "0", "900" to "1000", "990" to "0")).containsExactly(1000.0, 1000.0, 1100.0)
     }
 
     @Test
-    fun `should not report a loss of more than everything`() {
-        val days = arrayOf("1000" to "0", "1200" to "0", "-100" to "0", "-100" to "0")
+    fun `should have no growth from the day the portfolio is worth less than nothing`() {
+        // Overdrawn by 100: a return on a negative stake has no meaning, and nothing after it has a start.
+        val overdrawn = arrayOf("1000" to "0", "1200" to "0", "-100" to "-1300", "-50" to "0", "500" to "550")
+        val lostMore = arrayOf("1000" to "0", "1200" to "0", "-100" to "0", "400" to "500", "440" to "0")
 
-        assertThat(growth(*days)).containsExactly(1000.0, 1200.0, 1200.0, 1200.0)
+        assertThat(growth(*overdrawn)).containsExactly(1000.0, 1200.0, null, null, null)
+        assertThat(growth(*lostMore)).containsExactly(1000.0, 1200.0, null, null, null)
+        assertThat(growth("-100" to "0", "500" to "0")).containsExactly(null, null)
+        assertThat(calculator.calculate(snapshots(*overdrawn))).isNull()
+    }
+
+    @Test
+    fun `should have no growth while holdings add up to nothing`() {
+        // Shares worth 1000 bought from a cash account that shows -1000.
+        val days = snapshots("0" to "0", "0" to "0", "100" to "0")
+        val bought = listOf(days[0], days[1].copy(holdsUnits = true), days[2].copy(holdsUnits = true))
+
+        assertThat(growth(bought)).containsExactly(1000.0, null, null)
     }
 
     @Test

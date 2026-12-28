@@ -26,6 +26,7 @@ import com.beancounter.position.Constants.Companion.usdCashBalance
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
+import com.beancounter.position.accumulation.CostAdjustBehaviour
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
@@ -95,6 +96,7 @@ class PerformanceInKindTransferTest {
                 TrnBehaviourFactory(
                     listOf(
                         BuyBehaviour(currencyResolver),
+                        CostAdjustBehaviour(currencyResolver),
                         ReduceBehaviour(currencyResolver),
                         SplitBehaviour(currencyResolver),
                         SellBehaviour(currencyResolver),
@@ -202,6 +204,26 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
+    fun `should not take a cost adjustment for money in or out`() {
+        // It restates what the units cost. No money or units moved, so growth does not move either.
+        givenTrns(
+            inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "20"),
+            inKind(TrnType.COST_ADJUST, today.minusMonths(3), quantity = "0", price = "0").copy(tradeAmount = BigDecimal("-50"))
+        )
+        givenPrices { "20" }
+
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("200")
+        assertThat(last.netContributions).isEqualByComparingTo("200")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+    }
+
+    @Test
     fun `should count price movement after an in-specie add as return`() {
         val arrived = today.minusMonths(3)
         givenTrns(inKind(TrnType.ADD, arrived, quantity = "10", price = "5"))
@@ -214,7 +236,7 @@ class PerformanceInKindTransferTest {
                 .last()
 
         assertThat(last.marketValue).isEqualByComparingTo("300")
-        assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.5, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.5, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("200")
     }
 
@@ -314,7 +336,7 @@ class PerformanceInKindTransferTest {
                 .last()
 
         assertThat(last.marketValue).isEqualByComparingTo("800")
-        assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.1, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.1, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("700")
     }
 
@@ -342,7 +364,7 @@ class PerformanceInKindTransferTest {
 
         val series = performanceService.calculate(portfolio, 12).data.series
 
-        assertThat(series.map { it.growthOf1000.toDouble() }).allSatisfy { assertThat(it).isEqualTo(1000.0) }
+        assertThat(series.map { it.growthOf1000?.toDouble() }).allSatisfy { assertThat(it).isEqualTo(1000.0) }
         assertThat(series.last().marketValue).isEqualByComparingTo("1500")
         assertThat(requests.single().splits).isEqualTo(mapOf(fund.id to listOf(SplitEvent(exDate, BigDecimal.TEN))))
     }

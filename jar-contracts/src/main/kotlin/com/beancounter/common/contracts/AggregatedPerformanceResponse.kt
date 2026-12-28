@@ -15,13 +15,14 @@ import java.time.LocalDate
  * inception-to-date total at this date for tooltip / context use.
  *
  * Composite TWR (`growthOf1000`, `cumulativeReturn`) is chained sub-period
- * with beginning-of-sub-period AUM weights in display currency, per GIPS.
+ * with beginning-of-sub-period AUM weights in display currency, per GIPS. Both are null
+ * from the first day the portfolios together are worth less than nothing.
  */
 data class AggregatedPerformanceDataPoint(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val date: LocalDate,
-    val growthOf1000: BigDecimal = BigDecimal.ZERO,
-    val cumulativeReturn: BigDecimal = BigDecimal.ZERO,
+    val growthOf1000: BigDecimal? = null,
+    val cumulativeReturn: BigDecimal? = null,
     val marketValue: BigDecimal = BigDecimal.ZERO,
     val netContributions: BigDecimal = BigDecimal.ZERO,
     val lifetimeContributions: BigDecimal = BigDecimal.ZERO,

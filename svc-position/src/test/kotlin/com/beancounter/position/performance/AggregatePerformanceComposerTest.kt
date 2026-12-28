@@ -17,12 +17,12 @@ class AggregatePerformanceComposerTest {
 
     /** One day of a portfolio: what 1000 grew to, its value, and what had been paid in. */
     private data class Day(
-        val growth: String,
+        val growth: String?,
         val value: String,
         val contributed: String
     )
 
-    private fun composite(vararg portfolios: List<Day>): List<Double> {
+    private fun composite(vararg portfolios: List<Day>): List<Double?> {
         val perPortfolio =
             portfolios.mapIndexed { index, days ->
                 Portfolio("P$index", currency = USD, base = USD) to
@@ -31,7 +31,7 @@ class AggregatePerformanceComposerTest {
                         days.mapIndexed { day, it ->
                             PerformanceDataPoint(
                                 date = LocalDate.of(2024, 1, 1).plusDays(day.toLong()),
-                                growthOf1000 = BigDecimal(it.growth),
+                                growthOf1000 = it.growth?.let(::BigDecimal),
                                 marketValue = BigDecimal(it.value),
                                 netContributions = BigDecimal(it.contributed),
                                 cumulativeReturn = BigDecimal.ZERO,
@@ -43,7 +43,7 @@ class AggregatePerformanceComposerTest {
         return composer
             .compose(perPortfolio, USD, mapOf("USD" to BigDecimal.ONE))
             .data.series
-            .map { it.growthOf1000.toDouble() }
+            .map { it.growthOf1000?.toDouble() }
     }
 
     private val emptyForADay =
@@ -80,5 +80,35 @@ class AggregatePerformanceComposerTest {
 
         // 1,000 falls to 900; the new 900 then gains a tenth beside 900 that does not move.
         assertThat(composite(lost, steady)).containsExactly(1000.0, 900.0, 900.0, 945.0)
+    }
+
+    @Test
+    fun `should measure money paid into an empty portfolio from the close of that day`() {
+        val bought = listOf(Day("1000", "0", "0"), Day("1000", "900", "1000"), Day("1100", "990", "1000"))
+
+        assertThat(composite(bought)).containsExactly(1000.0, 1000.0, 1100.0)
+        assertThat(composite(bought, bought)).containsExactly(1000.0, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should count an overdrawn portfolio against the others`() {
+        // 1,000 beside a debt of 200: 800 of the owner's money. It gains 80, so a tenth.
+        val invested = listOf(Day("1000", "1000", "1000"), Day("1080", "1080", "1000"))
+        val overdrawn = List(2) { Day(null, "-200", "-200") }
+
+        assertThat(composite(invested, overdrawn)).containsExactly(1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should have no composite from the day the portfolios together are worth less than nothing`() {
+        val invested = List(3) { Day("1000", "100", "100") }
+        val overdrawn = listOf(Day("1000", "50", "50"), Day(null, "-200", "50"), Day(null, "500", "50"))
+
+        assertThat(composite(invested, overdrawn)).containsExactly(1000.0, null, null)
+    }
+
+    @Test
+    fun `should have no composite while everything held adds up to nothing`() {
+        assertThat(composite(List(2) { Day(null, "0", "0") })).containsExactly(null, null)
     }
 }

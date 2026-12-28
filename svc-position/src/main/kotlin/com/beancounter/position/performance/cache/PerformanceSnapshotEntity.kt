@@ -39,6 +39,8 @@ data class PerformanceSnapshotEntity(
     val netContributions: BigDecimal = BigDecimal.ZERO,
     @Column(name = "cumulative_dividends", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val cumulativeDividends: BigDecimal = BigDecimal.ZERO,
+    @Column(name = "holds_units", nullable = false)
+    val holdsUnits: Boolean = false,
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the
     // configured beancounter.zone itself. The one caller (JpaPerformanceCacheService)
     // passes an explicit LocalDateTime.now(dateUtils.zoneId).

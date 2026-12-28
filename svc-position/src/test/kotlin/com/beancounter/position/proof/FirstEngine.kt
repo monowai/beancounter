@@ -151,7 +151,7 @@ class FirstEngine {
                 )
         }
 
-    private fun growth(terms: Terms): List<Map<String, Any>> {
+    private fun growth(terms: Terms): List<Map<String, Any?>> {
         if (terms.valuationDates.isEmpty()) return emptyList()
         val snapshots =
             replayer.replay(
@@ -162,12 +162,12 @@ class FirstEngine {
             )
         val series =
             twrCalculator.calculateSeries(
-                snapshots.map { ValuationSnapshot(it.valuationDate, it.marketValue, it.externalCashFlow) }
+                snapshots.map { ValuationSnapshot(it.valuationDate, it.marketValue, it.externalCashFlow, it.holdsUnits) }
             )
         return snapshots.mapIndexed { index, snapshot ->
             mapOf(
                 "date" to snapshot.valuationDate.toString(),
-                "growthOf1000" to series[index].money(),
+                "growthOf1000" to series[index]?.money(),
                 "marketValue" to snapshot.marketValue.money(),
                 "externalFlow" to snapshot.externalCashFlow.money()
             )

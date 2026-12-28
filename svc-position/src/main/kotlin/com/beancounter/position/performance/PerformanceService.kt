@@ -103,11 +103,11 @@ class PerformanceService(
     ): PerformanceResponse {
         val series =
             twrCalculator.calculateSeries(
-                snapshots.map { ValuationSnapshot(it.valuationDate, it.marketValue, it.externalCashFlow) }
+                snapshots.map { ValuationSnapshot(it.valuationDate, it.marketValue, it.externalCashFlow, it.holdsUnits) }
             )
         val dataPoints =
             snapshots.mapIndexed { index, snapshot ->
-                val growthOf1000 = series.getOrElse(index) { TwrCalculator.GROWTH_BASE }
+                val growthOf1000 = series[index]
                 PerformanceDataPoint(
                     date = snapshot.valuationDate,
                     growthOf1000 = growthOf1000,
@@ -115,8 +115,8 @@ class PerformanceService(
                     netContributions = snapshot.netContributions,
                     cumulativeReturn =
                         growthOf1000
-                            .divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
-                            .subtract(BigDecimal.ONE),
+                            ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
+                            ?.subtract(BigDecimal.ONE),
                     cumulativeDividends = snapshot.cumulativeDividends
                 )
             }

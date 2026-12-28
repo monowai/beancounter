@@ -27,6 +27,10 @@ class TwrBoundary {
     fun isExcluded(asset: Asset): Boolean =
         asset.market.code == PRIVATE_MARKET && !cashUtils.isCash(asset) && !asset.includeInPerformance
 
+    /** The positions time-weighted return measures that hold any units. */
+    fun held(positions: Positions): List<Position> =
+        positions.positions.values.filter { it.quantityValues.hasPosition() && !isExcluded(it.asset) }
+
     /** A trn whose trade date must be a valuation date because it carries a flow. */
     fun isFlowEvent(trn: Trn): Boolean =
         isExternalCashFlow(trn.trnType) ||

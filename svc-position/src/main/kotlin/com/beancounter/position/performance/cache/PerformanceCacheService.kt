@@ -8,7 +8,8 @@ data class CachedSnapshot(
     val marketValue: BigDecimal,
     val externalCashFlow: BigDecimal,
     val netContributions: BigDecimal,
-    val cumulativeDividends: BigDecimal
+    val cumulativeDividends: BigDecimal,
+    val holdsUnits: Boolean = false
 )
 
 interface PerformanceCacheService {

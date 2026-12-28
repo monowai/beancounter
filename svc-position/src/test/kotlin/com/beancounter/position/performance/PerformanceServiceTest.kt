@@ -447,7 +447,7 @@ class PerformanceServiceTest {
             result.data.series
                 .first()
                 .growthOf1000
-                .toDouble()
+                ?.toDouble()
         ).isCloseTo(1000.0, Offset.offset(0.01))
     }
 

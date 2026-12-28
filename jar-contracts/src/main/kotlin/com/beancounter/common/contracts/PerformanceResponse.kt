@@ -9,13 +9,17 @@ import java.time.LocalDate
 data class PerformanceDataPoint(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val date: LocalDate,
+    /**
+     * Null from the first day growth cannot be measured: the portfolio is worth less than nothing,
+     * or holds units that add up to nothing. So is [cumulativeReturn].
+     */
     @get:Money
-    val growthOf1000: BigDecimal = BigDecimal.ZERO,
+    val growthOf1000: BigDecimal? = null,
     @get:Money
     val marketValue: BigDecimal = BigDecimal.ZERO,
     @get:Money
     val netContributions: BigDecimal = BigDecimal.ZERO,
-    val cumulativeReturn: BigDecimal = BigDecimal.ZERO,
+    val cumulativeReturn: BigDecimal? = null,
     @get:Money
     val cumulativeDividends: BigDecimal = BigDecimal.ZERO
 )

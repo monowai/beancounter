@@ -133,8 +133,8 @@ class PricesOnDate internal constructor(
         positions: Positions,
         currency: Currency
     ): BigDecimal =
-        positions.positions.values
-            .filter { it.quantityValues.getTotal().signum() != 0 && !boundary.isExcluded(it.asset) }
+        boundary
+            .held(positions)
             .mapNotNull { pos -> unitValue(pos, currency)?.let { pos to it } }
             .fold(BigDecimal.ZERO) { total, (pos, unitValue) ->
                 total.add(pos.quantityValues.getTotal().multiply(unitValue))

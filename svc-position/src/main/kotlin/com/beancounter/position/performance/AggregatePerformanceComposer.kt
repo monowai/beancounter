@@ -57,7 +57,7 @@ class AggregatePerformanceComposer(
                 .toList()
         val aligned = perPortfolioFx.map { alignToDates(it, sortedDates) }
         val totals = sortedDates.indices.map { i -> totalAt(aligned, i) }
-        val cumFactor = chainedFactors(aligned, sortedDates.size)
+        val cumFactor = chainedFactors(aligned, totals)
 
         val points = sortedDates.indices.map { i -> toPoint(sortedDates[i], totals[i], totals[0], cumFactor[i]) }
         return AggregatedPerformanceResponse(
@@ -89,7 +89,7 @@ class AggregatePerformanceComposer(
                             date = p.date,
                             growthFactor =
                                 p.growthOf1000
-                                    .divide(TwrCalculator.GROWTH_BASE, MC),
+                                    ?.divide(TwrCalculator.GROWTH_BASE, MC),
                             mv = p.marketValue.multiply(rate),
                             contrib = p.netContributions.multiply(rate),
                             divs = p.cumulativeDividends.multiply(rate)
@@ -127,64 +127,70 @@ class AggregatePerformanceComposer(
         )
     }
 
-    /** Chained sub-period composite TWR factor per union date, starting at 1. */
+    /**
+     * Chained sub-period composite TWR factor per union date, starting at 1. Null from the first
+     * date the portfolios together are worth less than nothing, or hold units worth nothing.
+     */
     private fun chainedFactors(
         aligned: List<List<DisplaySnapshot?>>,
-        size: Int
-    ): List<BigDecimal> {
-        val cumFactor = MutableList(size) { BigDecimal.ONE }
-        for (i in 1 until size) {
-            cumFactor[i] = cumFactor[i - 1].multiply(subPeriodReturn(aligned, i), MC)
+        totals: List<AggregateRow>
+    ): List<BigDecimal?> {
+        val opening = if (isMeasurable(aligned, totals, 0)) BigDecimal.ONE else null
+        return totals.indices.drop(1).runningFold(opening) { factor, i ->
+            val growth = if (isMeasurable(aligned, totals, i)) subPeriodReturn(aligned, i) else null
+            growth?.let { factor?.multiply(it, MC) }
         }
-        return cumFactor
+    }
+
+    private fun isMeasurable(
+        aligned: List<List<DisplaySnapshot?>>,
+        totals: List<AggregateRow>,
+        i: Int
+    ): Boolean {
+        val value = totals[i].mv.signum()
+        return value > 0 || (value == 0 && aligned.none { p -> p[i]?.let { it.growthFactor == null } == true })
     }
 
     /**
-     * Market-value weighted return of the portfolios active across the sub-period ending at
-     * union date [i]. One when no portfolio carries weight into it.
+     * Growth of all the portfolios' money across the sub-period ending at union date [i]: each
+     * one's opening value and return, weighed together. See [TwrCalculator.subPeriodFactor].
      */
     private fun subPeriodReturn(
         aligned: List<List<DisplaySnapshot?>>,
         i: Int
-    ): BigDecimal {
-        var numerator = BigDecimal.ZERO
-        var weightSum = BigDecimal.ZERO
+    ): BigDecimal? {
+        var opening = BigDecimal.ZERO
+        var closing = BigDecimal.ZERO
         for (p in aligned) {
-            val prev = p[i - 1]?.takeIf { it.mv.signum() > 0 }
+            val prev = p[i - 1]
             val curr = p[i]
-            if (prev != null && curr != null) {
-                val r = growthBetween(prev, curr)
-                numerator = numerator.add(prev.mv.multiply(r))
-                weightSum = weightSum.add(prev.mv)
+            if (prev != null && curr != null && !prev.isEmpty()) {
+                opening = opening.add(prev.mv)
+                closing = closing.add(valueBeforeFlow(prev, curr))
             }
         }
-        return if (weightSum.signum() > 0) {
-            numerator.divide(weightSum, MC)
-        } else {
-            BigDecimal.ONE
-        }
+        return TwrCalculator.subPeriodFactor(opening, closing)
     }
 
     /**
-     * One portfolio's growth from [prev] to [curr]. Its growth series stays at nothing after a
-     * total loss, so money it takes in later is measured from its value and contributions.
+     * What [prev] grew to by [curr], before that day's flow. A growth series that has none to
+     * give, after a total loss or while overdrawn, leaves it to the value and contributions.
      */
-    private fun growthBetween(
+    private fun valueBeforeFlow(
         prev: DisplaySnapshot,
         curr: DisplaySnapshot
     ): BigDecimal =
-        if (prev.growthFactor.signum() > 0) {
-            curr.growthFactor.divide(prev.growthFactor, MC)
+        if (prev.growthFactor != null && prev.growthFactor.signum() > 0 && curr.growthFactor != null) {
+            prev.mv.multiply(curr.growthFactor.divide(prev.growthFactor, MC))
         } else {
-            val beforeFlow = curr.mv.subtract(curr.contrib.subtract(prev.contrib))
-            beforeFlow.divide(prev.mv, MC).max(BigDecimal.ZERO)
+            curr.mv.subtract(curr.contrib.subtract(prev.contrib))
         }
 
     private fun toPoint(
         date: LocalDate,
         row: AggregateRow,
         baseline: AggregateRow,
-        cumFactor: BigDecimal
+        cumFactor: BigDecimal?
     ): AggregatedPerformanceDataPoint {
         val periodContrib = row.contrib.subtract(baseline.contrib)
         val periodDivs = row.divs.subtract(baseline.divs)
@@ -196,13 +202,12 @@ class AggregatePerformanceComposer(
             date = date,
             growthOf1000 =
                 cumFactor
-                    .multiply(
-                        TwrCalculator.GROWTH_BASE
-                    ).setScale(GROWTH_OF_1000_SCALE, RoundingMode.HALF_UP),
+                    ?.multiply(TwrCalculator.GROWTH_BASE)
+                    ?.setScale(GROWTH_OF_1000_SCALE, RoundingMode.HALF_UP),
             cumulativeReturn =
                 cumFactor
-                    .subtract(BigDecimal.ONE)
-                    .setScale(AGGREGATE_RETURN_SCALE, RoundingMode.HALF_UP),
+                    ?.subtract(BigDecimal.ONE)
+                    ?.setScale(AGGREGATE_RETURN_SCALE, RoundingMode.HALF_UP),
             marketValue = row.mv.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             netContributions = periodContrib.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             lifetimeContributions = row.contrib.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
@@ -249,11 +254,14 @@ class AggregatePerformanceComposer(
 
     private data class DisplaySnapshot(
         val date: LocalDate,
-        val growthFactor: BigDecimal,
+        val growthFactor: BigDecimal?,
         val mv: BigDecimal,
         val contrib: BigDecimal,
         val divs: BigDecimal
-    )
+    ) {
+        /** Worth nothing because nothing is held, so money that comes in is measured from that day's close. */
+        fun isEmpty() = mv.signum() == 0 && growthFactor != null
+    }
 
     private data class AggregateRow(
         val mv: BigDecimal,

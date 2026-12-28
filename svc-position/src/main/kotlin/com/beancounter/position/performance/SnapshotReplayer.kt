@@ -85,30 +85,28 @@ private class SnapshotReplay(
     private var cumulativeDividends = BigDecimal.ZERO
 
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
-        val cashFlowOnDate = advanceTo(valDate)
+        val contributedBefore = netContributions
+        advanceTo(valDate)
         return CachedSnapshot(
             valuationDate = valDate,
             marketValue = prices.on(valDate).marketValue(positions, portfolio.currency),
-            externalCashFlow = cashFlowOnDate,
+            externalCashFlow = netContributions.subtract(contributedBefore),
             netContributions = netContributions,
-            cumulativeDividends = cumulativeDividends
+            cumulativeDividends = cumulativeDividends,
+            holdsUnits = boundary.held(positions).isNotEmpty()
         )
     }
 
     /**
      * Accumulates trns up to and including [valDate], folding contributions and
-     * dividends onto the running totals. Returns the flow dated [valDate].
+     * dividends onto the running totals.
      */
-    private fun advanceTo(valDate: LocalDate): BigDecimal {
-        var cashFlowOnDate = BigDecimal.ZERO
+    private fun advanceTo(valDate: LocalDate) {
         while (trnIndex < transactions.size && !transactions[trnIndex].tradeDate.isAfter(valDate)) {
             val trn = transactions[trnIndex]
             val amount = accumulateFlow(trn)
             if (amount != null) {
                 netContributions = netContributions.add(amount)
-                if (trn.tradeDate == valDate) {
-                    cashFlowOnDate = cashFlowOnDate.add(amount)
-                }
             }
             // An excluded asset's dividend is money in from outside TWR (a flow above),
             // not income earned by the assets TWR measures.
@@ -117,7 +115,6 @@ private class SnapshotReplay(
             }
             trnIndex++
         }
-        return cashFlowOnDate
     }
 
     /**

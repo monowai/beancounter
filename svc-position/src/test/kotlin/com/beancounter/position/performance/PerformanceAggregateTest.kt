@@ -199,7 +199,7 @@ class PerformanceAggregateTest {
         val sub1 = 1.06
         val sub2 = (66.0 / 106.0) + (40.0 / 106.0) * 1.20
         val expected = sub1 * sub2
-        assertThat(out[2].growthOf1000.toDouble())
+        assertThat(out[2].growthOf1000?.toDouble())
             .isCloseTo(1000.0 * expected, Offset.offset(0.5))
         assertThat(out[2].marketValue).isEqualByComparingTo("114000")
     }
@@ -237,7 +237,7 @@ class PerformanceAggregateTest {
         // Sub2: w_P1=100/120, w_P2=20/120. r_P1=1.0, r_P2=1.10
         //   subReturn = (100 + 20*1.10) / 120 = 122/120 = 1.01667
         val sub2 = (100.0 + 20.0 * 1.10) / 120.0
-        assertThat(out[2].growthOf1000.toDouble())
+        assertThat(out[2].growthOf1000?.toDouble())
             .isCloseTo(1000.0 * sub2, Offset.offset(0.5))
         // investmentGain: mv 122k − mv0 100k − periodContrib 20k = 2k (P2's gain)
         assertThat(out[2].investmentGain).isEqualByComparingTo("2000")
@@ -306,7 +306,7 @@ class PerformanceAggregateTest {
             result.data.series
                 .last()
                 .growthOf1000
-                .toDouble()
+                ?.toDouble()
         ).isCloseTo(1100.0, Offset.offset(0.5))
     }
 
@@ -434,7 +434,7 @@ class PerformanceAggregateTest {
         assertThat(out[1].growthOf1000).isEqualByComparingTo("1000")
         // i=2 (Dec): Jun→Dec, P1 prev mv=10k weighted. P2 prev mv=0 excluded.
         // r_P1 = 1100/1000 = 1.10. subReturn = 1.10. cum = 1.10.
-        assertThat(out[2].growthOf1000.toDouble())
+        assertThat(out[2].growthOf1000?.toDouble())
             .isCloseTo(1100.0, Offset.offset(0.5))
     }
 
@@ -560,7 +560,7 @@ class PerformanceAggregateTest {
         assertThat(out[0].marketValue).isEqualByComparingTo("110000")
         assertThat(out[1].marketValue).isEqualByComparingTo("127000")
         val expected = (50.0 / 110.0) * 1.10 + (60.0 / 110.0) * 1.20
-        assertThat(out[1].growthOf1000.toDouble())
+        assertThat(out[1].growthOf1000?.toDouble())
             .isCloseTo(1000.0 * expected, Offset.offset(0.5))
     }
 

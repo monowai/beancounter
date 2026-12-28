@@ -4,3 +4,7 @@ ALTER TABLE performance_snapshot ALTER COLUMN market_value SET DATA TYPE DECIMAL
 ALTER TABLE performance_snapshot ALTER COLUMN external_cash_flow SET DATA TYPE DECIMAL(38,12);
 ALTER TABLE performance_snapshot ALTER COLUMN net_contributions SET DATA TYPE DECIMAL(38,12);
 ALTER TABLE performance_snapshot ALTER COLUMN cumulative_dividends SET DATA TYPE DECIMAL(38,12);
+
+-- Whether anything was held that day. Holdings that add up to nothing have no growth to show, while
+-- an empty portfolio carries its growth over. V4 emptied the table, so the default labels no row.
+ALTER TABLE performance_snapshot ADD COLUMN IF NOT EXISTS holds_units BOOLEAN NOT NULL DEFAULT FALSE;

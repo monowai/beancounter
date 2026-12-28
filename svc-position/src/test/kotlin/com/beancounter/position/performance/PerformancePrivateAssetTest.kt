@@ -155,7 +155,7 @@ class PerformancePrivateAssetTest {
 
         val last = result.data.series.last()
         assertThat(last.marketValue).isEqualByComparingTo("1400")
-        assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.4, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.4, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("1000")
     }
 
@@ -190,7 +190,7 @@ class PerformancePrivateAssetTest {
 
         val last = result.data.series.last()
         assertThat(last.marketValue).isEqualByComparingTo("11200")
-        assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.02, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.02, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("11000")
     }
 

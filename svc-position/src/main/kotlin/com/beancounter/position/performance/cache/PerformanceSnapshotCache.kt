@@ -116,13 +116,7 @@ class PerformanceSnapshotCache(
             }
             else -> {
                 listOf(
-                    CachedSnapshot(
-                        valuationDate = startDate,
-                        marketValue = prior.marketValue,
-                        externalCashFlow = BigDecimal.ZERO,
-                        netContributions = prior.netContributions,
-                        cumulativeDividends = prior.cumulativeDividends
-                    )
+                    prior.copy(valuationDate = startDate, externalCashFlow = BigDecimal.ZERO)
                 ) + onOrAfter
             }
         }

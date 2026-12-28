@@ -8,8 +8,9 @@ internal object CsvHeading {
     private val MASKED = Regex("""$MASK(\d{$LAST_FOUR})\b""")
     private val ENDING = Regex("""\bending(?: in| with)?[ :]*(\d{$LAST_FOUR})\b""", RegexOption.IGNORE_CASE)
 
-    /** A currency by an amount, or alone in its cell: "ALL" and "TRY" are words elsewhere. */
-    private val BY_AMOUNT = Regex("""\b(${TransactionRow.CURRENCY}) ?-?(?=\d)""")
+    /** A currency by an amount, or after its name, as "Currency:" and "SGD": "ALL" and "TRY" are words elsewhere. */
+    private val PRINTED =
+        Regex("""\b(?:(?i:currency)\W+(?=[A-Z]{3}\b)|(?=[A-Z]{3} ?-?\d))(${TransactionRow.CURRENCY})""")
     private val NAMED = Regex("""\b(${TransactionRow.CURRENCY})\b""")
     private val CURRENCY = Regex(TransactionRow.CURRENCY)
 
@@ -26,12 +27,10 @@ internal object CsvHeading {
         heading: List<String>,
         names: List<String>
     ): String? =
-        (heading.flatMap(::ofHeading).toSet().singleOrNull())
+        found(PRINTED, heading.joinToString("\n")).toSet().singleOrNull()
             ?: names.flatMap { found(NAMED, it) }.toSet().singleOrNull()
 
     fun isCurrency(text: String): Boolean = CURRENCY.matches(text)
-
-    private fun ofHeading(cell: String) = if (isCurrency(cell)) listOf(cell) else found(BY_AMOUNT, cell)
 
     private fun found(
         pattern: Regex,

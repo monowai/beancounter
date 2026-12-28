@@ -187,6 +187,21 @@ class UnbilledCsvReaderTest {
     }
 
     @Test
+    fun `should take a code alone above the columns for the currency only when it is named as one`() {
+        val rows = "Date,Description,Amount\n13/01/2026,CAFE,4.50\n"
+
+        assertThat(read("Currency:,SGD\n$rows", SIGNED_COLUMNS).currency).isEqualTo("SGD")
+        assertThat(read("Transactions:,ALL\n$rows", SIGNED_COLUMNS).currency).isNull()
+    }
+
+    @Test
+    fun `should read an amount with a space after its sign`() {
+        val csv = "Date,Description,Amount\n13/01/2026,CAFE,4.50\n14/01/2026,SHOP,8\n15/01/2026,SHOP REFUND,- 3.00\n"
+
+        assertThat(spend(lines(csv, SIGNED_COLUMNS))).containsExactly("4.5", "8", "-3")
+    }
+
+    @Test
     fun `should never read a decimal comma as thousands`() {
         val proposal =
             read("Date,Description,Amount\n13/01/2026,CAFE,8.00\n14/01/2026,SHOP,\"4,50\"\n", SIGNED_COLUMNS)
@@ -213,12 +228,19 @@ class UnbilledCsvReaderTest {
         val shown =
             shown(
                 "Date,Description,Amount,Balance,Limit\n" +
-                    "13/01/2026,CAFE USD 2.18,-4.50,\"1,234.56\",SGD 8765\n14/01/2026,SHOP,71,\"82,35\",\"6.543,21\"\n"
+                    "13/01/2026,CAFE USD 2.18,-4.50,\"1,234.56\",SGD 8765\n14/01/2026,SHOP,- 71,\"82,35\",\"6.543,21\"\n"
             )
 
         assertThat(shown)
-            .contains("13/01/2026", "14/01/2026", "CAFE USD 9.99", "-9.99", "9,999.99", "SGD 9999", "99,99")
+            .contains("13/01/2026", "14/01/2026", "CAFE USD 9.99", "-9.99", "9,999.99", "SGD 9999", "99,99", "- 99")
             .doesNotContain("2.18", "4.50", "234", "8765", "71", "82", "543")
+    }
+
+    @Test
+    fun `should hide an amount within words from the model, with a full stop before or after it`() {
+        val shown = shown("Date,Description,Amount\n13/01/2026,CAFE NO.4.50,8\n14/01/2026,SHOP 6.70. UNIT 1234,8\n")
+
+        assertThat(shown).contains("CAFE NO.9.99", "SHOP 9.99. UNIT 1234").doesNotContain("4.50", "6.70")
     }
 
     private fun shown(csv: String): String {
@@ -292,16 +314,20 @@ class UnbilledCsvReaderTest {
 
     @Test
     fun `should not take a line about the card for the columns' names`() {
-        val card = "JO EXAMPLE,4111-2222-3333-1234,SGD 10000\n"
-
-        assertThat(shown(card + "13/01/2026,CAFE,4.50\n")).doesNotContain("JO EXAMPLE", "4111", "1234")
+        listOf(
+            "Card type JO EXAMPLE,Reference 4111-2222-3333-1234,Status\n",
+            "Card type JO EXAMPLE,Credit limit,SGD 10000\n",
+            "Card type JO EXAMPLE,Statement date,12/01/2026\n"
+        ).forEach {
+            assertThat(shown(it + "13/01/2026,CAFE,4.50\n")).describedAs(it).doesNotContain("EXAMPLE", "1234")
+        }
     }
 
     @Test
     fun `should refuse a file far larger than a card's transactions`() {
         val row = "13/01/2026,CAFE,4.50"
 
-        listOf(row + ",x".repeat(60), "$row\n".repeat(5_001)).forEach {
+        listOf(row + ",x".repeat(60), "$row\n".repeat(5_001), "$row,${"1".repeat(501)}").forEach {
             assertThatThrownBy { UnbilledCsv.of(it.toByteArray()) }
                 .isInstanceOf(UnreadableStatementException::class.java)
                 .hasMessageContaining("too large")
@@ -312,9 +338,18 @@ class UnbilledCsvReaderTest {
     fun `should refuse an answer that does not say where the date, description and amount are`() {
         val csv = "Date,Description,Amount\n13/01/2026,CAFE,4.50\n"
 
-        listOf("{}", """{"date":0,"description":1}""", """{"date":0,"description":1,"amount":9}""", "no idea").forEach {
-            assertThatThrownBy { read(csv, it) }.isInstanceOf(UnreadableStatementException::class.java)
+        listOf(
+            """{"description":1,"amount":2}""",
+            """{"date":0,"amount":2}""",
+            """{"date":0,"description":1}""",
+            """{"date":0,"description":1,"amount":9}"""
+        ).forEach {
+            assertThatThrownBy { read(csv, it) }
+                .describedAs(it)
+                .isInstanceOf(UnreadableStatementException::class.java)
+                .hasMessageContaining("columns of the file")
         }
+        assertThatThrownBy { read(csv, "no idea") }.isInstanceOf(UnreadableStatementException::class.java)
         assertThatThrownBy { headed(row("AUTOPAY", credit = "752", type = "PAYMENT")) }
             .isInstanceOf(UnreadableStatementException::class.java)
     }

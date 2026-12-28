@@ -43,7 +43,7 @@ internal class CsvQuestion(
         return when {
             UnbilledCsv.date(masked) != null -> masked
             CsvAmount.parse(masked) != null -> masked.replace(DIGIT, HIDDEN)
-            else -> masked.replace(AMOUNT) { it.value.replace(DIGIT, HIDDEN) }
+            else -> masked.replace(FIGURE) { if (CENTS in it.value) it.value.replace(DIGIT, HIDDEN) else it.value }
         }
     }
 
@@ -79,8 +79,11 @@ internal class CsvQuestion(
         private const val CODE_LENGTH = 3
         private val DIGIT = Regex("""\d""")
 
-        /** A figure with cents, however its thousands and cents are parted. */
-        private val AMOUNT = Regex("""\d[\d.,]*[.,]\d{1,2}(?!\d)""")
+        /** A whole figure, taken in one run so that a long one costs no more than its length. */
+        private val FIGURE = Regex("""\d[\d.,]*+""")
+
+        /** What makes a figure an amount, however its thousands and cents are parted. */
+        private val CENTS = Regex("""[.,]\d{1,2}(?!\d)""")
 
         /** A column that names or reaches the card holder, however it is spelt. */
         private val PERSONAL =

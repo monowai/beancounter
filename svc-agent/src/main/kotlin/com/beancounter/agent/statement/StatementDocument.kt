@@ -67,8 +67,8 @@ class StatementDocument(
          * made into pages only with [consent], before any page is rendered.
          *
          * @throws UnreadableStatementException for a PDF that cannot be opened, is password
-         * protected or has more than [MAX_PAGES] pages, and for an [UnbilledCsv] uploaded
-         * as a bank account's
+         * protected or has more than [MAX_PAGES] pages, and for an [UnbilledCsv] that is
+         * too large or uploaded as a bank account's
          * @throws ImageConsentRequiredException for a scan or an image without [consent]
          */
         fun of(

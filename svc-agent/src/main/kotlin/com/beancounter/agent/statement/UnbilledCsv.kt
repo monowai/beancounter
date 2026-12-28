@@ -28,6 +28,7 @@ class UnbilledCsv private constructor(
         /** More than a card's transactions need. A few wide rows among many would else fill the memory. */
         private const val MAX_COLUMNS = 50
         private const val MAX_ROWS = 5_000
+        private const val MAX_CELL = 500
         private const val MIN_NAMES = 2
         private val COLUMN_NAME =
             Regex(
@@ -42,7 +43,8 @@ class UnbilledCsv private constructor(
         /**
          * [bytes] as such a file; null when no row of it prints both a date and an amount.
          *
-         * @throws UnreadableStatementException when it has more rows or columns than a card's transactions need
+         * @throws UnreadableStatementException when it has more rows or columns, or a longer cell, than a
+         * card's transactions need
          */
         fun of(bytes: ByteArray): UnbilledCsv? {
             val cells =
@@ -87,10 +89,10 @@ class UnbilledCsv private constructor(
         private fun List<String>.padded(width: Int) = this + List(width - size) { "" }
 
         private fun requireSize(
-            row: Int,
-            columns: Int
+            index: Int,
+            row: Array<String>
         ) {
-            if (row >= MAX_ROWS || columns > MAX_COLUMNS) {
+            if (index >= MAX_ROWS || row.size > MAX_COLUMNS || row.any { it.length > MAX_CELL }) {
                 throw UnreadableStatementException("The file is too large for a card's transactions")
             }
         }
@@ -103,7 +105,7 @@ class UnbilledCsv private constructor(
                     .build()
                     .use { reader ->
                         generateSequence { reader.readNext() }
-                            .onEachIndexed { index, row -> requireSize(index, row.size) }
+                            .onEachIndexed(::requireSize)
                             .map { row -> row.map(String::trim) }
                             .toList()
                     }

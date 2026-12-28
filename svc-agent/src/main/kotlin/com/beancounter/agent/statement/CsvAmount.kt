@@ -3,9 +3,12 @@ package com.beancounter.agent.statement
 import com.beancounter.agent.vision.PrintedNumber
 import java.math.BigDecimal
 
-/** An amount in a cell of a bank's CSV, which can print its currency before it: "SGD 4.50", "-$4.50". */
+/**
+ * An amount in a cell of a bank's CSV, which can print its currency before it and a space after its
+ * sign: "SGD 4.50", "-$4.50", "- 4.50".
+ */
 internal object CsvAmount {
-    private val CURRENCY = Regex("""^([(+-]?)\s*(?:${TransactionRow.CURRENCY}|[A-Z]{0,2}\$)\s*""")
+    private val BEFORE = Regex("""^([(+-]?)\s*${TransactionRow.BEFORE_AMOUNT}?\s*""")
 
     /** A comma before the cents ("4,50"): read as thousands it would be a hundred times too much. */
     private val DECIMAL_COMMA = Regex(""",\d{1,2}(?!\d)""")
@@ -14,7 +17,7 @@ internal object CsvAmount {
     fun parse(text: String): BigDecimal? =
         text
             .takeUnless(DECIMAL_COMMA::containsMatchIn)
-            ?.replace(CURRENCY, "$1")
+            ?.replace(BEFORE, "$1")
             ?.let(PrintedNumber::parse)
 
     /** Whether [text] is printed as a credit: with a minus sign, in brackets or marked `CR`. */

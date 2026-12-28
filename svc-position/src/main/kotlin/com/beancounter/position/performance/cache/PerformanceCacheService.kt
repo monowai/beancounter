@@ -22,16 +22,22 @@ data class CachedSnapshot(
         ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow, growthValue)
 }
 
+/** A portfolio's snapshots in one currency: a combined chart takes them in its own. */
+data class SeriesKey(
+    val portfolioId: String,
+    val currency: String
+)
+
 interface PerformanceCacheService {
-    fun findAllSnapshots(portfolioId: String): List<CachedSnapshot>
+    fun findAllSnapshots(key: SeriesKey): List<CachedSnapshot>
 
     fun findSnapshots(
-        portfolioId: String,
+        key: SeriesKey,
         dates: List<LocalDate>
     ): List<CachedSnapshot>
 
     fun storeSnapshots(
-        portfolioId: String,
+        key: SeriesKey,
         snapshots: List<CachedSnapshot>
     )
 

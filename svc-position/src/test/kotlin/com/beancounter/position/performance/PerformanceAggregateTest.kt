@@ -27,6 +27,7 @@ import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -68,7 +69,6 @@ class PerformanceAggregateTest {
     private val composer = AggregatePerformanceComposer(IrrCalculator(minHoldingDays = 365, dateUtils = DateUtils()))
 
     private val usd = Currency("USD")
-    private val nzd = Currency("NZD")
     private val owner =
         SystemUser(
             id = "u",
@@ -127,8 +127,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = emptyList(),
-                displayCurrency = usd,
-                fxRates = emptyMap()
+                displayCurrency = usd
             )
         assertThat(result.data.series).isEmpty()
         assertThat(result.data.currency).isEqualTo(usd)
@@ -146,8 +145,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, series)),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         val out = result.data.series
@@ -185,8 +183,7 @@ class PerformanceAggregateTest {
                         p1 to PerformanceData(usd, p1Series),
                         p2 to PerformanceData(usd, p2Series)
                     ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         val out = result.data.series
@@ -226,8 +223,7 @@ class PerformanceAggregateTest {
                         p1 to PerformanceData(usd, p1Series),
                         p2 to PerformanceData(usd, p2Series)
                     ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         val out = result.data.series
@@ -258,8 +254,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, series)),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         val out = result.data.series
@@ -295,8 +290,7 @@ class PerformanceAggregateTest {
                         p1 to PerformanceData(usd, p1Series),
                         p2 to PerformanceData(usd, p2Series)
                     ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         // 100,000 became 110,000 with nothing paid in: 1.10.
@@ -314,60 +308,9 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, emptyList())),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
         assertThat(result.data.series).isEmpty()
-    }
-
-    @Test
-    fun `should not know the combined value of a portfolio whose currency has no rate`() {
-        // A missing rate never applies 1.0: an unconverted NZD figure under a USD label
-        // is wrong money. Same policy as the net-worth headline.
-        val p = portfolio("P1", nzd)
-        val series =
-            listOf(
-                point("2025-01-01", "1000", "100", netContributions = "100"),
-                point("2025-12-01", "1100", "110", netContributions = "100")
-            )
-
-        val composed =
-            composer
-                .compose(
-                    perPortfolio = listOf(p to PerformanceData(nzd, series)),
-                    displayCurrency = usd,
-                    fxRates = mapOf("USD" to BigDecimal.ONE) // NZD missing
-                ).data
-
-        assertThat(composed.series).hasSize(2)
-        composed.series.forEach {
-            assertThat(listOf(it.marketValue, it.growthOf1000, it.netContributions, it.investmentGain))
-                .containsOnlyNulls()
-        }
-        assertThat(composed.xirr).isNull()
-    }
-
-    @Test
-    fun `should answer the combined chart without values when svc-data has no display currency rate`() {
-        whenever(cacheService.isAvailable()).thenReturn(true)
-        val today = LocalDate.now()
-        whenever(cacheService.findAllSnapshots(eq("NZPF"))).thenReturn(
-            listOf(today.minusMonths(12), today).map {
-                CachedSnapshot(
-                    valuationDate = it,
-                    marketValue = BigDecimal("100"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("100"),
-                    cumulativeDividends = BigDecimal.ZERO
-                )
-            }
-        )
-        lenient().`when`(tokenService.bearerToken).thenReturn("test-token")
-        whenever(fxRateService.getBulkRates(any(), any())).thenReturn(BulkFxResponse(emptyMap()))
-
-        val series = service.aggregate(listOf(portfolio("NZPF", nzd)), 12, usd).data.series
-
-        assertThat(series).isNotEmpty.allSatisfy { assertThat(it.marketValue).isNull() }
     }
 
     @Test
@@ -384,8 +327,7 @@ class PerformanceAggregateTest {
                                 listOf(point("2025-01-01", "1000", "5000", netContributions = "5000"))
                             )
                     ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         assertThat(result.data.series).hasSize(1)
@@ -424,8 +366,7 @@ class PerformanceAggregateTest {
                         p1 to PerformanceData(usd, p1Series),
                         p2 to PerformanceData(usd, p2Series)
                     ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         val out = result.data.series
@@ -474,96 +415,13 @@ class PerformanceAggregateTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq("P1"))).thenReturn(snapshots)
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == "P1" })).thenReturn(snapshots)
 
         val result = service.aggregate(listOf(portfolio("P1", usd)), 12, usd)
 
         assertThat(result.data.series).isNotEmpty()
         assertThat(result.data.currency).isEqualTo(usd)
         verify(fxRateService, never()).getBulkRates(any(), any())
-    }
-
-    @Test
-    fun `aggregate fetches FX bulk rates for foreign-currency portfolios`() {
-        whenever(cacheService.isAvailable()).thenReturn(true)
-        val today = LocalDate.now()
-        val nzdSnapshots =
-            listOf(
-                CachedSnapshot(
-                    valuationDate = today.minusMonths(12),
-                    marketValue = BigDecimal("100000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("100000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = today,
-                    marketValue = BigDecimal("110000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("100000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                )
-            )
-        whenever(cacheService.findAllSnapshots(eq("NZPF"))).thenReturn(nzdSnapshots)
-
-        val pair = IsoCurrencyPair("NZD", "USD")
-        val rate = FxRate(from = nzd, to = usd, rate = BigDecimal("0.6"), date = today)
-        val fxResponse =
-            BulkFxResponse(
-                data = mapOf(today.toString() to FxPairResults(rates = mapOf(pair to rate)))
-            )
-        lenient().`when`(tokenService.bearerToken).thenReturn("test-token")
-        whenever(fxRateService.getBulkRates(any(), any())).thenReturn(fxResponse)
-
-        val result = service.aggregate(listOf(portfolio("NZPF", nzd)), 12, usd)
-
-        assertThat(result.data.currency).isEqualTo(usd)
-        // 100k NZD at 0.6 → 60k USD initial; 110k NZD at 0.6 → 66k USD end.
-        assertThat(
-            result.data.series
-                .first()
-                .marketValue
-        ).isEqualByComparingTo("60000")
-        assertThat(
-            result.data.series
-                .last()
-                .marketValue
-        ).isEqualByComparingTo("66000")
-        verify(fxRateService).getBulkRates(any(), any())
-    }
-
-    @Test
-    fun `FX converts portfolio MV and contributions to display currency`() {
-        val pUsd = portfolio("USPF", usd)
-        val pNzd = portfolio("NZPF", nzd)
-        val usdSeries =
-            listOf(
-                point("2025-01-01", "1000", "50000", netContributions = "50000"),
-                point("2025-12-01", "1100", "55000", netContributions = "50000")
-            )
-        val nzdSeries =
-            listOf(
-                point("2025-01-01", "1000", "100000", netContributions = "100000"),
-                point("2025-12-01", "1200", "120000", netContributions = "100000")
-            )
-
-        val result =
-            composer.compose(
-                perPortfolio =
-                    listOf(
-                        pUsd to PerformanceData(usd, usdSeries),
-                        pNzd to PerformanceData(nzd, nzdSeries)
-                    ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE, "NZD" to BigDecimal("0.6"))
-            )
-
-        val out = result.data.series
-        assertThat(out[0].marketValue).isEqualByComparingTo("110000")
-        assertThat(out[1].marketValue).isEqualByComparingTo("127000")
-        val expected = (50.0 / 110.0) * 1.10 + (60.0 / 110.0) * 1.20
-        assertThat(out[1].growthOf1000?.toDouble())
-            .isCloseTo(1000.0 * expected, Offset.offset(0.5))
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -584,8 +442,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, series)),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         assertThat(result.data.xirr).isNotNull
@@ -609,8 +466,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, series)),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         assertThat(result.data.xirr).isNotNull
@@ -644,8 +500,7 @@ class PerformanceAggregateTest {
                         p1 to PerformanceData(usd, seriesP1),
                         p2 to PerformanceData(usd, seriesP2)
                     ),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         assertThat(result.data.xirr).isNotNull
@@ -669,8 +524,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, series)),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         assertThat(result.data.xirr).isNotNull
@@ -683,8 +537,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = emptyList(),
-                displayCurrency = usd,
-                fxRates = emptyMap()
+                displayCurrency = usd
             )
         assertThat(result.data.xirr).isNull()
     }
@@ -708,8 +561,7 @@ class PerformanceAggregateTest {
         val result =
             composer.compose(
                 perPortfolio = listOf(p to PerformanceData(usd, series)),
-                displayCurrency = usd,
-                fxRates = mapOf("USD" to BigDecimal.ONE)
+                displayCurrency = usd
             )
 
         assertThat(result.data.xirr).isNotNull

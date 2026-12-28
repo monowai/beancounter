@@ -8,7 +8,6 @@ import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
-import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.irr.GrowthChain
@@ -22,15 +21,14 @@ import java.time.LocalDate
 
 /**
  * Pure composition step behind [PerformanceService.aggregate]. Combines per-portfolio TWR
- * series into a single composite series in a display currency. No IO.
+ * series, all in the display currency, into a single composite series. No IO.
  *
  * Algorithm (chained sub-period composite, GIPS):
  *   1. Take every portfolio valued on the same dates.
- *   2. Convert market value / contributions / dividends to display ccy.
- *   3. For each sub-period [t_{i-1}, t_i]: add up what the portfolios were worth, before and
+ *   2. For each sub-period [t_{i-1}, t_i]: add up what the portfolios were worth, before and
  *      after the day's flows, and take the growth of that total as [TwrCalculator] does for one
  *      portfolio. Money moved from one of them to another is then no flow at all.
- *   4. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
+ *   3. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
  *
  * Period-relative metrics (`netContributions`, `cumulativeDividends`,
  * `investmentGain`) are baselined against the first point, so
@@ -42,51 +40,43 @@ class AggregatePerformanceComposer(
 ) {
     fun compose(
         perPortfolio: List<Pair<Portfolio, PerformanceData>>,
-        displayCurrency: Currency,
-        fxRates: Map<String, BigDecimal>
+        displayCurrency: Currency
     ): AggregatedPerformanceResponse {
-        val perPortfolioFx = toDisplaySeries(perPortfolio, fxRates)
-        if (perPortfolioFx.isEmpty()) {
+        val perPortfolioDays = toDisplaySeries(perPortfolio.map { it.second })
+        if (perPortfolioDays.isEmpty()) {
             return AggregatedPerformanceResponse(AggregatedPerformanceData(displayCurrency))
         }
 
-        val dates = perPortfolioFx.first().map { it.date }
-        require(perPortfolioFx.all { snaps -> snaps.map { it.date } == dates }) {
+        val dates = perPortfolioDays.first().map { it.date }
+        require(perPortfolioDays.all { snaps -> snaps.map { it.date } == dates }) {
             "Portfolios can only be added up on days that each of them is valued"
         }
-        val totals = dates.indices.map { i -> totalOf(perPortfolioFx.map { it[i] }) }
-        val cumFactor = chainedFactors(perPortfolioFx, totals)
+        val totals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
+        val cumFactor = chainedFactors(perPortfolioDays, totals)
 
         val firstKnown = totals.firstOrNull { it.mv != null }
         val points = dates.indices.map { i -> toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i]) }
         return AggregatedPerformanceResponse(
-            AggregatedPerformanceData(currency = displayCurrency, series = points, xirr = xirr(perPortfolioFx))
+            AggregatedPerformanceData(currency = displayCurrency, series = points, xirr = xirr(perPortfolioDays))
         )
     }
 
-    /**
-     * Discard empty per-portfolio series. Sort each surviving series by date and convert it to
-     * the display currency once. The amounts of a portfolio whose currency has no rate are not known.
-     */
-    private fun toDisplaySeries(
-        perPortfolio: List<Pair<Portfolio, PerformanceData>>,
-        fxRates: Map<String, BigDecimal>
-    ): List<List<DisplaySnapshot>> =
+    /** Discard empty per-portfolio series. Sort each surviving series by date. */
+    private fun toDisplaySeries(perPortfolio: List<PerformanceData>): List<List<DisplaySnapshot>> =
         perPortfolio
-            .filter { (_, data) -> data.series.isNotEmpty() }
-            .map { (portfolio, data) ->
-                val rate = fxRates[portfolio.currency.code]
+            .filter { it.series.isNotEmpty() }
+            .map { data ->
                 data.series
                     .sortedBy { it.date }
                     .map { p ->
                         DisplaySnapshot(
                             date = p.date,
-                            mv = p.marketValue convertedAt rate,
-                            contrib = p.netContributions convertedAt rate,
-                            divs = p.cumulativeDividends convertedAt rate,
-                            beforeFlow = p.valueBeforeFlow convertedAt rate,
+                            mv = p.marketValue,
+                            contrib = p.netContributions,
+                            divs = p.cumulativeDividends,
+                            beforeFlow = p.valueBeforeFlow,
                             holdsUnits = p.holdsUnits,
-                            growthValue = p.growthValue convertedAt rate
+                            growthValue = p.growthValue
                         )
                     }
             }
@@ -179,13 +169,13 @@ class AggregatePerformanceComposer(
      *   - Between snapshots: −Δ netContributions (deposit = money out of wallet).
      *   - At series[last] (window end): +marketValue (capital realised).
      *
-     * Inputs are already FX-converted to the display currency, so all flows
+     * Inputs are in the display currency, so all flows
      * land in a single denomination. `IrrCalculator` does not annualise a window
      * under a year, and gives null when the flows have no return.
      * Null too when what was held at either end, or paid in between, is not known.
      */
-    private fun xirr(perPortfolioFx: List<List<DisplaySnapshot>>): BigDecimal? {
-        val flows = perPortfolioFx.flatMap(::investorFlows)
+    private fun xirr(perPortfolioDays: List<List<DisplaySnapshot>>): BigDecimal? {
+        val flows = perPortfolioDays.flatMap(::investorFlows)
         if (flows.any { (_, amount) -> amount == null }) return null
         val periodic = PeriodicCashFlows()
         periodic.addAll(

@@ -9,10 +9,8 @@ import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.EnsureHistoryRequest
 import com.beancounter.common.contracts.FxPairResults
-import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PriceAsset
 import com.beancounter.common.contracts.SplitEvent
-import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.IsoCurrencyPair.Companion.toPair
 import com.beancounter.common.model.Portfolio
@@ -21,6 +19,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.TradeDayRates
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
@@ -44,15 +43,19 @@ class PerformanceInputs(
     private val nudgeExecutor: Executor = Executor(Runnable::run)
 ) {
     private val cashUtils = CashUtils()
+    private val tradeDayRates = TradeDayRates(fxRateService, tokenService)
 
-    /** [portfolio]'s settled trns to date, oldest first. */
-    fun transactions(portfolio: Portfolio): List<Trn> =
-        trnService
-            .query(portfolio, DateUtils.TODAY)
-            .data
-            .toTrns()
-            .filter { it.status == TrnStatus.SETTLED }
-            .sortedBy { it.tradeDate }
+    /** [portfolio]'s settled trns to date, oldest first, in the currency it is asked for in. */
+    fun transactions(portfolio: Portfolio): List<Trn> {
+        val trns =
+            trnService
+                .query(portfolio, DateUtils.TODAY)
+                .data
+                .toTrns()
+                .filter { it.status == TrnStatus.SETTLED }
+                .sortedBy { it.tradeDate }
+        return tradeDayRates.restate(trns, portfolio)
+    }
 
     /**
      * Prices and FX rates for every date in [valuationDates], which always open and
@@ -119,49 +122,6 @@ class PerformanceInputs(
                 log.warn("ensureHistory call failed (continuing)", e)
             }
         }
-    }
-
-    /**
-     * One rate per portfolio currency into [displayCurrency] on [today], keyed by the
-     * source currency code; the display currency itself is 1.
-     */
-    fun displayCurrencyRates(
-        perPortfolio: List<Pair<Portfolio, PerformanceData>>,
-        displayCurrency: Currency,
-        today: LocalDate
-    ): Map<String, BigDecimal> {
-        val pairs =
-            perPortfolio
-                .mapNotNull { (portfolio, _) ->
-                    if (portfolio.currency.code == displayCurrency.code) {
-                        null
-                    } else {
-                        IsoCurrencyPair(portfolio.currency.code, displayCurrency.code)
-                    }
-                }.toSet()
-
-        val rates = mutableMapOf(displayCurrency.code to BigDecimal.ONE)
-        if (pairs.isEmpty()) return rates
-
-        val date = today.toString()
-        val response =
-            fxRateService.getBulkRates(
-                BulkFxRequest(startDate = date, endDate = date, pairs = pairs, dates = listOf(date)),
-                tokenService.bearerToken
-            )
-
-        // Single-rate-per-currency lookup: latest date in the response keyed by from-currency.
-        val latest =
-            response.data.keys
-                .sorted()
-                .lastOrNull()
-                ?.let { response.data[it] }
-        if (latest != null) {
-            for (pair in pairs) {
-                latest.rates[pair]?.rate?.let { rates[pair.from] = it }
-            }
-        }
-        return rates
     }
 
     private fun collectAssets(transactions: List<Trn>): List<PriceAsset> =

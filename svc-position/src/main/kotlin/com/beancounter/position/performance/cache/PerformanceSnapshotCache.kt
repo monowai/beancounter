@@ -14,7 +14,7 @@ class PerformanceSnapshotCache(
     private val cacheService: PerformanceCacheService
 ) {
     /**
-     * [portfolio]'s snapshots, oldest first, while they still reach [endDate]; none otherwise.
+     * [portfolio]'s snapshots in its currency, oldest first, while they still reach [endDate]; none otherwise.
      *
      * A trn or a price takes the snapshots from its date on out of the cache, and the older ones that are
      * left would show a series frozen before it. A replay always values the day it runs, so a series
@@ -24,7 +24,7 @@ class PerformanceSnapshotCache(
         portfolio: Portfolio,
         endDate: LocalDate
     ): List<CachedSnapshot> {
-        val cached = load(portfolio.id)
+        val cached = load(portfolio.seriesKey())
         val isFresh = cached.any { it.valuationDate == endDate }
         log.debug(
             "Cache {}: portfolio={}, snapshots={}",
@@ -36,26 +36,28 @@ class PerformanceSnapshotCache(
     }
 
     fun store(
-        portfolioId: String,
+        portfolio: Portfolio,
         snapshots: List<CachedSnapshot>
     ) {
         try {
             if (!cacheService.isAvailable()) return
-            cacheService.storeSnapshots(portfolioId, snapshots)
+            cacheService.storeSnapshots(portfolio.seriesKey(), snapshots)
         } catch (e: DataAccessException) {
             log.warn("Cache store failed, computation unaffected: {}", e.message)
         }
     }
 
-    private fun load(portfolioId: String): List<CachedSnapshot> {
+    private fun load(key: SeriesKey): List<CachedSnapshot> {
         if (!cacheService.isAvailable()) return emptyList()
         return try {
-            cacheService.findAllSnapshots(portfolioId)
+            cacheService.findAllSnapshots(key)
         } catch (e: DataAccessException) {
             log.warn("Cache lookup failed, proceeding without cache: {}", e.message)
             emptyList()
         }
     }
+
+    private fun Portfolio.seriesKey() = SeriesKey(id, currency.code)
 
     companion object {
         private val log = LoggerFactory.getLogger(PerformanceSnapshotCache::class.java)

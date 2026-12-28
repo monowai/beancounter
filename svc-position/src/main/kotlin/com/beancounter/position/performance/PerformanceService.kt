@@ -104,7 +104,7 @@ class PerformanceService(
                 log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, valued.size)
                 val prices = inputs.prices(portfolio, transactions, valued, historyAssetIds)
                 val snapshots = replayer.replay(portfolio, transactions, valued, prices)
-                snapshotCache.store(portfolio.id, snapshots)
+                snapshotCache.store(portfolio, snapshots)
                 val asked = dates.toSet()
                 response(
                     portfolio,
@@ -158,7 +158,8 @@ class PerformanceService(
      * `displayCurrency`, combined with chained sub-period AUM-weighted
      * composite per GIPS; see [AggregatePerformanceComposer].
      *
-     * Every portfolio is valued on the days any of them is, so that each day adds up that day's values.
+     * Every portfolio is valued on the days any of them is, so that each day adds up that day's values,
+     * and in the display currency: a day's value at that day's rate, money paid in at the rate it moved.
      */
     fun aggregate(
         portfolios: List<Portfolio>,
@@ -170,13 +171,13 @@ class PerformanceService(
         }
         val endDate = dateUtils.date
         val startDate = endDate.minusMonths(months.toLong())
-        val charts = concurrently(portfolios) { chart(it, startDate, endDate) }
+        val charts =
+            concurrently(portfolios.map { it.copy(currency = displayCurrency) }) { chart(it, startDate, endDate) }
         val dates = charts.flatMap { it.dates }.distinct().sorted()
         val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
         val perPortfolio = concurrently(charts) { it.portfolio to value(it, dates, historyAssetIds).data }
         inputs.ensureAssetHistory(historyAssetIds, startDate)
-        val fxRates = inputs.displayCurrencyRates(perPortfolio, displayCurrency, endDate)
-        return aggregateComposer.compose(perPortfolio, displayCurrency, fxRates)
+        return aggregateComposer.compose(perPortfolio, displayCurrency)
     }
 
     /**

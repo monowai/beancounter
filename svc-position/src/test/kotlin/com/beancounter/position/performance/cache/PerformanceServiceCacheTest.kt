@@ -30,6 +30,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.whenever
@@ -106,7 +107,7 @@ class PerformanceServiceCacheTest {
         whenever(cacheService.isAvailable()).thenReturn(true)
 
         // Return cached snapshots covering the full 12-month window
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(
                 listOf(
                     CachedSnapshot(
@@ -146,7 +147,7 @@ class PerformanceServiceCacheTest {
     fun `cache hit returns null firstTradeDate`() {
         whenever(cacheService.isAvailable()).thenReturn(true)
 
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(
                 listOf(
                     CachedSnapshot(
@@ -216,7 +217,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         // Request only 3 months — should filter out older snapshots
@@ -282,7 +283,7 @@ class PerformanceServiceCacheTest {
 
         assertThat(series.map { it.date }).doesNotContain(now.minusMonths(12))
         val stored = argumentCaptor<List<CachedSnapshot>>()
-        verify(cacheService).storeSnapshots(eq(portfolio.id), stored.capture())
+        verify(cacheService).storeSnapshots(argThat { portfolioId == portfolio.id }, stored.capture())
         assertThat(stored.firstValue.map { it.valuationDate })
             .contains(now.minusMonths(12), now.minusMonths(3), now)
     }
@@ -290,7 +291,7 @@ class PerformanceServiceCacheTest {
     /** A series of what the portfolio was worth on each date, after 8,000 was paid in. */
     private fun cached(vararg values: Pair<LocalDate, String>) {
         whenever(cacheService.isAvailable()).thenReturn(true)
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id))).thenReturn(
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id })).thenReturn(
             values.map { (date, value) ->
                 CachedSnapshot(
                     valuationDate = date,
@@ -346,7 +347,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         val buyTrn =
@@ -379,7 +380,7 @@ class PerformanceServiceCacheTest {
 
         verify(trnService).query(any<Portfolio>(), any())
         verify(priceService).getBulkPrices(any(), any())
-        verify(cacheService).storeSnapshots(eq(portfolio.id), any())
+        verify(cacheService).storeSnapshots(argThat { portfolioId == portfolio.id }, any())
     }
 
     @Test
@@ -405,7 +406,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         // Request 24 months — cache doesn't cover this window, should recompute
@@ -467,7 +468,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         val buyTrn =
@@ -514,7 +515,7 @@ class PerformanceServiceCacheTest {
         whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
             .thenReturn(TrnResponse(listOf(buyTrn)))
         whenever(cacheService.isAvailable()).thenReturn(true)
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(emptyList())
 
         whenever(accumulator.accumulate(any(), any()))
@@ -532,7 +533,7 @@ class PerformanceServiceCacheTest {
         performanceService.calculate(portfolio, 12)
 
         // Cache store should have been called
-        verify(cacheService).storeSnapshots(eq(portfolio.id), any())
+        verify(cacheService).storeSnapshots(argThat { portfolioId == portfolio.id }, any())
     }
 
     @Test
@@ -548,7 +549,7 @@ class PerformanceServiceCacheTest {
             )
         whenever(cacheService.isAvailable()).thenReturn(true)
         // Cache lookup throws exception
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenThrow(DataAccessResourceFailureException("DB connection failed"))
         whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
             .thenReturn(TrnResponse(listOf(buyTrn)))

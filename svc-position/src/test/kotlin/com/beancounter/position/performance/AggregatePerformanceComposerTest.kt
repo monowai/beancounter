@@ -50,7 +50,7 @@ class AggregatePerformanceComposerTest {
                     )
             }
         return composer
-            .compose(perPortfolio, USD, mapOf("USD" to BigDecimal.ONE))
+            .compose(perPortfolio, USD)
             .data
     }
 

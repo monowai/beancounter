@@ -28,6 +28,14 @@ class PerformanceSnapshotMigrationTest {
                 "VALUES ('s1', 'p1', DATE '2024-01-02', $value)"
         )
 
+    private fun storeIn(
+        currency: String,
+        value: String
+    ) = jdbc.update(
+        "INSERT INTO performance_snapshot (id, portfolio_id, currency, valuation_date, market_value) " +
+            "VALUES ('$currency', 'p1', '$currency', DATE '2024-01-02', $value)"
+    )
+
     private fun values() = jdbc.queryForList("SELECT market_value FROM performance_snapshot", BigDecimal::class.java)
 
     @Test
@@ -56,7 +64,7 @@ class PerformanceSnapshotMigrationTest {
         migrateTo("6")
 
         assertThat(values()).isEmpty()
-        store("NULL")
+        storeIn("USD", "NULL")
         assertThat(jdbc.queryForList("SELECT market_value FROM performance_snapshot").single().values)
             .containsOnlyNulls()
     }
@@ -64,8 +72,17 @@ class PerformanceSnapshotMigrationTest {
     @Test
     fun `should make room for flows whose amount is not known`() {
         migrateTo("6")
-        store("100")
+        storeIn("USD", "100")
         val unknown = "external_cash_flow = NULL, net_contributions = NULL, cumulative_dividends = NULL"
         assertThat(jdbc.update("UPDATE performance_snapshot SET $unknown")).isEqualTo(1)
+    }
+
+    @Test
+    fun `should keep a portfolio's day in more than one currency`() {
+        migrateTo("6")
+        storeIn("USD", "100")
+        storeIn("NZD", "160")
+
+        assertThat(values()).hasSize(2)
     }
 }

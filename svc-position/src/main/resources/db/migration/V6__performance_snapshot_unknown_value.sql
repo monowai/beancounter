@@ -14,3 +14,9 @@ ALTER TABLE performance_snapshot ADD COLUMN growth_value DECIMAL(38, 12);
 -- were replayed under the old rules, so drop them all; svc-position rebuilds each portfolio's
 -- series on next request.
 DELETE FROM performance_snapshot;
+
+-- A combined chart takes a portfolio in the chart's currency, its own chart in the portfolio's.
+ALTER TABLE performance_snapshot ADD COLUMN currency VARCHAR(3) NOT NULL;
+ALTER TABLE performance_snapshot DROP CONSTRAINT uk_portfolio_date;
+ALTER TABLE performance_snapshot
+    ADD CONSTRAINT uk_portfolio_date UNIQUE (portfolio_id, currency, valuation_date);

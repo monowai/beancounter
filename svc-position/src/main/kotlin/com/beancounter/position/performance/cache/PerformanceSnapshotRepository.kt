@@ -6,10 +6,14 @@ import org.springframework.data.jpa.repository.Query
 import java.time.LocalDate
 
 interface PerformanceSnapshotRepository : JpaRepository<PerformanceSnapshotEntity, String> {
-    fun findByPortfolioIdOrderByValuationDate(portfolioId: String): List<PerformanceSnapshotEntity>
-
-    fun findByPortfolioIdAndValuationDateIn(
+    fun findByPortfolioIdAndCurrencyOrderByValuationDate(
         portfolioId: String,
+        currency: String
+    ): List<PerformanceSnapshotEntity>
+
+    fun findByPortfolioIdAndCurrencyAndValuationDateIn(
+        portfolioId: String,
+        currency: String,
         dates: Collection<LocalDate>
     ): List<PerformanceSnapshotEntity>
 
@@ -32,10 +36,11 @@ interface PerformanceSnapshotRepository : JpaRepository<PerformanceSnapshotEntit
     @Modifying
     @Query(
         "DELETE FROM PerformanceSnapshotEntity e " +
-            "WHERE e.portfolioId = :portfolioId AND e.valuationDate NOT IN :dates"
+            "WHERE e.portfolioId = :portfolioId AND e.currency = :currency AND e.valuationDate NOT IN :dates"
     )
-    fun deleteByPortfolioIdAndValuationDateNotIn(
+    fun deleteByPortfolioIdAndCurrencyAndValuationDateNotIn(
         portfolioId: String,
+        currency: String,
         dates: Collection<LocalDate>
     )
 

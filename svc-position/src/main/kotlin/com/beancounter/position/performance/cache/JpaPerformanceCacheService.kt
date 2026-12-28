@@ -18,24 +18,24 @@ class JpaPerformanceCacheService(
     private val log = LoggerFactory.getLogger(JpaPerformanceCacheService::class.java)
     private val keyGen = KeyGenUtils()
 
-    override fun findAllSnapshots(portfolioId: String): List<CachedSnapshot> {
-        val entities = repository.findByPortfolioIdOrderByValuationDate(portfolioId)
-        log.trace("Cache lookup all: portfolio={}, found={}", portfolioId, entities.size)
+    override fun findAllSnapshots(key: SeriesKey): List<CachedSnapshot> {
+        val entities = repository.findByPortfolioIdAndCurrencyOrderByValuationDate(key.portfolioId, key.currency)
+        log.trace("Cache lookup all: {}, found={}", key, entities.size)
         return entities.map { it.toCachedSnapshot() }
     }
 
     override fun findSnapshots(
-        portfolioId: String,
+        key: SeriesKey,
         dates: List<LocalDate>
     ): List<CachedSnapshot> {
-        val entities = repository.findByPortfolioIdAndValuationDateIn(portfolioId, dates)
-        log.trace("Cache lookup: portfolio={}, requested={}, found={}", portfolioId, dates.size, entities.size)
+        val entities = repository.findByPortfolioIdAndCurrencyAndValuationDateIn(key.portfolioId, key.currency, dates)
+        log.trace("Cache lookup: {}, requested={}, found={}", key, dates.size, entities.size)
         return entities.map { it.toCachedSnapshot() }
     }
 
     @Transactional
     override fun storeSnapshots(
-        portfolioId: String,
+        key: SeriesKey,
         snapshots: List<CachedSnapshot>
     ) {
         // Application-level upsert: load existing rows for the requested dates,
@@ -50,10 +50,10 @@ class JpaPerformanceCacheService(
         // The snapshots are one recompute's series and replace the cache. Rows on
         // other dates come from an earlier pass (another window's date grid, or
         // older TWR rules) and would make the cached series jump between passes.
-        repository.deleteByPortfolioIdAndValuationDateNotIn(portfolioId, datesToStore)
+        repository.deleteByPortfolioIdAndCurrencyAndValuationDateNotIn(key.portfolioId, key.currency, datesToStore)
         val existingByDate =
             repository
-                .findByPortfolioIdAndValuationDateIn(portfolioId, datesToStore)
+                .findByPortfolioIdAndCurrencyAndValuationDateIn(key.portfolioId, key.currency, datesToStore)
                 .associateBy { it.valuationDate }
         val toSave =
             snapshots.map { snapshot ->
@@ -67,7 +67,8 @@ class JpaPerformanceCacheService(
                     growthValue = snapshot.growthValue
                 ) ?: PerformanceSnapshotEntity(
                     id = keyGen.id,
-                    portfolioId = portfolioId,
+                    portfolioId = key.portfolioId,
+                    currency = key.currency,
                     valuationDate = snapshot.valuationDate,
                     marketValue = snapshot.marketValue,
                     externalCashFlow = snapshot.externalCashFlow,
@@ -80,7 +81,7 @@ class JpaPerformanceCacheService(
                 )
             }
         repository.saveAll(toSave)
-        log.trace("Cache store: portfolio={}, snapshots={}", portfolioId, snapshots.size)
+        log.trace("Cache store: {}, snapshots={}", key, snapshots.size)
     }
 
     @Transactional

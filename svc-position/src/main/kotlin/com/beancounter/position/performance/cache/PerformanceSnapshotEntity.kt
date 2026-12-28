@@ -20,7 +20,7 @@ private const val SNAPSHOT_SCALE = 12
     uniqueConstraints = [
         UniqueConstraint(
             name = "uk_portfolio_date",
-            columnNames = ["portfolio_id", "valuation_date"]
+            columnNames = ["portfolio_id", "currency", "valuation_date"]
         )
     ]
 )
@@ -29,6 +29,8 @@ data class PerformanceSnapshotEntity(
     val id: String = KeyGenUtils().id,
     @Column(name = "portfolio_id", nullable = false, length = 36)
     val portfolioId: String,
+    @Column(name = "currency", nullable = false, length = 3)
+    val currency: String,
     @Column(name = "valuation_date", nullable = false)
     val valuationDate: LocalDate,
     @Column(name = "market_value", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)

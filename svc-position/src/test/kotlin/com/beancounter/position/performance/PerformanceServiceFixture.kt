@@ -28,7 +28,14 @@ internal fun performanceService(
 ): PerformanceService {
     val boundary = TwrBoundary()
     return PerformanceService(
-        inputs = PerformanceInputs(trnService, priceService, fxRateService, tokenService, boundary),
+        inputs =
+            PerformanceInputs(
+                trnService,
+                priceService,
+                fxRateService,
+                tokenService,
+                boundary
+            ),
         replayer = SnapshotReplayer(accumulator, boundary),
         snapshotCache = PerformanceSnapshotCache(cacheService),
         twrCalculator = twrCalculator,

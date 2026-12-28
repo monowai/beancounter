@@ -27,6 +27,8 @@ class JpaPerformanceCacheServiceTest {
     @Autowired
     private lateinit var cacheService: JpaPerformanceCacheService
 
+    private fun usd(portfolioId: String) = SeriesKey(portfolioId, "USD")
+
     @Autowired
     private lateinit var repository: PerformanceSnapshotRepository
 
@@ -60,8 +62,8 @@ class JpaPerformanceCacheServiceTest {
                 )
             )
 
-        cacheService.storeSnapshots(portfolioId, snapshots)
-        val result = cacheService.findSnapshots(portfolioId, listOf(date1, date2))
+        cacheService.storeSnapshots(usd(portfolioId), snapshots)
+        val result = cacheService.findSnapshots(usd(portfolioId), listOf(date1, date2))
 
         assertThat(result).hasSize(2)
         val byDate = result.associateBy { it.valuationDate }
@@ -81,14 +83,14 @@ class JpaPerformanceCacheServiceTest {
                 holdsUnits = true
             )
 
-        cacheService.storeSnapshots(portfolioId, listOf(unknown))
+        cacheService.storeSnapshots(usd(portfolioId), listOf(unknown))
 
-        assertThat(cacheService.findAllSnapshots(portfolioId).single().marketValue).isNull()
+        assertThat(cacheService.findAllSnapshots(usd(portfolioId)).single().marketValue).isNull()
     }
 
     @Test
     fun `find returns empty for missing dates`() {
-        val result = cacheService.findSnapshots(portfolioId, listOf(date1))
+        val result = cacheService.findSnapshots(usd(portfolioId), listOf(date1))
         assertThat(result).isEmpty()
     }
 
@@ -100,11 +102,11 @@ class JpaPerformanceCacheServiceTest {
                 CachedSnapshot(date2, BigDecimal("200"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO),
                 CachedSnapshot(date3, BigDecimal("300"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
             )
-        cacheService.storeSnapshots(portfolioId, snapshots)
+        cacheService.storeSnapshots(usd(portfolioId), snapshots)
 
         cacheService.invalidateFrom(portfolioId, date2)
 
-        val remaining = cacheService.findSnapshots(portfolioId, listOf(date1, date2, date3))
+        val remaining = cacheService.findSnapshots(usd(portfolioId), listOf(date1, date2, date3))
         assertThat(remaining).hasSize(1)
         assertThat(remaining[0].valuationDate).isEqualTo(date1)
     }
@@ -112,31 +114,31 @@ class JpaPerformanceCacheServiceTest {
     @Test
     fun `invalidateOnDate deletes all portfolios for that date`() {
         cacheService.storeSnapshots(
-            "pf-1",
+            usd("pf-1"),
             listOf(CachedSnapshot(date1, BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO))
         )
         cacheService.storeSnapshots(
-            "pf-2",
+            usd("pf-2"),
             listOf(CachedSnapshot(date1, BigDecimal("200"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO))
         )
 
         cacheService.invalidateOnDate(date1)
 
-        assertThat(cacheService.findSnapshots("pf-1", listOf(date1))).isEmpty()
-        assertThat(cacheService.findSnapshots("pf-2", listOf(date1))).isEmpty()
+        assertThat(cacheService.findSnapshots(usd("pf-1"), listOf(date1))).isEmpty()
+        assertThat(cacheService.findSnapshots(usd("pf-2"), listOf(date1))).isEmpty()
     }
 
     @Test
     fun `invalidateFromDate deletes all rows on-or-after the date across portfolios`() {
         cacheService.storeSnapshots(
-            "pf-1",
+            usd("pf-1"),
             listOf(
                 CachedSnapshot(date1, BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO),
                 CachedSnapshot(date2, BigDecimal("110"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
             )
         )
         cacheService.storeSnapshots(
-            "pf-2",
+            usd("pf-2"),
             listOf(
                 CachedSnapshot(date1, BigDecimal("200"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO),
                 CachedSnapshot(date2, BigDecimal("220"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
@@ -146,8 +148,8 @@ class JpaPerformanceCacheServiceTest {
         // Wipe everything from date2 onward in both portfolios; date1 must survive.
         cacheService.invalidateFromDate(date2)
 
-        val remainingPf1 = cacheService.findSnapshots("pf-1", listOf(date1, date2))
-        val remainingPf2 = cacheService.findSnapshots("pf-2", listOf(date1, date2))
+        val remainingPf1 = cacheService.findSnapshots(usd("pf-1"), listOf(date1, date2))
+        val remainingPf2 = cacheService.findSnapshots(usd("pf-2"), listOf(date1, date2))
         assertThat(remainingPf1).hasSize(1)
         assertThat(remainingPf1[0].valuationDate).isEqualTo(date1)
         assertThat(remainingPf2).hasSize(1)
@@ -157,7 +159,7 @@ class JpaPerformanceCacheServiceTest {
     @Test
     fun `invalidatePortfolio deletes all dates for that portfolio`() {
         cacheService.storeSnapshots(
-            portfolioId,
+            usd(portfolioId),
             listOf(
                 CachedSnapshot(date1, BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO),
                 CachedSnapshot(date2, BigDecimal("200"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
@@ -166,7 +168,7 @@ class JpaPerformanceCacheServiceTest {
 
         cacheService.invalidatePortfolio(portfolioId)
 
-        assertThat(cacheService.findSnapshots(portfolioId, listOf(date1, date2))).isEmpty()
+        assertThat(cacheService.findSnapshots(usd(portfolioId), listOf(date1, date2))).isEmpty()
     }
 
     @Test
@@ -186,7 +188,7 @@ class JpaPerformanceCacheServiceTest {
                 netContributions = BigDecimal.ZERO,
                 cumulativeDividends = BigDecimal.ZERO
             )
-        cacheService.storeSnapshots(portfolioId, listOf(first))
+        cacheService.storeSnapshots(usd(portfolioId), listOf(first))
 
         val updated =
             CachedSnapshot(
@@ -199,9 +201,9 @@ class JpaPerformanceCacheServiceTest {
                 valueBeforeFlow = BigDecimal("240.00"),
                 growthValue = BigDecimal("251.00")
             )
-        cacheService.storeSnapshots(portfolioId, listOf(updated))
+        cacheService.storeSnapshots(usd(portfolioId), listOf(updated))
 
-        val result = cacheService.findSnapshots(portfolioId, listOf(date1))
+        val result = cacheService.findSnapshots(usd(portfolioId), listOf(date1))
         assertThat(result).hasSize(1)
         assertThat(result[0].marketValue).isEqualByComparingTo(BigDecimal("250.00"))
         assertThat(result[0].externalCashFlow).isEqualByComparingTo(BigDecimal("10.00"))
@@ -216,24 +218,26 @@ class JpaPerformanceCacheServiceTest {
         // A recompute is one self-consistent series. Rows from an earlier pass on
         // other dates (another window's date grid, or older TWR rules) must not
         // survive, or the cached series jumps between the two passes' values.
-        cacheService.storeSnapshots(portfolioId, listOf(snapshot(date1, "500.00"), snapshot(date2, "600.00")))
-        cacheService.storeSnapshots("other-portfolio", listOf(snapshot(date1, "900.00")))
+        cacheService.storeSnapshots(usd(portfolioId), listOf(snapshot(date1, "500.00"), snapshot(date2, "600.00")))
+        cacheService.storeSnapshots(usd("other-portfolio"), listOf(snapshot(date1, "900.00")))
 
-        cacheService.storeSnapshots(portfolioId, listOf(snapshot(date2, "300.00"), snapshot(date3, "310.00")))
+        cacheService.storeSnapshots(usd(portfolioId), listOf(snapshot(date2, "300.00"), snapshot(date3, "310.00")))
 
-        val series = cacheService.findAllSnapshots(portfolioId)
+        val series = cacheService.findAllSnapshots(usd(portfolioId))
         assertThat(series.map { it.valuationDate }).containsExactly(date2, date3)
         assertThat(series[0].marketValue).isEqualByComparingTo(BigDecimal("300.00"))
-        assertThat(cacheService.findAllSnapshots("other-portfolio")).hasSize(1)
+        assertThat(cacheService.findAllSnapshots(usd("other-portfolio"))).hasSize(1)
     }
 
     @Test
     fun `storeSnapshots keeps the cached series when given nothing to store`() {
-        cacheService.storeSnapshots(portfolioId, listOf(snapshot(date1, "500.00"), snapshot(date2, "600.00")))
+        cacheService.storeSnapshots(usd(portfolioId), listOf(snapshot(date1, "500.00"), snapshot(date2, "600.00")))
 
-        cacheService.storeSnapshots(portfolioId, emptyList())
+        cacheService.storeSnapshots(usd(portfolioId), emptyList())
 
-        assertThat(cacheService.findAllSnapshots(portfolioId).map { it.valuationDate }).containsExactly(date1, date2)
+        assertThat(
+            cacheService.findAllSnapshots(usd(portfolioId)).map { it.valuationDate }
+        ).containsExactly(date1, date2)
     }
 
     private fun snapshot(

@@ -1,14 +1,17 @@
 package com.beancounter.position.proof
 
+import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.AccountingType
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.BcJson
+import com.beancounter.common.utils.DateUtils
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
@@ -75,6 +78,27 @@ class PortfoliosEngineTest {
         assertThat(series.last()["date"].asString()).isEqualTo("2020-04-01")
         assertThat(series.map { it["date"].asString() }).contains("2020-03-02")
     }
+
+    @Test
+    fun `should serve the rate of the day asked for`() {
+        val served = ServedHistory()
+        served.history =
+            BcJson.objectMapper.readTree(
+                """{"asAt":"2020-04-01","rates":{"USD":{"SGD":"1.4"}},
+                  "series":[{"date":"2020-03-02","rates":{"USD":{"SGD":"1.3"}}}]}"""
+            )
+
+        assertThat(served.usdToSgd("2020-03-05")).isEqualByComparingTo("1.3")
+        assertThat(served.usdToSgd("2020-04-01")).isEqualByComparingTo("1.4")
+        assertThat(served.usdToSgd(DateUtils.TODAY)).isEqualByComparingTo("1.4")
+    }
+
+    private fun ServedHistory.usdToSgd(date: String): BigDecimal =
+        fx
+            .getRates(FxRequest(date, mutableSetOf(IsoCurrencyPair("USD", "SGD"))))
+            .data.rates.values
+            .single()
+            .rate
 
     @Test
     fun `should say which view failed and still answer the others`() {

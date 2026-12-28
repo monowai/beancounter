@@ -31,6 +31,7 @@ import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.utils.BcJson
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.PercentUtils
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
@@ -62,7 +63,7 @@ class ServedHistory {
         mock<FxService>(stubOnly = true) {
             on { getRates(any(), anyOrNull()) } doAnswer {
                 val request = it.getArgument<FxRequest>(0)
-                FxResponse(FxPairResults(rates(history["rates"], request.pairs)))
+                FxResponse(FxPairResults(rates(ratesOn(request.rateDate), request.pairs)))
             }
             on { getBulkRates(any(), anyOrNull()) } doAnswer { chartedRates(it.getArgument(0)) }
         }
@@ -126,6 +127,13 @@ class ServedHistory {
         BulkFxResponse(
             request.dates.associateWith { date -> FxPairResults(rates(lastOn(date)?.get("rates"), request.pairs)) }
         )
+
+    private fun ratesOn(date: String): JsonNode? =
+        if (date == DateUtils.TODAY || date >= history["asAt"].asString()) {
+            history["rates"]
+        } else {
+            lastOn(date)?.get("rates")
+        }
 
     private fun lastOn(date: String): JsonNode? =
         history["series"].values().lastOrNull { it["date"].asString() <= date }

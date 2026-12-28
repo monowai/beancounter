@@ -30,6 +30,31 @@ class AddBehaviourTest {
     private val oneMillion = BigDecimal("1000000.00")
 
     @Test
+    fun `should not know the cost of units moved in with no amount`() {
+        val portfolio = Portfolio(TEST, currency = NZD, base = NZD)
+        val asset = Asset(code = "SHARES", id = "SHARES", market = Market("NZX", currencyId = NZD.code))
+        val movedIn =
+            Trn(
+                trnType = TrnType.ADD,
+                asset = asset,
+                quantity = BigDecimal.TEN,
+                price = BigDecimal.ZERO,
+                tradeAmount = BigDecimal.ZERO,
+                tradeCurrency = NZD,
+                portfolio = portfolio
+            )
+
+        val position = accumulator.accumulate(movedIn, Positions(portfolio))
+
+        assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("10")
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.costBasis).isNull()
+            assertThat(it.purchases).isNull()
+        }
+        assertThat(position.periodicCashFlows.isKnown).isFalse()
+    }
+
+    @Test
     fun isRealEstateAdded() {
         val portfolio =
             Portfolio(

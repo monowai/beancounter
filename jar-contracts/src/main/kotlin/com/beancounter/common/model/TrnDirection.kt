@@ -56,7 +56,8 @@ val Trn.takesCash: Boolean
 /**
  * What this trn returned from the holding to its investor, in trade currency: negative when it
  * paid money in. It is the trade amount, which cost and gains use too, in the direction of its type.
- * Null when no trade amount was recorded and there is no rate to take the cash amount instead.
+ * Null when no trade amount was recorded and there is no rate to take the cash amount instead, or
+ * when what moved in was not said to have cost anything.
  */
 val Trn.returned: BigDecimal?
     get() =
@@ -65,11 +66,19 @@ val Trn.returned: BigDecimal?
             // Takes the sign it was recorded with: a cost can be raised or lowered.
             TrnType.COST_ADJUST -> if (tradeAmount.signum() == 0) cashInTradeCurrency else tradeAmount.negate()
             TrnType.REDUCE -> moved
-            TrnType.ADD -> moved?.negate()
+            TrnType.ADD -> if (isAddedAtUnknownCost) null else moved?.negate()
             // Money put into the holding itself, so what is a credit to it is paid in by its investor.
             TrnType.DEPOSIT, TrnType.WITHDRAWAL -> moved?.let(::signed)?.negate()
             else -> moved?.let(::signed)
         }
+
+/**
+ * Units moved in with no amount recorded. A price of zero is what a trn holds when none was given, so
+ * nothing here says that they were free.
+ */
+val Trn.isAddedAtUnknownCost: Boolean
+    get() =
+        trnType == TrnType.ADD && quantity.signum() != 0 && tradeAmount.signum() == 0 && cashAmount.signum() == 0
 
 /** The money moved, unsigned. */
 private val Trn.moved: BigDecimal?

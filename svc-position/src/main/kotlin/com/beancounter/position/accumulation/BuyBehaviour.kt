@@ -4,6 +4,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.isAddedAtUnknownCost
 import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
@@ -35,10 +36,11 @@ class BuyBehaviour(
 
         // Create optimized currency context once instead of 3 separate resolutions
         val currencyContext = createCurrencyContext(trn, position)
+        val cost = trn.tradeAmount.takeUnless { trn.isAddedAtUnknownCost }
 
         // Apply buy updates across all currencies efficiently
         applyMultiCurrencyUpdate(currencyContext, trn) { moneyValues, rate ->
-            updatePurchases(moneyValues, trn.tradeAmount, rate, position)
+            updatePurchases(moneyValues, cost, rate, position)
         }
 
         // ADD maps to BuyBehaviour (see TrnBehaviourFactory). A composite ADD —
@@ -59,7 +61,7 @@ class BuyBehaviour(
 
     private fun updatePurchases(
         moneyValues: com.beancounter.common.model.MoneyValues,
-        tradeAmount: BigDecimal,
+        tradeAmount: BigDecimal?,
         rate: BigDecimal?,
         position: Position
     ) {

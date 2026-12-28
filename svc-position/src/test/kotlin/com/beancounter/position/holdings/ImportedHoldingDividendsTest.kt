@@ -9,6 +9,7 @@ import com.beancounter.common.utils.AssetUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.PortfolioUtils
 import com.beancounter.position.Constants
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
@@ -18,6 +19,7 @@ import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.mock
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -29,7 +31,7 @@ import java.time.LocalDate
 class ImportedHoldingDividendsTest {
     private val accumulator =
         Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), DividendBehaviour(), SplitBehaviour())))
-    private val positionService = PositionService(accumulator)
+    private val positionService = PositionService(accumulator, HoldingRates(mock(), mock()))
     private val positionIrr = PositionIrr(IrrCalculator(minHoldingDays = 365, dateUtils = DateUtils()))
     private val portfolio = PortfolioUtils.getPortfolio()
     private val asset = AssetUtils.getTestAsset(Constants.US, "IMPD")

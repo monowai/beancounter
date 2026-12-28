@@ -10,22 +10,24 @@ import java.util.SortedMap
  * What this trn returned from the holding to its investor, in trade currency: negative when it
  * paid money in. It is the trade amount, which cost and gains use too, signed by type. A
  * dividend, income or expense keeps the sign it was recorded with, so a reversal counts against
- * the original.
+ * the original. Any other type has one sign, whichever it was recorded with.
  */
 val Trn.returned: BigDecimal
     get() =
         when (trnType) {
             TrnType.SPLIT, TrnType.BALANCE, TrnType.IGNORE -> BigDecimal.ZERO
-            else -> if (tradeAmount.signum() == 0) cashInTradeCurrency else signedTradeAmount
+            TrnType.SELL, TrnType.REDUCE, TrnType.WITHDRAWAL -> moved.abs()
+            TrnType.DIVI, TrnType.INCOME, TrnType.EXPENSE, TrnType.COST_ADJUST -> moved
+            else -> moved.abs().negate()
         }
 
-private val Trn.signedTradeAmount: BigDecimal
+/** The money moved, signed as it was recorded: positive when it came from the holding. */
+private val Trn.moved: BigDecimal
     get() =
-        when (trnType) {
-            TrnType.SELL, TrnType.REDUCE, TrnType.WITHDRAWAL -> tradeAmount.abs()
-            TrnType.DIVI, TrnType.INCOME -> tradeAmount
-            TrnType.EXPENSE, TrnType.COST_ADJUST -> tradeAmount.negate()
-            else -> tradeAmount.abs().negate()
+        when {
+            tradeAmount.signum() == 0 -> cashInTradeCurrency
+            trnType == TrnType.EXPENSE || trnType == TrnType.COST_ADJUST -> tradeAmount.negate()
+            else -> tradeAmount
         }
 
 /**

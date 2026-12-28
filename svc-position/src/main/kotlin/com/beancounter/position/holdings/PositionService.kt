@@ -6,6 +6,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Positions
 import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.HoldingRates
 import org.springframework.stereotype.Service
 
 /**
@@ -16,13 +17,15 @@ import org.springframework.stereotype.Service
  */
 @Service
 class PositionService internal constructor(
-    private val accumulator: Accumulator
+    private val accumulator: Accumulator,
+    private val holdingRates: HoldingRates
 ) : Position {
     override fun build(
         portfolio: Portfolio,
         positionRequest: PositionRequest
     ): PositionResponse {
         val positions = Positions(portfolio)
+        holdingRates.stamp(positionRequest.trns)
         for (trn in AccumulationOrder.of(positionRequest.trns.toList())) {
             accumulator.accumulate(
                 trn,

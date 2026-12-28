@@ -1,6 +1,7 @@
 package com.beancounter.common.model
 
 import com.beancounter.common.utils.Money
+import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
 import java.math.MathContext
 
@@ -66,9 +67,13 @@ data class MoneyValues(
     @get:Money
     var unrealisedGain: BigDecimal = BigDecimal.ZERO
 
-    /** [realisedGain] + [unrealisedGain] + [dividends] - [expenses]. */
+    /** [realisedGain] + [unrealisedGain] + [dividends] - [expenses]. Null when it is not known. */
     @get:Money
-    var totalGain: BigDecimal = BigDecimal.ZERO
+    var totalGain: BigDecimal? = BigDecimal.ZERO
+
+    /** False when an amount had no rate into [currency]: [totalGain], [roi] and the IRRs are then null. */
+    @JsonIgnore
+    var gainKnown: Boolean = true
 
     @get:Money
     var gainOnDay: BigDecimal = BigDecimal.ZERO

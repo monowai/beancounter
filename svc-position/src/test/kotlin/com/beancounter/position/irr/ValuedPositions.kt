@@ -23,7 +23,9 @@ import com.beancounter.position.accumulation.CashAccumulator
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DeductionBehaviour
 import com.beancounter.position.accumulation.DepositBehaviour
+import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
+import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
@@ -57,6 +59,8 @@ internal fun valued(
             SellBehaviour(),
             ReduceBehaviour(),
             ExpenseBehaviour(),
+            DividendBehaviour(),
+            IncomeBehaviour(),
             DeductionBehaviour(cashAccumulator),
             DepositBehaviour(cashAccumulator),
             WithdrawalBehaviour(cashAccumulator)

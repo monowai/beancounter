@@ -291,6 +291,7 @@ class PositionValuationService(
     ): HoldingIrr {
         positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
+        if (!moneyValues.gainKnown) return HoldingIrr(current = null, lifetime = null)
         return HoldingIrr(
             current = positionIrr.ofPosition(position, bucket),
             lifetime = positionIrr.lifetime(position, bucket)

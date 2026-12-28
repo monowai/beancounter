@@ -72,7 +72,8 @@ class Position(
             .map { it.key }
 
     /** Records what [trn] paid into or returned from the holding, in every currency it is tracked in. */
-    fun recordCashFlow(trn: Trn) = distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateFor(it)) }
+    fun recordCashFlow(trn: Trn) =
+        distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it))) }
 
     /** Close the holding's cash flow cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() = cashFlowsByCurrency.values.forEach { it.startNewCycle() }

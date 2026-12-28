@@ -48,7 +48,7 @@ class AddBehaviourTest {
                             "My House",
                             "test-user"
                         ),
-                        market = Market("RE")
+                        market = Market("RE", currencyId = NZD.code)
                     ),
                 quantity = BigDecimal.ONE,
                 price = oneMillion,

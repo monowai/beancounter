@@ -248,7 +248,7 @@ class IrrCalculatorTests {
                 Trn(
                     asset = asset,
                     tradeDate = dateUtils.getDate(date),
-                    trnType = TrnType.BUY,
+                    trnType = if (value < 0) TrnType.BUY else TrnType.SELL,
                     cashAmount = BigDecimal(value)
                 )
             )

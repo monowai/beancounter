@@ -21,7 +21,7 @@ data class Totals(
     @get:Money
     var income: BigDecimal = BigDecimal.ZERO,
     @get:Money
-    var gain: BigDecimal = BigDecimal.ZERO,
+    var gain: BigDecimal? = BigDecimal.ZERO,
     var irr: BigDecimal? = null,
     /** Change on day across every position, in [currency]; zero in the TRADE view, which can mix currencies. */
     @get:Money

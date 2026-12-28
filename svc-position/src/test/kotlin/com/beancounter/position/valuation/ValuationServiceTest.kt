@@ -24,6 +24,7 @@ import com.beancounter.common.model.Totals
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
@@ -1102,7 +1103,8 @@ class ValuationServiceTest {
                     TrnBehaviourFactory(
                         listOf(BuyBehaviour(), SellBehaviour(), SplitBehaviour())
                     )
-                )
+                ),
+                HoldingRates(org.mockito.kotlin.mock(), org.mockito.kotlin.mock())
             )
         val service =
             valuationService(positionService = realPositionService)

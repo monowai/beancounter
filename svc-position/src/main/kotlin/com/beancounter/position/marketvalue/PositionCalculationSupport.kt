@@ -127,7 +127,7 @@ class PositionCalculationSupport {
         totals.purchases = totals.purchases.add(moneyValues.purchases)
         totals.sales = totals.sales.add(moneyValues.sales)
         totals.income = totals.income.add(moneyValues.dividends)
-        totals.gain = totals.gain.add(moneyValues.totalGain)
+        totals.gain = moneyValues.totalGain?.let { totals.gain?.add(it) }
     }
 
     /**

@@ -37,14 +37,16 @@ class PooledReturns(
         }
     }
 
-    /** The IRR of [holdings] in each view, solved once per currency; null in a view with no currency. */
+    /** The IRR of [holdings] in each view, solved once per currency; null in a view with no currency, or with a holding whose gain is not known. */
     private fun irrs(
         holdings: List<Position>,
         currencies: Map<Position.In, String?>
     ): Map<Position.In, BigDecimal?> {
         val byCurrency = mutableMapOf<String, BigDecimal?>()
         return currencies.mapValues { (view, currency) ->
-            currency?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(holdings, view)) } }
+            currency
+                ?.takeIf { holdings.all { it.getMoneyValues(view).gainKnown } }
+                ?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(holdings, view)) } }
         }
     }
 

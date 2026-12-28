@@ -280,6 +280,7 @@ private fun MoneyValues.addConverted(
     fees = fees.add(source.fees.convertedAt(rate))
     expenses = expenses.add(source.expenses.convertedAt(rate))
     realisedGain = realisedGain.add(source.realisedGain.convertedAt(rate))
+    gainKnown = gainKnown && source.gainKnown
 }
 
 /** Adds [source]'s cash flows, converted at [rate] and dated as they were. */

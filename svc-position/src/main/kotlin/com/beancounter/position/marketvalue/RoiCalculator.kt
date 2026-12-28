@@ -22,7 +22,8 @@ private const val ROI_SCALE = 6
  *     which is never reduced by sells. This keeps the numerator (gains on both sold and held shares)
  *     and the denominator (cost of all shares ever bought) on the same scope, so partially-sold
  *     positions are not inflated by dividing lifetime gains by only the residual holding cost.</li>
- *     <li>Returns null when there are no purchases: with nothing paid in there is no return on it.</li>
+ *     <li>Returns null when there are no purchases: with nothing paid in there is no return on it.
+ *     Null too when the gain is not known.</li>
  *     <li>The division is performed to 6 decimal places using {@link RoundingMode#HALF_UP}.</li>
  * </ul>
  * </p>
@@ -35,6 +36,6 @@ class RoiCalculator {
         if (moneyValues.purchases.signum() == 0) {
             null
         } else {
-            moneyValues.totalGain.divide(moneyValues.purchases, ROI_SCALE, RoundingMode.HALF_UP)
+            moneyValues.totalGain?.divide(moneyValues.purchases, ROI_SCALE, RoundingMode.HALF_UP)
         }
 }

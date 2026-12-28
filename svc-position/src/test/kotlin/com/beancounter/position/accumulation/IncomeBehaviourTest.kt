@@ -41,7 +41,7 @@ class IncomeBehaviourTest {
                 "Auckland Apartment",
                 "test-user"
             ),
-            market = Market("RE")
+            market = Market("RE", currencyId = NZD.code)
         )
 
     /**

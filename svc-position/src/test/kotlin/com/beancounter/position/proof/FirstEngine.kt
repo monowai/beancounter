@@ -22,6 +22,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.toMoney
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
@@ -86,7 +87,7 @@ class FirstEngine {
                 )
             )
         )
-    private val positionService = PositionService(accumulator)
+    private val positionService = PositionService(accumulator, HoldingRates(mock(), mock()))
     private val boundary = TwrBoundary()
     private val replayer = SnapshotReplayer(accumulator, boundary)
     private val twrCalculator = TwrCalculator()
@@ -143,7 +144,7 @@ class FirstEngine {
             "dividends" to values.dividends.money(),
             "realisedGain" to values.realisedGain.money(),
             "unrealisedGain" to values.unrealisedGain.money(),
-            "totalGain" to values.totalGain.money(),
+            "totalGain" to values.totalGain?.money(),
             "roi" to values.roi?.toDouble(),
             "irr" to values.irr?.toDouble(),
             "lifetimeIrr" to values.lifetimeIrr?.toDouble()
@@ -157,7 +158,7 @@ class FirstEngine {
                     "purchases" to totals.purchases.money(),
                     "sales" to totals.sales.money(),
                     "dividends" to totals.income.money(),
-                    "totalGain" to totals.gain.money(),
+                    "totalGain" to totals.gain?.money(),
                     "irr" to totals.irr?.toDouble()
                 )
         }

@@ -28,5 +28,6 @@ class Gains {
                 .add(moneyValues.dividends)
                 .add(moneyValues.realisedGain)
                 .subtract(moneyValues.expenses)
+                .takeIf { moneyValues.gainKnown }
     }
 }

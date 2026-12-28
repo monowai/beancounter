@@ -39,6 +39,17 @@ class Positions(
          * Get the trade currency for an asset from its AccountingType.
          */
         fun getTradeCurrency(asset: Asset): Currency = asset.accountingType?.currency ?: asset.market.currency
+
+        /**
+         * The currency of the holding [trn] is recorded on: its asset's, as a cost or an income can
+         * be in another. Cash is in the currency it was moved in.
+         */
+        fun holdingCurrency(trn: Trn): Currency =
+            if (trn.asset.market.code == "CASH" || CashUtils().isCash(trn.asset)) {
+                trn.tradeCurrency
+            } else {
+                getTradeCurrency(trn.asset)
+            }
     }
 
     /**
@@ -155,7 +166,7 @@ class Positions(
                 Position(
                     trn.asset,
                     portfolio,
-                    trn.tradeCurrency
+                    holdingCurrency(trn)
                 )
             )
 

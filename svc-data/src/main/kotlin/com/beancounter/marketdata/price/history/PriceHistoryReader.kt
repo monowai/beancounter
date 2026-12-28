@@ -82,18 +82,15 @@ class PriceHistoryReader(
         // charts don't span split dates with raw pre-split closes (the DB stores raw
         // closes for any provider that doesn't carry split coefficients on each row,
         // e.g. Alpha TIME_SERIES_DAILY).
-        val stored = window.groupBy { it.asset.id }
+        val stored = window.groupBy { it.asset.id }.toMutableMap()
+        topUpMissingPrivateAssets(assets, stored, maxDate)
         val splits =
             stored
                 .mapValues { (id, series) ->
                     SplitAdjuster.splitEvents(series.map(PricePoint::from), knownSplits[id].orEmpty())
                 }.filterValues { it.isNotEmpty() }
         val byAsset =
-            stored
-                .mapValues { (id, series) -> adjustSeriesForSplits(series, splits[id]) }
-                .toMutableMap()
-
-        topUpMissingPrivateAssets(assets, byAsset, maxDate)
+            stored.mapValues { (id, series) -> adjustSeriesForSplits(series, splits[id]) }
 
         val result = mutableMapOf<String, List<MarketData>>()
         for (date in dates) {
@@ -151,16 +148,16 @@ class PriceHistoryReader(
      */
     private fun topUpMissingPrivateAssets(
         assets: Collection<Asset>,
-        byAsset: MutableMap<String, List<MarketData>>,
+        stored: MutableMap<String, List<MarketData>>,
         maxDate: LocalDate
     ) {
         assets
             .asSequence()
-            .filter { it.market.code == PrivateMarketDataProvider.ID && byAsset[it.id].isNullOrEmpty() }
+            .filter { it.market.code == PrivateMarketDataProvider.ID && stored[it.id].isNullOrEmpty() }
             .forEach { asset ->
                 marketDataRepo
                     .findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(asset, maxDate)
-                    .ifPresent { latest -> byAsset[asset.id] = listOf(latest) }
+                    .ifPresent { latest -> stored[asset.id] = listOf(latest) }
             }
     }
 

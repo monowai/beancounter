@@ -40,7 +40,7 @@ internal fun Trn.externalFlowIn(portfolio: Portfolio): BigDecimal {
     val rawAmount =
         when {
             TrnType.isCash(trnType) && quantity.signum() != 0 -> quantity
-            cashAmount.signum() != 0 -> cashAmount
+            cashAmount.signum() != 0 -> return trnType.signedFlow(cashLegIn(portfolio))
             else -> tradeAmount
         }
     // Normalize sign: cashAmount sign is inconsistent across import sources, so enforce here.

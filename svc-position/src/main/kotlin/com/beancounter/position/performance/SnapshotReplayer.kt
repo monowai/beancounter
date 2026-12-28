@@ -133,7 +133,7 @@ private class SnapshotReplay(
      * Accumulates [trn] and returns the external flow it carries across the TWR
      * boundary, in portfolio currency, or null when it carries none.
      *
-     * - DEPOSIT, WITHDRAWAL and the other [TwrBoundary.isExternalCashFlow] types are flows.
+     * - Money that enters or leaves by itself is a flow; see [TwrBoundary.isExternalCashFlow].
      * - A BALANCE on an included asset restates the balance. The rise in its basis is
      *   fresh principal, so it is a flow. For a non-cash asset that basis is the cost
      *   [com.beancounter.position.accumulation.BalanceBehaviour] keeps, which grows only
@@ -144,8 +144,8 @@ private class SnapshotReplay(
      *   flow is the units' market value on the trade date, priced as the snapshot
      *   prices them, so the transfer itself is neither return nor loss. The trn's own
      *   price is often the original cost carried over and is not used.
-     * - A trade or dividend with no cash asset settles outside the portfolio: a buy is
-     *   funded from outside and sale proceeds or a dividend leave at once. The trade
+     * - A trade, dividend, income or cost with no cash asset settles outside the portfolio: a buy
+     *   or a cost is funded from outside and sale proceeds, a dividend or income leave at once. The trade
      *   amount is the flow, so a realised gain stays in the return when its proceeds go.
      */
     private fun accumulateFlow(trn: Trn): BigDecimal? {
@@ -154,7 +154,7 @@ private class SnapshotReplay(
         val inKindBefore = inKindState(trn)
         accumulator.accumulate(trn, positions)
         return when {
-            TwrBoundary.isExternalCashFlow(trn.trnType) -> trn.externalFlowIn(portfolio)
+            boundary.isExternalCashFlow(trn) -> trn.externalFlowIn(portfolio)
             basisBefore != null -> balanceFlow(trn, basisBefore, valueBefore)
             boundary.isExcludedCashLeg(trn) -> trn.cashLegIn(portfolio)
             boundary.isSettledOutside(trn) -> boundary.settledOutsideFlow(trn, portfolio)

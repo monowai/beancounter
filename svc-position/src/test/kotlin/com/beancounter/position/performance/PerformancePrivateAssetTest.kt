@@ -7,6 +7,7 @@ import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
+import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
@@ -23,8 +24,11 @@ import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
 import com.beancounter.position.accumulation.CurrencyResolver
+import com.beancounter.position.accumulation.DeductionBehaviour
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
+import com.beancounter.position.accumulation.ExpenseBehaviour
+import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import org.assertj.core.api.Assertions.assertThat
@@ -92,7 +96,10 @@ class PerformancePrivateAssetTest {
                         DepositBehaviour(cashAccumulator),
                         WithdrawalBehaviour(cashAccumulator),
                         BalanceBehaviour(currencyResolver),
-                        DividendBehaviour(currencyResolver)
+                        DividendBehaviour(currencyResolver),
+                        IncomeBehaviour(currencyResolver),
+                        ExpenseBehaviour(currencyResolver),
+                        DeductionBehaviour(cashAccumulator)
                     )
                 )
             )
@@ -227,6 +234,85 @@ class PerformancePrivateAssetTest {
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
         assertThat(last.netContributions).isEqualByComparingTo("5600")
     }
+
+    /** A flat bought for 400 out of 1,000 paid in and still worth it, with 50 of rent and 20 of costs since. */
+    private fun rented(
+        flat: Asset,
+        cashAsset: Asset?
+    ): PerformanceDataPoint {
+        givenTrns(
+            deposit(today.minusMonths(6), "1000"),
+            buy(flat, today.minusMonths(3), "400"),
+            onHolding(TrnType.INCOME, flat, "50", cashAsset),
+            onHolding(TrnType.EXPENSE, flat, "12", cashAsset),
+            onHolding(TrnType.DEDUCTION, flat, "8", cashAsset)
+        )
+        givenPrices(flat to "400")
+        return performanceService.calculate(portfolio, 12).data.series.last()
+    }
+
+    @Test
+    fun `should count rent and costs of an opted-in flat as return`() {
+        val last = rented(privateAsset("FLAT", category = "RE", included = true), usdCashBalance)
+
+        assertThat(last.marketValue).isEqualByComparingTo("1030")
+        assertThat(last.netContributions).isEqualByComparingTo("1000")
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.03, Offset.offset(0.0001))
+    }
+
+    @Test
+    fun `should count rent and costs of an opted-in flat as return when no cash account is named`() {
+        val last = rented(privateAsset("FLAT", category = "RE", included = true), null)
+
+        assertThat(last.marketValue).isEqualByComparingTo("1000")
+        assertThat(last.netContributions).isEqualByComparingTo("970")
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.03, Offset.offset(0.0001))
+    }
+
+    @Test
+    fun `should keep rent and costs of a flat outside growth as money in and out`() {
+        val last = rented(privateAsset("FLAT", category = "RE"), usdCashBalance)
+
+        assertThat(last.marketValue).isEqualByComparingTo("630")
+        assertThat(last.netContributions).isEqualByComparingTo("630")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should leave out rent and costs that touch nothing growth measures`() {
+        val last = rented(privateAsset("FLAT", category = "RE"), null)
+
+        assertThat(last.marketValue).isEqualByComparingTo("600")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should keep a salary and a tax on cash as money in and out`() {
+        givenTrns(
+            deposit(today.minusMonths(6), "1000"),
+            deposit(today.minusMonths(1), "300").copy(trnType = TrnType.INCOME, cashAsset = usdCashBalance),
+            deposit(today.minusMonths(1), "100").copy(trnType = TrnType.DEDUCTION, cashAsset = usdCashBalance)
+        )
+
+        val last = performanceService.calculate(portfolio, 12).data.series.last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("1200")
+        assertThat(last.netContributions).isEqualByComparingTo("1200")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+    }
+
+    /** An [amount] of income or cost recorded on [asset] a month ago, through [cashAsset] if any. */
+    private fun onHolding(
+        type: TrnType,
+        asset: Asset,
+        amount: String,
+        cashAsset: Asset?
+    ) = dividend(asset, today.minusMonths(1), amount).copy(
+        trnType = type,
+        quantity = BigDecimal(amount),
+        cashAsset = cashAsset,
+        cashAmount = if (type == TrnType.INCOME) BigDecimal(amount) else BigDecimal(amount).negate()
+    )
 
     private fun privateAsset(
         code: String,

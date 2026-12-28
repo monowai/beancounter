@@ -122,6 +122,7 @@ class PortfolioPriceBackfillService(
         private const val PORTFOLIO = "portfolio"
         private const val STATUS = "status"
 
+        /** Money that may pass in or out of a portfolio, so its day may be valued; svc-position decides. */
         fun isExternalCashFlow(trnType: TrnType): Boolean =
             trnType == TrnType.DEPOSIT ||
                 trnType == TrnType.WITHDRAWAL ||

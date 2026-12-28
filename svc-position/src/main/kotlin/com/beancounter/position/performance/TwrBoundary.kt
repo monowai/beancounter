@@ -31,9 +31,23 @@ class TwrBoundary {
     fun held(positions: Positions): List<Position> =
         positions.positions.values.filter { it.quantityValues.hasPosition() && !isExcluded(it.asset) }
 
+    /**
+     * Money entering or leaving the portfolio from outside, which breaks a TWR sub-period. BUY and
+     * SELL are internal (cash <-> equity) and don't. Income, an expense or a deduction is one when
+     * it is recorded on cash (a salary, a tax), or on an asset TWR leaves out and settled in cash it
+     * measures. On an asset it measures, it is what that asset earned or cost: return.
+     */
+    fun isExternalCashFlow(trn: Trn): Boolean =
+        when (trn.trnType) {
+            TrnType.DEPOSIT, TrnType.WITHDRAWAL -> true
+            TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION ->
+                cashUtils.isCash(trn.asset) || isExcludedCashLeg(trn)
+            else -> false
+        }
+
     /** A trn whose trade date must be a valuation date because it carries a flow. */
     fun isFlowEvent(trn: Trn): Boolean =
-        isExternalCashFlow(trn.trnType) ||
+        isExternalCashFlow(trn) ||
             (trn.trnType == TrnType.BALANCE && !isExcluded(trn.asset)) ||
             isExcludedCashLeg(trn) ||
             isSettledOutside(trn) ||
@@ -49,7 +63,7 @@ class TwrBoundary {
     fun isSettledOutside(trn: Trn): Boolean =
         trn.cashAsset == null &&
             TrnType.isCashImpacted(trn.trnType) &&
-            !isExternalCashFlow(trn.trnType) &&
+            !isExternalCashFlow(trn) &&
             !cashUtils.isCash(trn.asset) &&
             !isExcluded(trn.asset)
 
@@ -57,7 +71,7 @@ class TwrBoundary {
     fun isInKindTransfer(trn: Trn): Boolean =
         (trn.trnType == TrnType.ADD || trn.trnType == TrnType.REDUCE) && !isExcluded(trn.asset)
 
-    /** Money in for a buy, money out for sale proceeds or a dividend, in portfolio currency. */
+    /** Money in for a buy or a cost, money out for sale proceeds, a dividend or income, in portfolio currency. */
     fun settledOutsideFlow(
         trn: Trn,
         portfolio: Portfolio
@@ -92,16 +106,5 @@ class TwrBoundary {
         // Matches PrivateMarketDataProvider.ID in svc-data: single latest-price
         // row, no daily history.
         const val PRIVATE_MARKET = "PRIVATE"
-
-        /**
-         * External cash flows are money entering or leaving the portfolio from outside.
-         * These break TWR sub-periods. BUY/SELL are internal (cash <-> equity) and don't.
-         */
-        fun isExternalCashFlow(trnType: TrnType): Boolean =
-            trnType == TrnType.DEPOSIT ||
-                trnType == TrnType.WITHDRAWAL ||
-                trnType == TrnType.INCOME ||
-                trnType == TrnType.DEDUCTION ||
-                trnType == TrnType.EXPENSE
     }
 }

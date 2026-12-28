@@ -28,10 +28,10 @@ internal object UnbilledCsv {
     private val COLUMNS = listOf(DATE, DESCRIPTION, TYPE, STATUS, DEBIT, CREDIT)
     private val PAYMENTS = setOf("PAYMENT", "LOYALTY & REWARDS")
 
-    private val CURRENCY = Regex("""^[A-Z]{3}\b""")
+    private val CURRENCY = Regex("""^(?:${TransactionRow.CURRENCY})\b""")
 
     /** A charge made in another currency ends in it, "USD 2.18". */
-    private val FOREIGN = Regex("""\s+([A-Z]{3}) ([\d,]+\.\d+)$""")
+    private val FOREIGN = Regex("""\s+(${TransactionRow.CURRENCY}) ([\d,]+\.\d+)$""")
 
     /** Where a charge at home was made, which this file prints and the statement does not. */
     private val HOME = Regex("""(?:\s+SINGAPORE)?(?:\s+SGP?)+$""")

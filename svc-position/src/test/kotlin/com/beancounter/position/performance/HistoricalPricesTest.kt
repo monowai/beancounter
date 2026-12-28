@@ -72,6 +72,23 @@ class HistoricalPricesTest {
     }
 
     @Test
+    fun `should value from closes sent without their rows, each as traded on its date`() {
+        val day = valuationDate.toString()
+        val prices =
+            HistoricalPrices(
+                BulkPriceResponse(
+                    closes = mapOf(day to mapOf(listed.id to BigDecimal("30"))),
+                    splitFactors = mapOf(day to mapOf(listed.id to BigDecimal("4")))
+                ),
+                emptyMap(),
+                TwrBoundary()
+            )
+
+        assertThat(prices.on(valuationDate).unitValue(position(listed, averageCost = "20"), USD))
+            .isEqualByComparingTo("120")
+    }
+
+    @Test
     fun `should convert at the rate of the date`() {
         val prices = sgdPrices(valuationDate.minusDays(1) to "0.70", valuationDate to "0.75")
 

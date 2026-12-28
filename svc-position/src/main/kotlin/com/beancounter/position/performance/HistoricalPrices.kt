@@ -5,7 +5,6 @@ import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
-import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.CashUtils
@@ -15,10 +14,6 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.NavigableMap
 import java.util.TreeMap
-
-private fun MarketData.key(): String = "${asset.market.code}:${asset.code}"
-
-private fun Position.key(): String = "${asset.market.code}:${asset.code}"
 
 /**
  * One performance pass's prices and FX rates, pre-fetched for every valuation date
@@ -33,35 +28,20 @@ class HistoricalPrices(
     private val fxCache: Map<String, FxPairResults>,
     private val boundary: TwrBoundary
 ) {
-    /**
-     * The most recent [MarketData] per asset across every date in the pass.
-     * PRIVATE-market assets (off-market property, etc.) are stamped by
-     * PrivateMarketDataProvider with a single latest-price row and no daily
-     * history, so the per-date lookup only ever finds a row on that one date;
-     * every other valuation date needs this one.
-     * Zero is what that provider gives when it has no price, so it never hides an earlier one.
-     * Computed once per pass, not per date.
-     */
-    private val latestPriceIndex: Map<String, MarketData> =
-        buildMap {
-            for (marketData in prices.data.values
-                .flatten()
-                .filter { it.close.signum() > 0 }) {
-                val existing = get(marketData.key())
-                if (existing == null || marketData.priceDate.isAfter(existing.priceDate)) {
-                    put(marketData.key(), marketData)
-                }
-            }
-        }
+    /** By ISO date, then asset id. bc-data answers with whole rows until it knows to send closes alone. */
+    private val closes: Map<String, Map<String, BigDecimal>> =
+        prices.closes.ifEmpty { prices.toClosesOnly().closes }
 
     /**
-     * Each asset's price rows by the date they were asked for, so that a date without one can be given
-     * the last there was. Listed assets only: a PRIVATE one has [latestPriceIndex].
+     * Each asset's closes by the date they were asked for, so that a date without one can be given
+     * the last there was.
      */
-    private val history: Map<String, NavigableMap<LocalDate, MarketData>> by lazy {
-        val byAsset = mutableMapOf<String, NavigableMap<LocalDate, MarketData>>()
-        prices.data.forEach { (date, rows) ->
-            rows.forEach { byAsset.getOrPut(it.key()) { TreeMap() }[LocalDate.parse(date)] = it }
+    private val history: Map<String, NavigableMap<LocalDate, BigDecimal>> by lazy {
+        val byAsset = mutableMapOf<String, NavigableMap<LocalDate, BigDecimal>>()
+        closes.forEach { (date, onDate) ->
+            onDate.forEach { (assetId, close) ->
+                byAsset.getOrPut(assetId) { TreeMap() }[LocalDate.parse(date)] = close
+            }
         }
         byAsset
     }
@@ -69,25 +49,35 @@ class HistoricalPrices(
     /** Prices as they stood on [date]. */
     fun on(date: LocalDate): PricesOnDate {
         val dateStr = date.toString()
+        val onDate = closes[dateStr].orEmpty()
+        val factors = prices.splitFactors[dateStr].orEmpty()
+        // The close per share as held on the date, before any later split.
+        val asTraded = { assetId: String, close: BigDecimal? ->
+            factors[assetId]?.let { close?.multiply(it) } ?: close
+        }
         return PricesOnDate(
-            prices.data[dateStr].orEmpty().associate { it.key() to it.asTradedOn(dateStr) },
+            { id -> asTraded(id, onDate[id]) },
             fxCache[dateStr]?.rates.orEmpty(),
-            latestPriceIndex,
-            { key -> history[key]?.lowerEntry(date)?.value?.asTradedOn(dateStr) },
+            ::latestPrice,
+            { id -> asTraded(id, history[id]?.lowerEntry(date)?.value) },
             boundary
         )
     }
 
-    /** The close per share as held on [dateStr], before any later split. */
-    private fun MarketData.asTradedOn(dateStr: String): BigDecimal =
-        prices.splitFactors[dateStr]?.get(asset.id)?.let(close::multiply) ?: close
+    /**
+     * An asset's most recent close across every date in the pass. A PRIVATE asset (off-market property,
+     * etc.) gets a single latest-price row and no daily history, so every other valuation date needs
+     * this one. Zero is what its provider gives when it has no price, so it never hides an earlier one.
+     */
+    private fun latestPrice(assetId: String): BigDecimal? =
+        history[assetId]?.descendingMap()?.values?.firstOrNull { it.signum() > 0 }
 }
 
 /** One valuation date's prices and FX rates within a [HistoricalPrices] pass. */
 class PricesOnDate internal constructor(
-    private val closes: Map<String, BigDecimal>,
+    private val close: (String) -> BigDecimal?,
     private val rates: Map<IsoCurrencyPair, FxRate>,
-    private val latestPriceIndex: Map<String, MarketData>,
+    private val latestPrice: (String) -> BigDecimal?,
     private val lastKnownClose: (String) -> BigDecimal?,
     private val boundary: TwrBoundary
 ) {
@@ -124,7 +114,7 @@ class PricesOnDate internal constructor(
     private fun lastKnownValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? = (unitPriceOf(pos) ?: lastKnownClose(pos.key())) convertedAt rate(pos, currency)
+    ): BigDecimal? = (unitPriceOf(pos) ?: lastKnownClose(pos.asset.id)) convertedAt rate(pos, currency)
 
     /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).
@@ -172,14 +162,13 @@ class PricesOnDate internal constructor(
     /**
      * Close on the date, else a PRIVATE asset's latest known price: it only ever gets one row, stamped
      * today by PrivateMarketDataProvider, and is worth what it was last stated to be. Null when
-     * neither is known. A listed asset that closed at zero is worth nothing; see [latestPriceIndex] for
-     * a PRIVATE one.
+     * neither is known. A listed asset that closed at zero is worth nothing; see [latestPrice] for a
+     * PRIVATE one.
      */
     private fun unitPrice(pos: Position): BigDecimal? {
-        val key = pos.key()
-        val onDate = closes[key]
+        val onDate = close(pos.asset.id)
         return if (pos.asset.market.code == TwrBoundary.PRIVATE_MARKET) {
-            onDate?.takeIf { it.signum() > 0 } ?: latestPriceIndex[key]?.close
+            onDate?.takeIf { it.signum() > 0 } ?: latestPrice(pos.asset.id)
         } else {
             onDate
         }

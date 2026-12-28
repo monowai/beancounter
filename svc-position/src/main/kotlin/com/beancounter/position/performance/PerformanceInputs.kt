@@ -153,7 +153,7 @@ class PerformanceInputs(
         token: String
     ): BulkPriceResponse {
         if (assets.isEmpty()) return BulkPriceResponse()
-        val request = BulkPriceRequest(dates.map { it.toString() }, assets, splits)
+        val request = BulkPriceRequest(dates.map { it.toString() }, assets, splits, closesOnly = true)
         return priceService.getBulkPrices(request, token)
     }
 

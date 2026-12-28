@@ -214,19 +214,15 @@ class PriceHistoryReader(
     }
 
     /**
-     * Find the latest entry with `priceDate <= target` in an ascending-sorted series.
-     * Linear scan from the end — series is typically short (the FALLBACK_LOOKBACK_DAYS
-     * window keeps it bounded) so a binary-search complication isn't worth it.
+     * The latest entry with `priceDate <= target` in an ascending-sorted series. A chart asks for
+     * hundreds of dates over years of rows, so each is searched for rather than scanned to.
      */
     private fun nearestOnOrBefore(
         seriesAsc: List<MarketData>,
         target: LocalDate
     ): MarketData? {
-        for (i in seriesAsc.indices.reversed()) {
-            val md = seriesAsc[i]
-            if (!md.priceDate.isAfter(target)) return md
-        }
-        return null
+        val firstAfter = seriesAsc.binarySearch { if (it.priceDate.isAfter(target)) 1 else -1 }.inv()
+        return seriesAsc.getOrNull(firstAfter - 1)
     }
 
     /**

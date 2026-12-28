@@ -137,6 +137,35 @@ class PriceRequestUnresolvedAssetTest {
     }
 
     @Test
+    fun `should answer with the closes alone when that is all that is asked for`() {
+        val asset = bcMvcHelper.asset(AssetRequest(AssetInput.toCash(USD, "CLOSES-ONLY-CASH")))
+        val priceDate = LocalDate.now()
+        marketDataRepo.save(MarketData(asset = asset, priceDate = priceDate, close = BigDecimal("1.23")))
+        val request =
+            BulkPriceRequest(
+                dates = listOf(priceDate.toString()),
+                assets = listOf(PriceAsset(assetId = asset.id)),
+                closesOnly = true
+            )
+
+        val json =
+            mockMvc
+                .perform(
+                    MockMvcRequestBuilders
+                        .post("/prices/bulk")
+                        .with(SecurityMockMvcRequestPostProcessors.jwt().jwt(bcMvcHelper.token))
+                        .content(objectMapper.writeValueAsBytes(request))
+                        .contentType(MediaType.APPLICATION_JSON)
+                ).andExpect(MockMvcResultMatchers.status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        val response = objectMapper.readValue(json, BulkPriceResponse::class.java)
+        assertThat(response.closes.getValue(priceDate.toString()).getValue(asset.id)).isEqualByComparingTo("1.23")
+        assertThat(response.data).isEmpty()
+    }
+
+    @Test
     fun `should price the resolvable assets when one market code is unknown`() {
         // Real, resolvable CASH-market asset — priced synthetically by CashProviderService,
         // no external provider call required.

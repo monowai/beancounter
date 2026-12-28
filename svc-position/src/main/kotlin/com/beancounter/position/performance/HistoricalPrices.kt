@@ -3,7 +3,6 @@ package com.beancounter.position.performance
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.model.Currency
-import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -46,6 +45,15 @@ class HistoricalPrices(
         byAsset
     }
 
+    /** Each pair's rates by date, for a date without one. */
+    private val rateHistory: Map<IsoCurrencyPair, NavigableMap<LocalDate, BigDecimal>> by lazy {
+        val byPair = mutableMapOf<IsoCurrencyPair, NavigableMap<LocalDate, BigDecimal>>()
+        fxCache.forEach { (date, onDate) ->
+            onDate.rates.forEach { (pair, fx) -> byPair.getOrPut(pair) { TreeMap() }[LocalDate.parse(date)] = fx.rate }
+        }
+        byPair
+    }
+
     /** Prices as they stood on [date]. */
     fun on(date: LocalDate): PricesOnDate {
         val dateStr = date.toString()
@@ -57,9 +65,12 @@ class HistoricalPrices(
         }
         return PricesOnDate(
             { id -> asTraded(id, onDate[id]) },
-            fxCache[dateStr]?.rates.orEmpty(),
+            { pair -> fxCache[dateStr]?.rates?.get(pair)?.rate },
             ::latestPrice,
-            { id -> asTraded(id, history[id]?.lowerEntry(date)?.value) },
+            LastKnown(
+                { id -> asTraded(id, history[id]?.lowerEntry(date)?.value) },
+                { pair -> rateHistory[pair]?.lowerEntry(date)?.value }
+            ),
             boundary
         )
     }
@@ -73,12 +84,18 @@ class HistoricalPrices(
         history[assetId]?.descendingMap()?.values?.firstOrNull { it.signum() > 0 }
 }
 
+/** The last close and rate before a date, for growth over a day that has none. */
+internal class LastKnown(
+    val close: (String) -> BigDecimal?,
+    val rate: (IsoCurrencyPair) -> BigDecimal?
+)
+
 /** One valuation date's prices and FX rates within a [HistoricalPrices] pass. */
 class PricesOnDate internal constructor(
     private val close: (String) -> BigDecimal?,
-    private val rates: Map<IsoCurrencyPair, FxRate>,
+    private val rateOf: (IsoCurrencyPair) -> BigDecimal?,
     private val latestPrice: (String) -> BigDecimal?,
-    private val lastKnownClose: (String) -> BigDecimal?,
+    private val lastKnown: LastKnown,
     private val boundary: TwrBoundary
 ) {
     private val cashUtils = CashUtils()
@@ -99,8 +116,8 @@ class PricesOnDate internal constructor(
             .sumKnown()
 
     /**
-     * [marketValue] with a holding that has no price that day at its own last known one. Null when one
-     * never had a price, or has no rate.
+     * [marketValue] with a holding that has no price or rate that day at its own last known one. Null when
+     * one never had either.
      */
     fun growthValue(
         positions: Positions,
@@ -114,7 +131,9 @@ class PricesOnDate internal constructor(
     private fun lastKnownValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? = (unitPriceOf(pos) ?: lastKnownClose(pos.asset.id)) convertedAt rate(pos, currency)
+    ): BigDecimal? =
+        (unitPriceOf(pos) ?: lastKnown.close(pos.asset.id)) convertedAt
+            rate(pos, currency) { rateOf(it) ?: lastKnown.rate(it) }
 
     /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).
@@ -124,7 +143,7 @@ class PricesOnDate internal constructor(
     fun unitValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? = unitPriceOf(pos) convertedAt rate(pos, currency)
+    ): BigDecimal? = unitPriceOf(pos) convertedAt rate(pos, currency, rateOf)
 
     /**
      * What one unit of [pos] moved in or out at: its value at its last known price, or, when it never had
@@ -149,13 +168,14 @@ class PricesOnDate internal constructor(
 
     private fun rate(
         pos: Position,
-        currency: Currency
+        currency: Currency,
+        from: (IsoCurrencyPair) -> BigDecimal?
     ): BigDecimal? {
         val tradeCcy = pos.moneyValues[Position.In.TRADE]?.currency ?: pos.asset.market.currency
         return if (tradeCcy.code == currency.code) {
             BigDecimal.ONE
         } else {
-            rates[IsoCurrencyPair(tradeCcy.code, currency.code)]?.rate
+            from(IsoCurrencyPair(tradeCcy.code, currency.code))
         }
     }
 

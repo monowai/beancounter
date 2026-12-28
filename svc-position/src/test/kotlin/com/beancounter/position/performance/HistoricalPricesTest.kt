@@ -72,6 +72,25 @@ class HistoricalPricesTest {
     }
 
     @Test
+    fun `should take growth over a day without a rate at the last known one, and never a later one`() {
+        val held = Positions(portfolio).apply { add(position(sgdListed, averageCost = "20")) }
+        val before = sgdPrices(valuationDate.minusDays(1) to "0.70", valuationDate.plusDays(1) to "0.80")
+        val onlyAfter = sgdPrices(valuationDate.plusDays(1) to "0.80")
+
+        assertThat(before.on(valuationDate).marketValue(held, USD)).isNull()
+        assertThat(before.on(valuationDate).growthValue(held, USD))
+            .isEqualByComparingTo(
+                BigDecimal("14").multiply(
+                    held.positions.values
+                        .single()
+                        .quantityValues
+                        .getTotal()
+                )
+            )
+        assertThat(onlyAfter.on(valuationDate).growthValue(held, USD)).isNull()
+    }
+
+    @Test
     fun `should value from closes sent without their rows, each as traded on its date`() {
         val day = valuationDate.toString()
         val prices =

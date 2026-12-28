@@ -205,6 +205,16 @@ class PositionValuationServiceTest {
         verify(irrCalculator, times(3)).calculate(any())
     }
 
+    @Test
+    fun `should name the held assets no price was found for`() {
+        val held = TestHelpers.createTestPosition(TestHelpers.createTestAsset("AAPL", US.code), portfolio)
+        val sold = TestHelpers.createTestPosition(TestHelpers.createTestAsset("SOLD", US.code), portfolio)
+        held.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
+
+        assertThat(valueWithoutPrices(held).unpriced).containsExactly(held.asset)
+        assertThat(valueWithoutPrices(sold).unpriced).isEmpty()
+    }
+
     private fun valueWithoutPrices(position: Position): Positions {
         whenever(tokenService.bearerToken).thenReturn("Token Value")
         whenever(fxUtils.buildRequest(any(), any())).thenReturn(FxRequest())

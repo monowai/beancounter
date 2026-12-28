@@ -49,13 +49,19 @@ class ValuationService
             valuationDate: String
         ): PositionResponse = PositionResponse(portfolioPositions.of(portfolio, valuationDate))
 
+        /** The one place a portfolio's value is published: its positions come from its own transactions. */
         override fun getPositions(
             portfolio: Portfolio,
             valuationDate: String,
             value: Boolean
         ): PositionResponse {
             val positions = portfolioPositions.of(portfolio, valuationDate)
-            return if (value) value(positions) else PositionResponse(positions)
+            if (!value || !positions.hasPositions()) {
+                return PositionResponse(positions)
+            }
+            val valued = valued(positions, live = false)
+            marketValueUpdateProducer.publish(valued)
+            return PositionResponse(valued)
         }
 
         /**
@@ -103,14 +109,7 @@ class ValuationService
             }
         }
 
-        override fun value(positions: Positions): PositionResponse {
-            if (!positions.hasPositions()) {
-                return PositionResponse(positions)
-            }
-            val valued = valued(positions, live = false)
-            marketValueUpdateProducer.publish(valued)
-            return PositionResponse(valued)
-        }
+        override fun value(positions: Positions): PositionResponse = PositionResponse(valued(positions, live = false))
 
         /** [positions] at market prices, or at live (delayed) quotes when [live]. */
         private fun valued(

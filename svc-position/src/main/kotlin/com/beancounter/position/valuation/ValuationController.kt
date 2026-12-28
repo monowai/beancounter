@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
 /**
- * Still thinking on this.
+ * Values the positions it is sent, and stores nothing.
  *
  * @author mikeh
  * @since 2019-02-01

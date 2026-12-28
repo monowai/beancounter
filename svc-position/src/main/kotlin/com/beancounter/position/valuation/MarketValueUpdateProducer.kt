@@ -29,14 +29,24 @@ class MarketValueUpdateProducer(
 
     /**
      * Publishes [valued]'s market value when it is today's valuation; a historical
-     * one is never published. Only a single portfolio's closing valuation reaches
-     * here: an aggregate belongs to no portfolio, and a live (delayed-quote)
-     * valuation is display only.
+     * one is never published, nor one with a holding no price was found for: the value
+     * stored before stays, with its date. Only a single portfolio's closing valuation,
+     * built from its own transactions, reaches here: an aggregate belongs to no
+     * portfolio, a live (delayed-quote) valuation is display only, and positions sent
+     * by a caller are not known to be the portfolio's.
      *
      * Market value is sent in portfolio.base currency; the frontend converts for display.
      */
     fun publish(valued: Positions) {
         if (!dateUtils.isToday(valued.asAt)) return
+        if (valued.unpriced.isNotEmpty()) {
+            log.warn(
+                "Market value of portfolio {} not updated, no price for: {}",
+                valued.portfolio.code,
+                valued.unpriced.map { it.code }
+            )
+            return
+        }
         // Best effort, like the send: a payload that cannot be built never fails the valuation.
         runCatching { payload(valued) }
             .onSuccess(::sendMessage)

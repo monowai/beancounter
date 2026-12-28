@@ -135,8 +135,35 @@ class ValuationServiceTest {
         SecurityContextHolder.clearContext()
     }
 
+    /** A valuation of a portfolio whose transactions build [holdings]. */
+    private fun valueHoldings(holdings: Positions): PositionResponse {
+        whenever(trnService.query(any<Portfolio>(), any<String>())).thenReturn(TrnResponse(emptyList()))
+        whenever(positionService.build(any(), any())).thenReturn(PositionResponse(holdings))
+        return valuationService.getPositions(holdings.portfolio, holdings.asAt, value = true)
+    }
+
     @Test
-    fun `value should send zero market value when all positions have zero quantity`() {
+    fun `should publish a value for positions built from transactions, not for positions handed in`() {
+        val positions = Positions(portfolio)
+        positions.asAt = DateUtils.TODAY
+        val position = Position(TestHelpers.createTestAsset("HELD_ASSET", "US"), portfolio)
+        position.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
+        positions.add(position)
+        whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
+
+        val handedIn = valuationService.value(positions)
+
+        assertThat(handedIn.data).isEqualTo(positions)
+        verify(positionValuationService).value(any(), any(), any())
+        verify(marketValueUpdateProducer, never()).publish(any())
+
+        valueHoldings(positions)
+
+        verify(marketValueUpdateProducer).publish(positions)
+    }
+
+    @Test
+    fun `valuing holdings should send zero market value when all positions have zero quantity`() {
         // Given - a portfolio where all positions are sold (zero quantity)
         // This simulates the USX scenario where prices aren't fetched for zero-qty positions
         val positions = Positions(portfolio)
@@ -153,7 +180,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        val result = valuationService.value(positions)
+        val result = valueHoldings(positions)
 
         // Then - should return successfully and send market value update with 0
         assertThat(result).isNotNull
@@ -163,7 +190,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send market value update when totals are set`() {
+    fun `valuing holdings should send market value update when totals are set`() {
         // Given - a portfolio with valued positions that have totals
         val positions = Positions(portfolio)
         positions.asAt = DateUtils.TODAY
@@ -189,7 +216,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        val result = valuationService.value(positions)
+        val result = valueHoldings(positions)
 
         // Then - should return successfully and send market value update
         assertThat(result).isNotNull
@@ -1186,7 +1213,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should not send market value update for historical dates`() {
+    fun `valuing holdings should not send market value update for historical dates`() {
         // Given - a portfolio valued at a historical date
         val positions = Positions(portfolio)
         positions.asAt = "2024-01-15" // Historical date
@@ -1203,7 +1230,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        val result = valuationService.value(positions)
+        val result = valueHoldings(positions)
 
         // Then - should NOT send market value update for historical dates
         verify(marketValueUpdateProducer, never()).sendMessage(any())
@@ -1275,7 +1302,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send market value in BASE currency not PORTFOLIO currency`() {
+    fun `valuing holdings should send market value in BASE currency not PORTFOLIO currency`() {
         // Given - a portfolio with different currency (GBP) and base (USD)
         // This simulates a user with USD base currency holding a GBP-denominated portfolio
         val gbpCurrency = Currency("GBP")
@@ -1312,7 +1339,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        valuationService.value(positions)
+        valueHoldings(positions)
 
         // Then - the market value update should use BASE currency values (USD), not PORTFOLIO (GBP)
         verify(marketValueUpdateProducer).sendMessage(capture(portfolioCaptor))
@@ -1330,7 +1357,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send gainOnDay summed from all positions in BASE currency`() {
+    fun `valuing holdings should send gainOnDay summed from all positions in BASE currency`() {
         // Given - a portfolio with multiple positions each having gainOnDay
         val positions = Positions(portfolio)
         positions.asAt = DateUtils.TODAY
@@ -1365,7 +1392,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        valuationService.value(positions)
+        valueHoldings(positions)
 
         // Then - gainOnDay should be sum of all positions (150 + -50 = 100)
         verify(marketValueUpdateProducer).sendMessage(capture(portfolioCaptor))
@@ -1377,7 +1404,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send assetClassification breakdown by effectiveReportCategory`() {
+    fun `valuing holdings should send assetClassification breakdown by effectiveReportCategory`() {
         // Given - a portfolio with positions in different asset categories
         val positions = Positions(portfolio)
         positions.asAt = DateUtils.TODAY
@@ -1423,7 +1450,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        valuationService.value(positions)
+        valueHoldings(positions)
 
         // Then - assetClassification should group by category
         verify(marketValueUpdateProducer).sendMessage(capture(portfolioCaptor))
@@ -1441,7 +1468,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send zero gainOnDay when positions have no gainOnDay set`() {
+    fun `valuing holdings should send zero gainOnDay when positions have no gainOnDay set`() {
         // Given - a portfolio with positions that have no gainOnDay
         val positions = Positions(portfolio)
         positions.asAt = DateUtils.TODAY
@@ -1459,7 +1486,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        valuationService.value(positions)
+        valueHoldings(positions)
 
         // Then - gainOnDay should be zero
         verify(marketValueUpdateProducer).sendMessage(capture(portfolioCaptor))
@@ -1471,7 +1498,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send valuedAt as today when asAt is today`() {
+    fun `valuing holdings should send valuedAt as today when asAt is today`() {
         // Given - a portfolio valued "today"
         val positions = Positions(portfolio)
         positions.asAt = DateUtils.TODAY
@@ -1488,7 +1515,7 @@ class ValuationServiceTest {
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
         // When
-        valuationService.value(positions)
+        valueHoldings(positions)
 
         // Then - valuedAt should be today's date
         verify(marketValueUpdateProducer).sendMessage(capture(portfolioCaptor))
@@ -1500,7 +1527,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `value should send valuedAt as specified date for historical valuations`() {
+    fun `valuing holdings should send valuedAt as specified date for historical valuations`() {
         // Given - a portfolio valued at a historical date
         val historicalDate = "2024-06-15"
         val positions = Positions(portfolio)
@@ -1517,9 +1544,9 @@ class ValuationServiceTest {
 
         whenever(positionValuationService.value(any(), any(), any())).thenReturn(positions)
 
-        // When - note: we call value() but historical dates don't trigger market value updates
+        // When - note: historical dates don't trigger market value updates
         // So we test the parseValuationDate logic indirectly
-        valuationService.value(positions)
+        valueHoldings(positions)
 
         // Then - historical dates don't send market value updates, so we verify no message sent
         verify(marketValueUpdateProducer, never()).sendMessage(any())

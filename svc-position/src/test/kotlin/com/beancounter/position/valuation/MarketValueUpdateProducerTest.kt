@@ -89,6 +89,17 @@ class MarketValueUpdateProducerTest {
     }
 
     @Test
+    fun `should not send a value that leaves out a holding without a price`() {
+        val positions = Positions(testPortfolio)
+        positions.setTotal(Position.In.BASE, Totals(testPortfolio.base, marketValue = BigDecimal.TEN))
+        positions.unpriced = listOf(TestHelpers.createTestAsset("NO_PRICE", "US"))
+
+        marketValueUpdateProducer.publish(positions)
+
+        verify(streamBridge, never()).send(any(), any<Message<*>>())
+    }
+
+    @Test
     fun `should send a return bc-data has no room for as unknown, not lose the update`() {
         val positions = Positions(testPortfolio)
         positions.setTotal(Position.In.BASE, Totals(testPortfolio.base, irr = BigDecimal("2.1E+12")))

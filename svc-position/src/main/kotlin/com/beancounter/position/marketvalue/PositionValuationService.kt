@@ -4,6 +4,7 @@ import com.beancounter.common.contracts.BulkClassificationResponse
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.input.AssetInput
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.MoneyValues
@@ -11,6 +12,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.telemetry.runBlockingTraced
+import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.irr.PooledReturns
@@ -21,6 +23,14 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 private fun Positions.totalsFor(key: Position.In): Totals = requireNotNull(totals[key]) { "Missing totals for $key" }
+
+private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> {
+    val priced = prices.data.map { toKey(it.asset) }.toSet()
+    return positions.values
+        .filter { it.quantityValues.hasPosition() }
+        .map { it.asset }
+        .filterNot { toKey(it) in priced }
+}
 
 /**
  * Value the positions.
@@ -93,6 +103,8 @@ class PositionValuationService(
                 positions.asAt
             )
         }
+
+        positions.unpriced = positions.heldWithoutPrice(priceResponse)
 
         // Ensure gains are calculated for ALL positions, including those without market data
         // (e.g., closed positions where quantity = 0)

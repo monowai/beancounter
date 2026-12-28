@@ -31,7 +31,9 @@ import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DeductionBehaviour
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
+import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.FxBuyBehaviour
+import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
@@ -78,6 +80,8 @@ class FirstEngine {
                     DepositBehaviour(cashAccumulator),
                     WithdrawalBehaviour(cashAccumulator),
                     DeductionBehaviour(cashAccumulator),
+                    IncomeBehaviour(),
+                    ExpenseBehaviour(),
                     FxBuyBehaviour(currencyResolver)
                 )
             )

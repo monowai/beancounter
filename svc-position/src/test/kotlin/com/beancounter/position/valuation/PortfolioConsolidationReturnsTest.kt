@@ -20,6 +20,7 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -58,8 +59,10 @@ class PortfolioConsolidationReturnsTest {
                 tradeBaseRate = BigDecimal("1.50"),
                 portfolio = source
             )
+        val expense = trn.copy(trnType = TrnType.EXPENSE, tradeDate = bought.plusDays(1), tradeAmount = BigDecimal("20"))
         val positions = Positions(source)
-        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour()))).accumulate(trn, positions)
+        val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), ExpenseBehaviour())))
+        listOf(trn, expense).forEach { accumulator.accumulate(it, positions) }
         val consolidation =
             PortfolioConsolidation(
                 mock<FxService> { on { getRates(any(), any()) } doReturn FxResponse(FxPairResults(spot)) },
@@ -74,7 +77,7 @@ class PortfolioConsolidationReturnsTest {
     }
 
     private fun Position.portfolioView() =
-        getMoneyValues(Position.In.PORTFOLIO).costBasis to cashFlowsIn(Position.In.PORTFOLIO).cashFlows.single()
+        getMoneyValues(Position.In.PORTFOLIO).costBasis to cashFlowsIn(Position.In.PORTFOLIO).cashFlows.first()
 
     @Test
     fun `should report in the base currency at the rate of the trade's day`() {
@@ -98,5 +101,11 @@ class PortfolioConsolidationReturnsTest {
 
         assertThat(cost).isEqualByComparingTo("840")
         assertThat(flow).isEqualTo(CashFlow(-840.0, bought))
+    }
+
+    @Test
+    fun `should add up what holding it cost at the rate of the day it was paid`() {
+        assertThat(consolidated(NZD).getMoneyValues(Position.In.PORTFOLIO).expenses).isEqualByComparingTo("30")
+        assertThat(consolidated(Currency("GBP")).getMoneyValues(Position.In.PORTFOLIO).expenses).isEqualByComparingTo("16.8")
     }
 }

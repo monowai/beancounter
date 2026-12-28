@@ -15,6 +15,8 @@ data class MoneyValues(
 ) {
     @get:Money
     var dividends: BigDecimal = BigDecimal.ZERO
+
+    /** Costs of holding this, recorded on it as an EXPENSE or DEDUCTION; they lower [totalGain]. */
     @get:Money
     var expenses: BigDecimal = BigDecimal.ZERO
 
@@ -58,6 +60,8 @@ data class MoneyValues(
     var realisedGain: BigDecimal = BigDecimal.ZERO
     @get:Money
     var unrealisedGain: BigDecimal = BigDecimal.ZERO
+
+    /** [realisedGain] + [unrealisedGain] + [dividends] - [expenses]. */
     @get:Money
     var totalGain: BigDecimal = BigDecimal.ZERO
     @get:Money

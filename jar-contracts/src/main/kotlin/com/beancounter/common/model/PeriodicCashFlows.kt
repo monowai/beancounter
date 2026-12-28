@@ -12,7 +12,7 @@ import java.util.SortedMap
  * dividend, income or expense keeps the sign it was recorded with, so a reversal counts against
  * the original.
  */
-private val Trn.returned: BigDecimal
+val Trn.returned: BigDecimal
     get() =
         when (trnType) {
             TrnType.SPLIT, TrnType.BALANCE, TrnType.IGNORE -> BigDecimal.ZERO

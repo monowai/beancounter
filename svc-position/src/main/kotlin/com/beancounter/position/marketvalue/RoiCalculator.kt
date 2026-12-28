@@ -8,10 +8,10 @@ private const val ROI_SCALE = 6
 
 /**
  * Provides functionality to calculate the Return on Investment (ROI) for financial positions.
- * This class calculates ROI based on the market value, cost basis, and dividends of an investment.
+ * This class calculates ROI based on the total gain and the purchases of an investment.
  *
- * <p>The ROI is the total return (realised gain + unrealised gain + dividends) expressed as a
- * ratio of the total capital deployed over the life of the position. This is a money-weighted
+ * <p>The ROI is the total return (realised gain + unrealised gain + dividends - expenses) expressed as
+ * a ratio of the total capital deployed over the life of the position. This is a money-weighted
  * "total return on cost" and pairs with the annualised IRR reported alongside it.</p>
  *
  * <p>Method {@code calculateROI}:

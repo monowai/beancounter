@@ -159,7 +159,7 @@ class PositionValuationService(
      * Calculates gains (unrealisedGain and totalGain) for all positions.
      *
      * This ensures that positions without market data (e.g., closed positions with quantity=0)
-     * have their totalGain correctly calculated as: unrealisedGain + dividends + realisedGain.
+     * have their totalGain correctly calculated as: unrealisedGain + dividends + realisedGain - expenses.
      *
      * For positions that already went through MarketValue.value() -> Gains.value(),
      * this will recalculate with the same formula, producing the same result.

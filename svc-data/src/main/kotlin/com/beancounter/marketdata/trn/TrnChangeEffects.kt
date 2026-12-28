@@ -54,11 +54,16 @@ class TrnChangeEffects(
 
     /**
      * Refused (403) unless the caller may change every portfolio that holds a cash leg of [trns]: a
-     * leg moves with its transaction. Asked before the first of them is changed.
+     * leg moves with its transaction. [edited] is one of them as it is about to be saved: the
+     * portfolio its new cash goes to is asked for too. Asked before the first of them is changed.
      */
-    fun requireWriteToCashLegs(trns: Collection<Trn>) {
-        val portfolios = trns.flatMap { cashLegs(it).legs }.map { it.portfolio }.distinctBy { it.id }
-        if (!portfolios.all(portfolioAccessControl::canWrite)) {
+    fun requireWriteToCashLegs(
+        trns: Collection<Trn>,
+        edited: Trn? = null
+    ) {
+        val holding = trns.flatMap { cashLegs(it).legs }.map { it.portfolio }
+        val receiving = edited?.let(cashAutoSettleService::postsTo)
+        if (!(holding + listOfNotNull(receiving)).distinctBy { it.id }.all(portfolioAccessControl::canWrite)) {
             throw ForbiddenException("Cash of this transaction is in a portfolio you cannot change")
         }
     }
@@ -68,10 +73,13 @@ class TrnChangeEffects(
 
     /**
      * Delete [trn]'s auto-settled cash legs and return them, for the caller to invalidate
-     * (see [CashAutoSettleService.removeSiblings]). Refused (403) when there are legs to delete
-     * and the caller lacks write access to [trn]'s portfolio or to a portfolio holding one of them.
+     * (see [CashAutoSettleService.removeSiblings]). Refused (403) as [requireWriteToCashLegs]
+     * says. The caller has checked [trn]'s own portfolio.
      */
-    fun dropCashLegs(trn: Trn): CashLegs = cashAutoSettleService.removeSiblings(trn, portfolioAccessControl::canWrite)
+    fun dropCashLegs(trn: Trn): CashLegs {
+        requireWriteToCashLegs(listOf(trn))
+        return cashAutoSettleService.removeSiblings(trn)
+    }
 
     /**
      * Invalidate [portfolioId] from the earliest trade date in [trns], then each other

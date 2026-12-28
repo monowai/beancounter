@@ -112,12 +112,14 @@ class TrnService(
     /**
      * Delete one trn and surface its auto-settled siblings (without cascading).
      * The UI uses [TrnDeleteResponse.siblings] to prompt the user before
-     * issuing follow-up DELETEs for the W+D cash legs.
+     * issuing follow-up DELETEs for the W+D cash legs. Refused (403) while one of them is in a
+     * portfolio the caller may not change: the trade would leave cash there they cannot clear.
      */
     fun deleteWithSiblings(trnId: String): TrnDeleteResponse {
         val parent = trnRepository.getOrThrow(trnId)
         writablePortfolios.check(parent.portfolio, "Transaction not found: $trnId")
         refusePayslipLeg(parent)
+        trnChangeEffects.requireWriteToCashLegs(listOf(parent))
         val (siblings, warnings) = trnChangeEffects.cashLegs(parent)
         trnRepository.delete(parent)
         trnChangeEffects.invalidate(parent.portfolio.id, parent.tradeDate)
@@ -146,8 +148,9 @@ class TrnService(
     }
 
     /**
-     * Update [existing] from [trnInput]. It runs no access check: the caller must have found
-     * [existing] within [portfolio], so it stays internal to this module.
+     * Update [existing] from [trnInput]. It does not check access to [portfolio]: the caller must
+     * have found [existing] within it, so it stays internal to this module. The edit is refused
+     * (403) unless every portfolio its cash legs are in, or go to, may be changed.
      */
     internal fun patch(
         portfolio: Portfolio,
@@ -161,6 +164,7 @@ class TrnService(
                 trnInput,
                 existing
             )
+        trnChangeEffects.requireWriteToCashLegs(listOf(before), trn)
         trnRepository.save(trn)
         // Re-sync the compensating cash transfer to the edited values — reconcile
         // deletes any stale pair and re-posts so the legs track the new

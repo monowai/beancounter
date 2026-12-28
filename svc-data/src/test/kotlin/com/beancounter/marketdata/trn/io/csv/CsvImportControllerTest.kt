@@ -7,6 +7,9 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.BrokerInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareAccessLevel
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -18,6 +21,8 @@ import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
+import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.utils.BcMvcHelper
 import com.beancounter.marketdata.utils.RegistrationUtils
@@ -63,6 +68,12 @@ internal class CsvImportControllerTest {
 
     @Autowired
     private lateinit var trnRepository: TrnRepository
+
+    @Autowired
+    private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
 
     @Autowired
     private lateinit var enrichmentFactory: EnrichmentFactory
@@ -251,6 +262,41 @@ internal class CsvImportControllerTest {
             .andExpect(jsonPath("$.data.recorded").value(3))
 
         assertThat(trnsOf(portfolio)).hasSize(3)
+    }
+
+    @Test
+    fun `should not import a row again when its cash is in a portfolio the caller can no longer change`() {
+        val funding =
+            BcMvcHelper(mockMvc, user("funder"))
+                .portfolio(PortfolioInput(code = "CSV-FUNDER", name = "Funding", currency = USD.code))
+        val portfolio = portfolioRepository.save(portfolio("CSV-FUNDED").copy(cashPortfolioId = funding.id))
+        val share =
+            portfolioShareRepository.save(
+                PortfolioShare(
+                    portfolio = funding,
+                    sharedWith = portfolio.owner,
+                    createdBy = funding.owner,
+                    accessLevel = ShareAccessLevel.FULL,
+                    status = ShareStatus.ACTIVE
+                )
+            )
+        val bought = bcRow(callerId = "FUNDED-1").toMutableList()
+        bought[bcHeaders.indexOf("CashAmount")] = "-500"
+        val import =
+            request(
+                portfolio,
+                record = true,
+                csvRows = listOf(bought),
+                csvMapping = null,
+                csvHeaders = bcHeaders
+            )
+        post(import).andExpect(status().isOk)
+        val leg = trnsOf(funding).single().id
+
+        portfolioShareRepository.save(share.copy(status = ShareStatus.REVOKED))
+
+        post(import).andExpect(status().isForbidden)
+        assertThat(trnsOf(funding).map { it.id }).containsExactly(leg)
     }
 
     @Test

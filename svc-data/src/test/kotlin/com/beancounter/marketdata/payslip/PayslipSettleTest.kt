@@ -615,6 +615,7 @@ class PayslipSettleTest {
     ) {
         private val funded = funded(name)
         val payee: Payee = funded.first
+        val fundingCode = funded.second.code
         val viewer = Payee("$name-viewer")
         val payslip: JsonNode = payee.scheduled(payDate).also { settle(payee, it) }
         val swept: List<String> = swept(payee, funded.second, payDate)
@@ -698,7 +699,8 @@ class PayslipSettleTest {
         )
         shared.assertUntouched()
 
-        call(delete(path(shared.payslip)), shared.viewer.token, status().isForbidden)
+        val refusal = call(delete(path(shared.payslip)), shared.viewer.token, status().isForbidden)
+        assertThat(refusal.path("detail").asString()).isNotBlank().doesNotContain(shared.fundingCode)
         shared.assertUntouched()
     }
 

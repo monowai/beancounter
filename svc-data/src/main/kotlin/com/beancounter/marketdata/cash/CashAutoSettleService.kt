@@ -1,7 +1,6 @@
 package com.beancounter.marketdata.cash
 
 import com.beancounter.common.contracts.TrnRequest
-import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
@@ -212,24 +211,18 @@ class CashAutoSettleService(
      * while it was INCOME, and as a DEPOSIT it does not auto-settle. Removing
      * them returns the cash to the parent's portfolio.
      *
-     * Deleting needs write access to the parent's portfolio and to every portfolio holding a leg,
-     * the funding portfolio included: [mayWrite] answers for the caller, and when it refuses any
-     * of them nothing is deleted and [ForbiddenException] is thrown. Callers have
-     * checked the parent's portfolio alone, so the check sits with the delete.
+     * It asks for no access: [com.beancounter.marketdata.trn.TrnChangeEffects.dropCashLegs] does.
      */
-    fun removeSiblings(
-        parent: Trn,
-        mayWrite: (Portfolio) -> Boolean
-    ): CashLegs {
+    fun removeSiblings(parent: Trn): CashLegs {
         val found = tradeCashLegs.of(parent)
-        val siblings = found.legs
-        if (siblings.isEmpty()) return found
-        val refused = (listOf(parent.portfolio) + siblings.map { it.portfolio }).firstOrNull { !mayWrite(it) }
-        if (refused != null) {
-            throw ForbiddenException("You cannot change portfolio ${refused.code}")
-        }
-        trnRepository.deleteAll(siblings)
+        if (found.legs.isNotEmpty()) trnRepository.deleteAll(found.legs)
         return found
+    }
+
+    /** The funding portfolio a write of [trade] would post a cash leg to, null when it would post none. */
+    fun postsTo(trade: Trn): Portfolio? {
+        if (trade.cashAsset == null || trade.cashAmount.signum() == 0) return null
+        return fundingPortfolioId(trade)?.let { fundingPortfolios.find(it, trade.portfolio.owner) }
     }
 
     /**

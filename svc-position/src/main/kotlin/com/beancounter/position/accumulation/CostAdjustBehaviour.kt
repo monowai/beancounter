@@ -22,6 +22,7 @@ import java.math.BigDecimal
  *
  * A positive tradeAmount increases cost basis, negative decreases it. With nothing held there is
  * no cost to carry the change, so all of it is realised: a loss when positive, a gain when negative.
+ * Cost never goes below zero: capital returned beyond it is a realised gain (IRS Publication 550).
  */
 @Service
 class CostAdjustBehaviour(
@@ -52,10 +53,12 @@ class CostAdjustBehaviour(
         position: Position
     ) {
         val amount = tradeAmount convertedAt rate
-        if (position.quantityValues.hasPosition()) {
-            moneyValues.costBasis = moneyValues.costBasis plusKnown amount
-        } else {
+        val cost = moneyValues.costBasis plusKnown amount
+        if (!position.quantityValues.hasPosition()) {
             moneyValues.realisedGain = moneyValues.realisedGain minusKnown amount
+        } else {
+            moneyValues.costBasis = cost?.max(BigDecimal.ZERO)
+            moneyValues.realisedGain = moneyValues.realisedGain minusKnown cost?.min(BigDecimal.ZERO)
         }
         averageCost.restate(position, moneyValues)
     }

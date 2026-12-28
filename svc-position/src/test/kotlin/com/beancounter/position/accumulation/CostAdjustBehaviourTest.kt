@@ -134,6 +134,21 @@ class CostAdjustBehaviourTest {
     }
 
     @Test
+    fun `should realise the capital returned beyond what is held cost`() {
+        val asset = createAsset("TEST")
+        val positions = Positions(createPortfolio())
+        val position = positions.add(Position(asset, positions.portfolio))
+        buyBehaviour.accumulate(trn(asset, positions, TrnType.BUY, "10", "1000"), positions, position)
+
+        costAdjustBehaviour.accumulate(trn(asset, positions, TrnType.COST_ADJUST, "0", "-1200"), positions, position)
+
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.costBasis).isEqualByComparingTo("0")
+            assertThat(it.realisedGain).isEqualByComparingTo("200")
+        }
+    }
+
+    @Test
     fun `cost adjust before the first purchase does not add to its cost`() {
         val asset = createAsset("TEST")
         val positions = Positions(createPortfolio())

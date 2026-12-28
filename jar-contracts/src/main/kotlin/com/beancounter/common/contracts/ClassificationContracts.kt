@@ -10,8 +10,9 @@ import java.math.BigDecimal
  */
 data class SectorExposure(
     val sector: String,
-    val marketValue: BigDecimal,
-    val percentage: BigDecimal
+    /** This and [percentage]: null when they need a holding whose value is not known. */
+    val marketValue: BigDecimal?,
+    val percentage: BigDecimal?
 )
 
 /**
@@ -19,7 +20,7 @@ data class SectorExposure(
  */
 data class SectorExposureData(
     val exposures: List<SectorExposure> = emptyList(),
-    val totalValue: BigDecimal = BigDecimal.ZERO,
+    val totalValue: BigDecimal? = BigDecimal.ZERO,
     val currency: String = "USD"
 )
 

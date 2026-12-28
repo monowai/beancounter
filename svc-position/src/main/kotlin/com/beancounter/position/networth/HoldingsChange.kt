@@ -38,7 +38,8 @@ class HoldingsChange(
      * close then in the asset's own currency, converted at the FX rate then, against today's
      * close in PORTFOLIO terms. The figure carries the period's FX move as well as the price
      * move. A holding with no close then (listed since, or never priced) moves nothing.
-     * Null when unknown: [asAt] is not a date, a read failed, or no holding came back priced.
+     * Null when unknown: [asAt] is not a date, a read failed, or a holding came
+     * back without a price.
      * A secondary figure never fails the headline.
      */
     fun of(
@@ -74,8 +75,10 @@ class HoldingsChange(
         positions: Positions,
         since: LocalDate
     ): BigDecimal? {
-        val priced = positions.positions.values.mapNotNull(::pricedHolding)
-        return if (priced.isEmpty()) null else change(priced, since)
+        val holdings = positions.positions.values
+        val priced = holdings.mapNotNull(::pricedHolding)
+        val allKnown = holdings.all { it.moneyValues[Position.In.PORTFOLIO]?.marketValue != null }
+        return if (priced.isEmpty() || !allKnown) null else change(priced, since)
     }
 
     private fun change(
@@ -113,12 +116,13 @@ class HoldingsChange(
         if (cashUtils.isCash(position.asset)) return null
         val portfolio = position.moneyValues[Position.In.PORTFOLIO] ?: return null
         val trade = position.moneyValues[Position.In.TRADE] ?: return null
-        val closeNow = portfolio.priceData.close
-        if (closeNow.signum() <= 0 || trade.priceData.close.signum() <= 0) return null
+        val closeNow = portfolio.priceData.close?.takeIf { it.signum() > 0 }
+        val valueNow = portfolio.marketValue
+        if (closeNow == null || valueNow == null || trade.priceData.close == null) return null
         return PricedHolding(
             position.asset,
             IsoCurrencyPair(trade.currency.code, portfolio.currency.code),
-            portfolio.marketValue,
+            valueNow,
             closeNow
         )
     }

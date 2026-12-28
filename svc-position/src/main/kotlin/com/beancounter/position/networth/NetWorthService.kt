@@ -14,8 +14,10 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.telemetry.runBlockingTraced
+import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.changePercent
 import com.beancounter.common.utils.percentOf
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
 import com.beancounter.position.valuation.AggregateValuationRequest
@@ -83,13 +85,13 @@ class NetWorthService(
             if (holdingsTotals == null) {
                 BigDecimal.ZERO
             } else {
-                holdingsTotals.marketValue.multiply(rates.getValue(holdingsTotals.currency.code))
+                holdingsTotals.marketValue?.multiply(rates.getValue(holdingsTotals.currency.code))
             }
         val standaloneCompositeValue = money(convert(composite.standalone, rates))
         val healthcareReserve = money(convert(composite.reserve, rates))
         // Sum the rounded components so totalValue always reconciles with what is returned.
-        val totalValue = money(holdingsValue).add(standaloneCompositeValue)
-        val gainOnDay = money(positions.gainOnDay(Position.In.PORTFOLIO))
+        val totalValue = holdingsValue?.let(::money)?.add(standaloneCompositeValue)
+        val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
         val changes = periodChanges(positions, asAt)
         val weekChangeAmount = changes.week?.let(::money)
         val monthChangeAmount = changes.month?.let(::money)
@@ -100,24 +102,24 @@ class NetWorthService(
             asAt = asAt,
             currency = target,
             totalValue = totalValue,
-            holdingsValue = money(holdingsValue),
+            holdingsValue = holdingsValue?.let(::money),
             standaloneCompositeValue = standaloneCompositeValue,
             healthcareReserve = healthcareReserve,
             gainOnDay = gainOnDay,
-            gainOnDayPercent = changePercent(gainOnDay, totalValue),
+            gainOnDayPercent = bothKnown(gainOnDay, totalValue, ::changePercent),
             flowsInOnDay = flows.inflow,
             flowsOutOnDay = flows.outflow,
             flowsOnDay = flows.inflow.add(flows.outflow),
             weekChange = weekChangeAmount,
-            weekChangePercent = weekChangeAmount?.let { changePercent(it, totalValue) },
+            weekChangePercent = bothKnown(weekChangeAmount, totalValue, ::changePercent),
             monthChange = monthChangeAmount,
-            monthChangePercent = monthChangeAmount?.let { changePercent(it, totalValue) },
+            monthChangePercent = bothKnown(monthChangeAmount, totalValue, ::changePercent),
             yearChange = yearChangeAmount,
-            yearChangePercent = yearChangeAmount?.let { changePercent(it, totalValue) },
+            yearChangePercent = bothKnown(yearChangeAmount, totalValue, ::changePercent),
             yearChangeSinceInception = changes.year?.sinceInception ?: false,
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
-            portfolios = portfolioRows(portfolios, rates, totalValue)
+            portfolios = portfolioRows(portfolios, rates, totalValue, portfoliosNotValued(positions))
         )
     }
 
@@ -257,42 +259,51 @@ class NetWorthService(
         }
 
     private fun classificationBreakdown(positions: Positions): List<NetWorthClassification> {
-        val byGroup = mutableMapOf<String, BigDecimal>()
-        for (position in positions.positions.values) {
-            val marketValue = position.moneyValues[Position.In.PORTFOLIO]?.marketValue ?: continue
-            byGroup.merge(liquidityGroup(position.asset.effectiveReportCategory), marketValue, BigDecimal::add)
-        }
-        val total = sum(byGroup.values)
+        val byGroup =
+            positions.positions.values
+                .groupBy { liquidityGroup(it.asset.effectiveReportCategory) }
+                .mapValues { (_, holdings) ->
+                    holdings.mapNotNull { it.moneyValues[Position.In.PORTFOLIO] }.map { it.marketValue }.sumKnown()
+                }
+        val total = byGroup.values.sumKnown()
         return byGroup.entries
             .sortedByDescending { it.value }
             .map { (group, value) ->
                 NetWorthClassification(
                     classification = group,
-                    value = money(value),
-                    percentage = percentOf(value, total)
+                    value = value?.let(::money),
+                    percentage = bothKnown(value, total, ::percentOf)
                 )
             }
     }
 
+    /** The portfolios holding something whose value is not known: what they are worth is not either. */
+    private fun portfoliosNotValued(positions: Positions): Set<String> =
+        positions.positions.values
+            .filter { it.moneyValues[Position.In.PORTFOLIO]?.marketValue == null }
+            .flatMap { holding -> holding.portfolioBreakdown.map { it.portfolioId } }
+            .toSet()
+
     private fun portfolioRows(
         portfolios: Collection<Portfolio>,
         rates: Map<String, BigDecimal>,
-        totalValue: BigDecimal
+        totalValue: BigDecimal?,
+        notValued: Set<String>
     ): List<NetWorthPortfolio> =
         portfolios.map { portfolio ->
             val rate = rates.getValue(portfolio.base.code)
-            val value = portfolio.marketValue.multiply(rate)
+            val value = portfolio.marketValue.takeUnless { portfolio.id in notValued }?.multiply(rate)
             // Null until the portfolio's first valuation: no change to report.
             val gainOnDay = money((portfolio.gainOnDay ?: BigDecimal.ZERO).multiply(rate))
             NetWorthPortfolio(
                 id = portfolio.id,
                 code = portfolio.code,
                 name = portfolio.name,
-                value = money(value),
-                percentage = percentOf(value, totalValue),
+                value = value?.let(::money),
+                percentage = bothKnown(value, totalValue, ::percentOf),
                 irr = portfolio.irr,
                 gainOnDay = gainOnDay,
-                gainOnDayPercent = changePercent(gainOnDay, money(value))
+                gainOnDayPercent = bothKnown(gainOnDay, value?.let(::money), ::changePercent)
             )
         }
 

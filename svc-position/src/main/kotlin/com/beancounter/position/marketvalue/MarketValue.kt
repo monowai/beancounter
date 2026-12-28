@@ -88,16 +88,13 @@ class MarketValue(
             )
         // From the price as quoted: priceData's converted unit price is rounded for display.
         val close = mktData.close.multiply(rate.rate)
-        if (total.signum() == 0) {
-            moneyValues.marketValue = BigDecimal.ZERO
-        } else {
-            moneyValues.marketValue = close.multiply(total)
-
-            if (!isCash && moneyValues.priceData.previousClose.signum() != 0) {
-                // Only calculate gainOnDay when there's valid previous close data
-                moneyValues.gainOnDay = close.subtract(mktData.previousClose.multiply(rate.rate)).multiply(total)
-            }
+        val marketValue = close.multiply(total)
+        moneyValues.marketValue = marketValue
+        if (total.signum() != 0 && !isCash && mktData.previousClose.signum() != 0) {
+            // Only calculate gainOnDay when there's valid previous close data
+            moneyValues.gainOnDay = close.subtract(mktData.previousClose.multiply(rate.rate)).multiply(total)
         }
+
         if (isCash) {
             moneyValues.realisedGain = BigDecimal.ZERO // Will figure this out later
             moneyValues.unrealisedGain = BigDecimal.ZERO // moneyValues.marketValue.subtract(moneyValues.costBasis)
@@ -115,8 +112,8 @@ class MarketValue(
             // cost = MV for that case only. BalanceBehaviour pins cost on the
             // first BALANCE snapshot, so subsequent snapshots fall through to
             // gains.value below and the real gain/loss surfaces.
-            moneyValues.costBasis = moneyValues.marketValue
-            moneyValues.costValue = moneyValues.marketValue
+            moneyValues.costBasis = marketValue
+            moneyValues.costValue = marketValue
             moneyValues.realisedGain = BigDecimal.ZERO
             moneyValues.unrealisedGain = BigDecimal.ZERO
             moneyValues.totalGain = BigDecimal.ZERO

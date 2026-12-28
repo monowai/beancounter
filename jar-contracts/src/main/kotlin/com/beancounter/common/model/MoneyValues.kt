@@ -38,8 +38,9 @@ data class MoneyValues(
     @get:Money
     var sales: BigDecimal = BigDecimal.ZERO
 
+    /** What is held is worth. Null when it is held and its price is not known. */
     @get:Money
-    var marketValue: BigDecimal = BigDecimal.ZERO
+    var marketValue: BigDecimal? = BigDecimal.ZERO
 
     // Cash reserved by PROPOSED (unsettled) cash legs that will move this cash
     // asset once they settle. Signed and in the same currency/bucket as
@@ -47,7 +48,9 @@ data class MoneyValues(
     // non-cash positions.
     @get:Money
     var earmarked: BigDecimal = BigDecimal.ZERO
-    var weight: BigDecimal = BigDecimal.ZERO
+
+    /** Share of the portfolio's value, as a ratio. Null when any holding's value is not known. */
+    var weight: BigDecimal? = BigDecimal.ZERO
     var irr: BigDecimal? = null
 
     /** IRR over every cycle the asset has been held; [irr] covers only the current holding. */
@@ -64,8 +67,9 @@ data class MoneyValues(
     @get:Money
     var realisedGain: BigDecimal = BigDecimal.ZERO
 
+    /** Null when [marketValue] is not known. */
     @get:Money
-    var unrealisedGain: BigDecimal = BigDecimal.ZERO
+    var unrealisedGain: BigDecimal? = BigDecimal.ZERO
 
     /** [realisedGain] + [unrealisedGain] + [dividends] - [expenses]. Null when it is not known. */
     @get:Money
@@ -75,8 +79,9 @@ data class MoneyValues(
     @JsonIgnore
     var gainKnown: Boolean = true
 
+    /** Null when [marketValue] is not known. */
     @get:Money
-    var gainOnDay: BigDecimal = BigDecimal.ZERO
+    var gainOnDay: BigDecimal? = BigDecimal.ZERO
 
     /**
      * A disposal of [disposed] out of the [held] quantity takes its share of the cost with it.

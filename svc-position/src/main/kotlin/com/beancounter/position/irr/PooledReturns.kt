@@ -48,7 +48,7 @@ class PooledReturns(
         val byCurrency = mutableMapOf<String, BigDecimal?>()
         return currencies.mapValues { (view, currency) ->
             currency
-                ?.takeIf { holdings.all { it.getMoneyValues(view).gainKnown } }
+                ?.takeIf { holdings.all { it.getMoneyValues(view).totalGain != null } }
                 ?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(holdings, view)) } }
         }
     }

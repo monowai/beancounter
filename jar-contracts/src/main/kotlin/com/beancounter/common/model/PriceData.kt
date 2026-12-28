@@ -18,7 +18,8 @@ data class PriceData(
     )
     var priceDate: LocalDate = LocalDate.now(),
     var open: BigDecimal = BigDecimal.ZERO,
-    var close: BigDecimal = BigDecimal.ZERO,
+    /** Null when the asset is held and no price was found for it. */
+    var close: BigDecimal? = BigDecimal.ZERO,
     var low: BigDecimal = BigDecimal.ZERO,
     var high: BigDecimal = BigDecimal.ZERO,
     var previousClose: BigDecimal = BigDecimal.ZERO,

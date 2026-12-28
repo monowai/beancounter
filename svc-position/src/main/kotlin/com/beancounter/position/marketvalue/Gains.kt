@@ -18,16 +18,16 @@ class Gains {
     ) {
         moneyValues.unrealisedGain =
             if (total.signum() != 0) {
-                moneyValues.marketValue.subtract(moneyValues.costValue)
+                moneyValues.marketValue?.subtract(moneyValues.costValue)
             } else {
                 // Closed position - no unrealised gain possible
                 BigDecimal.ZERO
             }
         moneyValues.totalGain =
             moneyValues.unrealisedGain
-                .add(moneyValues.dividends)
-                .add(moneyValues.realisedGain)
-                .subtract(moneyValues.expenses)
-                .takeIf { moneyValues.gainKnown }
+                ?.add(moneyValues.dividends)
+                ?.add(moneyValues.realisedGain)
+                ?.subtract(moneyValues.expenses)
+                ?.takeIf { moneyValues.gainKnown }
     }
 }

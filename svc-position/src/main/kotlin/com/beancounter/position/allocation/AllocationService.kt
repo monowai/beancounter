@@ -16,6 +16,8 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
+import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.CpfValuation
 import com.beancounter.position.composite.PrivateAssetConfigDto
@@ -50,40 +52,25 @@ class AllocationService(
         }
 
         val totals = positions.totals[valueIn]
-        val totalValue = totals?.marketValue ?: BigDecimal.ZERO
+        val totalValue = if (totals == null) BigDecimal.ZERO else totals.marketValue
         val currency = totals?.currency?.code ?: positions.portfolio.currency.code
 
         if (totalValue == BigDecimal.ZERO) {
             return AllocationData(currency = currency)
         }
 
-        // Group by report category
-        val categoryValues = mutableMapOf<String, BigDecimal>()
-
-        for (position in positions.positions.values) {
-            val marketValue = position.moneyValues[valueIn]?.marketValue ?: BigDecimal.ZERO
-            if (marketValue > BigDecimal.ZERO) {
-                val category = position.asset.effectiveReportCategory
-                categoryValues[category] = (categoryValues[category] ?: BigDecimal.ZERO) + marketValue
-            }
-        }
-
-        // Calculate percentages for each category
         val categoryBreakdown =
-            categoryValues
-                .map { (category, value) ->
-                    val percentage =
-                        value
-                            .divide(totalValue, RATIO_SCALE, RoundingMode.HALF_UP)
-                            .multiply(HUNDRED)
-                            .setScale(2, RoundingMode.HALF_UP)
-                    category to
-                        CategoryAllocation(
-                            category = category,
-                            marketValue = value.setScale(2, RoundingMode.HALF_UP),
-                            percentage = percentage
-                        )
-                }.toMap()
+            positions
+                .valuesIn(valueIn)
+                .groupBy({ (position, _) -> position.asset.effectiveReportCategory }, { (_, value) -> value })
+                .mapValues { (category, values) ->
+                    val value = values.sumKnown()
+                    CategoryAllocation(
+                        category = category,
+                        marketValue = value?.setScale(2, RoundingMode.HALF_UP),
+                        percentage = shareOf(totalValue, value)
+                    )
+                }
 
         // Aggregate into retirement plan categories
         val cashAllocation = sumCategoryPercentage(categoryBreakdown, CASH_CATEGORIES)
@@ -101,21 +88,21 @@ class AllocationService(
             cashAllocation = cashAllocation,
             equityAllocation = equityAllocation,
             housingAllocation = housingAllocation,
-            totalValue = totalValue.setScale(2, RoundingMode.HALF_UP),
+            totalValue = totalValue?.setScale(2, RoundingMode.HALF_UP),
             currency = currency,
             categoryBreakdown = categoryBreakdown,
             heldAssetIds = heldAssetIds,
-            compositeLiquid = split.liquid.setScale(2, RoundingMode.HALF_UP),
-            compositeNonLiquid = split.nonLiquid.setScale(2, RoundingMode.HALF_UP),
-            heldWrapperValue = split.wrapper.setScale(2, RoundingMode.HALF_UP)
+            compositeLiquid = split.liquid?.setScale(2, RoundingMode.HALF_UP),
+            compositeNonLiquid = split.nonLiquid?.setScale(2, RoundingMode.HALF_UP),
+            heldWrapperValue = split.wrapper?.setScale(2, RoundingMode.HALF_UP)
         )
     }
 
     /** CPF's liquid and locked shares, and the held tax wrappers' value. */
     private data class CompositeSplit(
-        val liquid: BigDecimal,
-        val nonLiquid: BigDecimal,
-        val wrapper: BigDecimal
+        val liquid: BigDecimal?,
+        val nonLiquid: BigDecimal?,
+        val wrapper: BigDecimal?
     )
 
     /**
@@ -138,13 +125,11 @@ class AllocationService(
         positions: Positions,
         valueIn: Position.In
     ): CompositeSplit {
-        var liquid = BigDecimal.ZERO
-        var nonLiquid = BigDecimal.ZERO
-        var wrapper = BigDecimal.ZERO
-        for (position in positions.positions.values) {
+        var liquid: BigDecimal? = BigDecimal.ZERO
+        var nonLiquid: BigDecimal? = BigDecimal.ZERO
+        var wrapper: BigDecimal? = BigDecimal.ZERO
+        for ((position, marketValue) in positions.valuesIn(valueIn)) {
             if (position.subAccounts.isEmpty()) continue
-            val marketValue = position.moneyValues[valueIn]?.marketValue ?: BigDecimal.ZERO
-            if (marketValue.signum() <= 0) continue
             val config =
                 try {
                     assetConfigClient.find(position.asset.id)
@@ -163,12 +148,12 @@ class AllocationService(
                 }
             when (config.policyType) {
                 in CompositeValuation.wrapperPolicyTypes -> {
-                    wrapper = wrapper.add(marketValue)
+                    wrapper = bothKnown(wrapper, marketValue, BigDecimal::add)
                 }
                 CpfValuation.POLICY_TYPE -> {
-                    val (liquidShare, nonLiquidShare) = splitMarketValue(config, marketValue)
-                    liquid = liquid.add(liquidShare)
-                    nonLiquid = nonLiquid.add(nonLiquidShare)
+                    val shares = marketValue?.let { splitMarketValue(config, it) }
+                    liquid = bothKnown(liquid, shares?.first, BigDecimal::add)
+                    nonLiquid = bothKnown(nonLiquid, shares?.second, BigDecimal::add)
                 }
             }
         }
@@ -198,11 +183,12 @@ class AllocationService(
     private fun sumCategoryPercentage(
         breakdown: Map<String, CategoryAllocation>,
         categories: Set<String>
-    ): BigDecimal =
+    ): BigDecimal? =
         categories
-            .mapNotNull { breakdown[it]?.percentage }
-            .fold(BigDecimal.ZERO) { acc, pct -> acc + pct }
-            .setScale(2, RoundingMode.HALF_UP)
+            .mapNotNull { breakdown[it] }
+            .map { it.percentage }
+            .sumKnown()
+            ?.setScale(2, RoundingMode.HALF_UP)
 
     /**
      * Convert allocation values to a target currency.
@@ -237,7 +223,7 @@ class AllocationService(
             rate
         )
 
-        fun converted(value: BigDecimal): BigDecimal = value.multiply(rate).setScale(2, RoundingMode.HALF_UP)
+        fun converted(value: BigDecimal?): BigDecimal? = value?.multiply(rate)?.setScale(2, RoundingMode.HALF_UP)
 
         return allocation.copy(
             totalValue = converted(allocation.totalValue),
@@ -306,13 +292,13 @@ class AllocationService(
         positions.totals[Position.In.PORTFOLIO] =
             currentTotals.copy(
                 currency = targetCurrency,
-                marketValue = currentTotals.marketValue.multiply(rate),
+                marketValue = currentTotals.marketValue?.multiply(rate),
                 purchases = currentTotals.purchases.multiply(rate),
                 sales = currentTotals.sales.multiply(rate),
-                cash = currentTotals.cash.multiply(rate),
+                cash = currentTotals.cash?.multiply(rate),
                 income = currentTotals.income.multiply(rate),
                 gain = currentTotals.gain?.multiply(rate),
-                gainOnDay = currentTotals.gainOnDay.multiply(rate)
+                gainOnDay = currentTotals.gainOnDay?.multiply(rate)
                 // irr is a percentage, not converted
             )
 
@@ -332,12 +318,12 @@ class AllocationService(
         converted.fees = original.fees.multiply(rate)
         converted.purchases = original.purchases.multiply(rate)
         converted.sales = original.sales.multiply(rate)
-        converted.marketValue = original.marketValue.multiply(rate)
+        converted.marketValue = original.marketValue?.multiply(rate)
         converted.averageCost = original.averageCost.multiply(rate)
         converted.realisedGain = original.realisedGain.multiply(rate)
-        converted.unrealisedGain = original.unrealisedGain.multiply(rate)
+        converted.unrealisedGain = original.unrealisedGain?.multiply(rate)
         converted.totalGain = original.totalGain?.multiply(rate)
-        converted.gainOnDay = original.gainOnDay.multiply(rate)
+        converted.gainOnDay = original.gainOnDay?.multiply(rate)
         // Ratios/percentages stay put; priceData describes the asset, not an amount.
         converted.weight = original.weight
         converted.irr = original.irr
@@ -348,7 +334,6 @@ class AllocationService(
 
     companion object {
         private val log = LoggerFactory.getLogger(AllocationService::class.java)
-        private const val RATIO_SCALE = 4
         private const val LIQUID_SHARE_SCALE = 4
 
         // Categories that map to Cash allocation

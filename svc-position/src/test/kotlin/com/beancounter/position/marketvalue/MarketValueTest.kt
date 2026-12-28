@@ -550,13 +550,13 @@ internal class MarketValueTest {
         // TRADE and BASE share USD (rate ONE); PORTFOLIO is NZD at simpleRate.
         listOf(Position.In.TRADE, Position.In.BASE, Position.In.PORTFOLIO).forEach { bucket ->
             val mv = position.getMoneyValues(bucket)
-            val close = mv.priceData.close
+            val close = mv.priceData.close!!
             // earmarked minted from the SAME per-bucket close as marketValue.
             assertThat(mv.earmarked)
                 .describedAs("earmarked == close x earmarkedQuantity for $bucket")
                 .isEqualByComparingTo(close.multiply(earmarkedQty).setScale(2))
             // marketValue + earmarked == close x (settled + earmarkedQty) == nominal.
-            assertThat(mv.marketValue.add(mv.earmarked))
+            assertThat(mv.marketValue!!.add(mv.earmarked))
                 .describedAs("marketValue + earmarked == nominal for $bucket")
                 .isEqualByComparingTo(close.multiply(settled.add(earmarkedQty)).setScale(2))
         }

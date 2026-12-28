@@ -87,7 +87,7 @@ class HoldingFactsReader(
             return null
         }
         val portfolio = positions.portfolio
-        val close = trade.priceData.close.takeIf { it.signum() > 0 }
+        val close = trade.priceData.close?.takeIf { it.signum() > 0 }
         return HoldingFacts(
             portfolioCode = portfolio.code,
             portfolioName = portfolio.name,

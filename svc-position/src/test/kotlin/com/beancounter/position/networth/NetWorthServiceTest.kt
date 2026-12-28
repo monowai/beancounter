@@ -781,7 +781,7 @@ class NetWorthServiceTest {
 
         assertThat(result.holdingsValue).isEqualByComparingTo("0.01")
         assertThat(result.standaloneCompositeValue).isEqualByComparingTo("0.01")
-        assertThat(result.totalValue).isEqualByComparingTo(result.holdingsValue.add(result.standaloneCompositeValue))
+        assertThat(result.totalValue).isEqualByComparingTo(result.holdingsValue!!.add(result.standaloneCompositeValue))
         assertThat(result.portfolios.single().percentage).isEqualByComparingTo("50.00")
     }
 

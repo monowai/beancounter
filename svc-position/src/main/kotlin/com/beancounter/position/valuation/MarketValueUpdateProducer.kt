@@ -39,7 +39,10 @@ class MarketValueUpdateProducer(
      */
     fun publish(valued: Positions) {
         if (!dateUtils.isToday(valued.asAt)) return
-        if (valued.unpriced.isNotEmpty()) {
+        val base = valued.totals[Position.In.BASE]
+        // Without totals nothing is held, which is worth nothing.
+        val marketValue = if (base == null) BigDecimal.ZERO else base.marketValue
+        if (marketValue == null || valued.unpriced.isNotEmpty()) {
             log.warn(
                 "Market value of portfolio {} not updated, no price for: {}",
                 valued.portfolio.code,
@@ -48,19 +51,21 @@ class MarketValueUpdateProducer(
             return
         }
         // Best effort, like the send: a payload that cannot be built never fails the valuation.
-        runCatching { payload(valued) }
+        runCatching { payload(valued, toMoney(marketValue)) }
             .onSuccess(::sendMessage)
             .onFailure { log.error("Market value update for portfolio {} not built", valued.portfolio.code, it) }
     }
 
     /** [valued]'s market value as the portfolio update bc-data stores, in portfolio.base. */
-    private fun payload(valued: Positions): Portfolio {
+    private fun payload(
+        valued: Positions,
+        marketValue: BigDecimal
+    ): Portfolio {
         val portfolio = valued.portfolio
         val baseTotals = valued.totals[Position.In.BASE]
-        val marketValue = toMoney(baseTotals?.marketValue ?: BigDecimal.ZERO)
         val irr =
             baseTotals?.irr?.takeIf { it.precision() - it.scale() <= STORED_IRR_DIGITS }
-        val gainOnDay = toMoney(valued.gainOnDay(Position.In.BASE))
+        val gainOnDay = valued.gainOnDay(Position.In.BASE)?.let(::toMoney)
         val valuedAt = dateUtils.getDate(valued.asAt)
 
         log.trace(

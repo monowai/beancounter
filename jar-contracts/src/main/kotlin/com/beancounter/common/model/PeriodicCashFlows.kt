@@ -37,7 +37,8 @@ class PeriodicCashFlows {
     /**
      * Add a terminal cash flow for valuation purposes.
      *
-     * For active positions: adds the current market value as a positive cash flow (what you'd get if sold today)
+     * For active positions: adds the current market value as a positive cash flow (what you'd get if sold today).
+     * One whose value is not known adds none, and has no IRR.
      * For sold-out positions: no cash flow is added, but historical cash flows are preserved for XIRR calculation
      */
     fun add(
@@ -46,12 +47,7 @@ class PeriodicCashFlows {
         bucket: Position.In = Position.In.TRADE
     ) {
         if (position.quantityValues.hasPosition()) {
-            cashFlows.add(
-                CashFlow(
-                    position.getMoneyValues(bucket).marketValue.toDouble(),
-                    date
-                )
-            )
+            position.getMoneyValues(bucket).marketValue?.let { cashFlows.add(CashFlow(it.toDouble(), date)) }
         }
         // Don't clear cash flows for sold-out positions - we need them for XIRR calculation
     }

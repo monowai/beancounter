@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.utils.sumKnown
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -141,13 +142,13 @@ class ResponseScrubber {
     /**
      * The whole book's move today as a decimal: the day's gain over yesterday's
      * value, in the PORTFOLIO bucket. A position only contributes a gain when
-     * its price moved. Null when nothing moved or there is no value to measure.
+     * its price moved. Null when nothing moved, there is no value to measure or a value is not known.
      */
     private fun dayChangePercent(positions: Positions): Double? {
         val buckets = positions.positions.values.mapNotNull { it.moneyValues[Position.In.PORTFOLIO] }
         val moved = buckets.filter { it.priceData.changePercent.signum() != 0 }
-        val value = buckets.fold(BigDecimal.ZERO) { acc, money -> acc.add(money.marketValue) }
-        val gain = moved.fold(BigDecimal.ZERO) { acc, money -> acc.add(money.gainOnDay) }
+        val value = buckets.map { it.marketValue }.sumKnown() ?: return null
+        val gain = moved.map { it.gainOnDay }.sumKnown() ?: return null
         val yesterday = value.subtract(gain)
         if (moved.isEmpty() || yesterday.signum() == 0) return null
         return gain.divide(yesterday, DAY_CHANGE_SCALE, RoundingMode.HALF_UP).toDouble()
@@ -170,7 +171,7 @@ class ResponseScrubber {
                 price?.close?.toNullableDouble(),
                 price?.changePercent?.toNullableDouble(),
                 portfolioBucket?.irr?.toNullableDouble(),
-                portfolioBucket?.weight?.toDouble() ?: 0.0,
+                if (portfolioBucket == null) 0.0 else portfolioBucket.weight?.toDouble(),
                 asset.category,
                 position.dateValues.opened?.toString(),
                 position.dateValues.last?.toString(),

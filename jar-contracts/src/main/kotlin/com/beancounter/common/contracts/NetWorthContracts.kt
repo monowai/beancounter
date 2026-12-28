@@ -11,19 +11,21 @@ import java.math.BigDecimal
  * [healthcareReserve] is an informational subset (CPF MA style statutory
  * balances) and is NOT added — a held composite parent already carries it.
  */
+
+/** A figure is null when a holding or a rate it needs is not known: a total never leaves one out. */
 data class NetWorth(
     val asAt: String,
     val currency: String,
-    val totalValue: BigDecimal = BigDecimal.ZERO,
+    val totalValue: BigDecimal? = BigDecimal.ZERO,
     /** Live aggregated positions total (PORTFOLIO view) in [currency]. */
-    val holdingsValue: BigDecimal = BigDecimal.ZERO,
+    val holdingsValue: BigDecimal? = BigDecimal.ZERO,
     /** Non-reserve sub-account balances of composite configs with no parent position. */
     val standaloneCompositeValue: BigDecimal = BigDecimal.ZERO,
     /** All MA sub-account balances across composite configs, in [currency]. */
     val healthcareReserve: BigDecimal = BigDecimal.ZERO,
-    val gainOnDay: BigDecimal = BigDecimal.ZERO,
+    val gainOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [gainOnDay] against the previous day's net worth, in percentage points. */
-    val gainOnDayPercent: BigDecimal = BigDecimal.ZERO,
+    val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO,
     /**
      * Money into the selected portfolios today from outside (DEPOSIT, INCOME), in [currency].
      * Zero or more. Not part of [gainOnDay], which is the market move only.
@@ -69,22 +71,23 @@ data class NetWorth(
 
 data class NetWorthClassification(
     val classification: String,
-    val value: BigDecimal,
-    val percentage: BigDecimal
+    val value: BigDecimal?,
+    val percentage: BigDecimal?
 )
 
 data class NetWorthPortfolio(
     val id: String,
     val code: String,
     val name: String,
-    val value: BigDecimal,
-    val percentage: BigDecimal,
+    /** Null while the portfolio holds something whose value is not known. */
+    val value: BigDecimal?,
+    val percentage: BigDecimal?,
     /** Null when it has none: never valued, or no money went in. */
     val irr: BigDecimal?,
     /** Change on day at the portfolio's last valuation, in the target currency. */
     val gainOnDay: BigDecimal = BigDecimal.ZERO,
     /** [gainOnDay] against the portfolio's previous value, in percentage points. */
-    val gainOnDayPercent: BigDecimal = BigDecimal.ZERO
+    val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO
 )
 
 data class NetWorthResponse(

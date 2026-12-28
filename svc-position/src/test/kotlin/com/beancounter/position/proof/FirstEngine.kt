@@ -138,12 +138,12 @@ class FirstEngine {
             "costBasis" to values.costBasis.money(),
             "costValue" to values.costValue.money(),
             "averageCost" to values.averageCost.toPlainString(),
-            "marketValue" to values.marketValue.money(),
+            "marketValue" to values.marketValue?.money(),
             "purchases" to values.purchases.money(),
             "sales" to values.sales.money(),
             "dividends" to values.dividends.money(),
             "realisedGain" to values.realisedGain.money(),
-            "unrealisedGain" to values.unrealisedGain.money(),
+            "unrealisedGain" to values.unrealisedGain?.money(),
             "totalGain" to values.totalGain?.money(),
             "roi" to values.roi?.toDouble(),
             "irr" to values.irr?.toDouble(),
@@ -154,7 +154,7 @@ class FirstEngine {
         positions.totals.filterKeys { it != Position.In.TRADE }.entries.associate { (bucket, totals) ->
             bucket.name to
                 mapOf(
-                    "marketValue" to totals.marketValue.money(),
+                    "marketValue" to totals.marketValue?.money(),
                     "purchases" to totals.purchases.money(),
                     "sales" to totals.sales.money(),
                     "dividends" to totals.income.money(),

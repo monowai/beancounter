@@ -1,23 +1,25 @@
 package com.beancounter.common.model
 
 import com.beancounter.common.utils.Money
+import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.changePercent
 import com.fasterxml.jackson.annotation.JsonProperty
 import java.math.BigDecimal
 
 /**
- * A Value, defaulting to ZERO.
+ * What the holdings come to in [currency]. A figure is null when a holding's part in it is not known:
+ * a total never leaves a holding out.
  */
 data class Totals(
     val currency: Currency,
     @get:Money
-    var marketValue: BigDecimal = BigDecimal.ZERO,
+    var marketValue: BigDecimal? = BigDecimal.ZERO,
     @get:Money
     var purchases: BigDecimal = BigDecimal.ZERO,
     @get:Money
     var sales: BigDecimal = BigDecimal.ZERO,
     @get:Money
-    var cash: BigDecimal = BigDecimal.ZERO,
+    var cash: BigDecimal? = BigDecimal.ZERO,
     @get:Money
     var income: BigDecimal = BigDecimal.ZERO,
     @get:Money
@@ -25,9 +27,9 @@ data class Totals(
     var irr: BigDecimal? = null,
     /** Change on day across every position, in [currency]; zero in the TRADE view, which can mix currencies. */
     @get:Money
-    var gainOnDay: BigDecimal = BigDecimal.ZERO
+    var gainOnDay: BigDecimal? = BigDecimal.ZERO
 ) {
     /** [gainOnDay] against the value before it, in percentage points. */
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-    fun getGainOnDayPercent(): BigDecimal = changePercent(gainOnDay, marketValue)
+    fun getGainOnDayPercent(): BigDecimal? = bothKnown(gainOnDay, marketValue, ::changePercent)
 }

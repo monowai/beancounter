@@ -6,6 +6,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.PercentUtils
+import com.beancounter.common.utils.bothKnown
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -84,10 +85,10 @@ class PositionCalculationSupport {
         baseTotals: Totals
     ) {
         val weight =
-            percentUtils.percent(
+            bothKnown(
                 moneyValuesGroup.baseMoneyValues.marketValue,
                 baseTotals.marketValue
-            )
+            ) { value, total -> percentUtils.percent(value, total) }
         moneyValuesGroup.tradeMoneyValues.weight = weight
         moneyValuesGroup.baseMoneyValues.weight = weight
         moneyValuesGroup.portfolioMoneyValues.weight = weight
@@ -127,7 +128,7 @@ class PositionCalculationSupport {
         totals.purchases = totals.purchases.add(moneyValues.purchases)
         totals.sales = totals.sales.add(moneyValues.sales)
         totals.income = totals.income.add(moneyValues.dividends)
-        totals.gain = moneyValues.totalGain?.let { totals.gain?.add(it) }
+        totals.gain = bothKnown(totals.gain, moneyValues.totalGain, BigDecimal::add)
     }
 
     /**
@@ -137,8 +138,12 @@ class PositionCalculationSupport {
         totalsGroup: TotalsGroup,
         moneyValuesGroup: MoneyValuesGroup
     ) {
-        totalsGroup.tradeTotals.cash = totalsGroup.tradeTotals.cash.add(moneyValuesGroup.tradeMoneyValues.marketValue)
-        totalsGroup.baseTotals.cash = totalsGroup.baseTotals.cash.add(moneyValuesGroup.baseMoneyValues.marketValue)
-        totalsGroup.refTotals.cash = totalsGroup.refTotals.cash.add(moneyValuesGroup.portfolioMoneyValues.marketValue)
+        totalsGroup.tradeTotals.addCash(moneyValuesGroup.tradeMoneyValues)
+        totalsGroup.baseTotals.addCash(moneyValuesGroup.baseMoneyValues)
+        totalsGroup.refTotals.addCash(moneyValuesGroup.portfolioMoneyValues)
+    }
+
+    private fun Totals.addCash(moneyValues: MoneyValues) {
+        cash = bothKnown(cash, moneyValues.marketValue, BigDecimal::add)
     }
 }

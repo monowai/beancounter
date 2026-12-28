@@ -10,13 +10,16 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.Totals
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
+import com.beancounter.position.valuation.gainOnDay
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -30,6 +33,18 @@ private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> {
         .filter { it.quantityValues.hasPosition() }
         .map { it.asset }
         .filterNot { toKey(it) in priced }
+}
+
+/** What needs the price of one of [assets] is not known: an earlier or empty value never stands in for it. */
+private fun Positions.forgetValues(assets: List<Asset>) {
+    val cashUtils = CashUtils()
+    assets.map(::getOrCreate).forEach { position ->
+        position.moneyValues.values.forEach { values ->
+            values.priceData = PriceData(close = null)
+            values.marketValue = null
+            if (!cashUtils.isCash(position.asset)) values.gainOnDay = null
+        }
+    }
 }
 
 /**
@@ -87,16 +102,13 @@ class PositionValuationService(
             tradeTotals
         )
 
+        positions.unpriced = positions.heldWithoutPrice(priceResponse)
+        positions.forgetValues(positions.unpriced)
         // Calculate market values only if we have prices
         // For sold-out positions (zero quantity), prices are filtered out but we still need
         // to calculate gains from realized gains and historical cash flows
         if (priceResponse.data.isNotEmpty()) {
-            calculateMarketValues(
-                positions,
-                priceResponse,
-                fxResponse,
-                tradeCurrency
-            )
+            priceResponse.data.forEach { marketValue.value(positions, it, fxResponse.data.rates) }
         } else {
             logger.debug(
                 "No prices found on date {} - calculating gains from realized values only",
@@ -104,12 +116,11 @@ class PositionValuationService(
             )
         }
 
-        positions.unpriced = positions.heldWithoutPrice(priceResponse)
-
         // Ensure gains are calculated for ALL positions, including those without market data
         // (e.g., closed positions where quantity = 0)
         calculateGainsForAllPositions(positions)
 
+        marketTotals(positions)
         weightsAndGains(positions)
         totalReturns(positions)
         classify(positions, classifications)
@@ -187,52 +198,23 @@ class PositionValuationService(
         }
     }
 
-    private fun calculateMarketValues(
-        positions: Positions,
-        priceResponse: PriceResponse,
-        fxResponse: FxResponse,
-        tradeCurrency: Currency
-    ) {
-        val baseTotals = positions.totalsFor(Position.In.BASE)
-        val refTotals = positions.totalsFor(Position.In.PORTFOLIO)
-        val tradeTotals = positions.totalsFor(Position.In.TRADE)
-        for (marketData in priceResponse.data) {
-            val position =
-                marketValue.value(
-                    positions,
-                    marketData,
-                    fxResponse.data.rates
-                )
-
-            val baseMoneyValues =
-                position.getMoneyValues(
-                    Position.In.BASE,
-                    positions.portfolio.base
-                )
-            val refMoneyValues =
-                position.getMoneyValues(
-                    Position.In.PORTFOLIO,
-                    // PORTFOLIO bucket denominates value in the portfolio's
-                    // reporting currency (mirrors MarketValue.value()). Using
-                    // asset.market.currency leaked the PRIVATE market's
-                    // placeholder USD into composite POLICY positions whose
-                    // accountingType is SGD, double-counting the FX rate.
-                    positions.portfolio.currency
-                )
-            val tradeMoneyValues =
-                position.getMoneyValues(
-                    Position.In.TRADE,
-                    tradeCurrency
-                )
-
-            baseTotals.marketValue = baseTotals.marketValue.add(baseMoneyValues.marketValue)
-            refTotals.marketValue = refTotals.marketValue.add(refMoneyValues.marketValue)
-            tradeTotals.marketValue = tradeTotals.marketValue.add(tradeMoneyValues.marketValue)
+    /** Each total's value and change on day: every holding's in its view, summed. */
+    private fun marketTotals(positions: Positions) {
+        val holdings = positions.positions.values
+        Position.In.entries.forEach { view ->
+            val totals = positions.totalsFor(view)
+            totals.marketValue = holdings.map { it.valuesIn(view, totals.currency).marketValue }.sumKnown()
             // TRADE totals can mix trade currencies, so they carry no change on day.
-            baseTotals.gainOnDay = baseTotals.gainOnDay.add(baseMoneyValues.gainOnDay)
-            refTotals.gainOnDay = refTotals.gainOnDay.add(refMoneyValues.gainOnDay)
+            if (view != Position.In.TRADE) {
+                totals.gainOnDay = positions.gainOnDay(view)
+            }
         }
     }
+
+    private fun Position.valuesIn(
+        view: Position.In,
+        currency: Currency
+    ) = getMoneyValues(view, currency)
 
     private fun weightsAndGains(positions: Positions) {
         val baseTotals = positions.totalsFor(Position.In.BASE)
@@ -303,7 +285,7 @@ class PositionValuationService(
     ): HoldingIrr {
         positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
-        if (!moneyValues.gainKnown) return HoldingIrr(current = null, lifetime = null)
+        if (moneyValues.totalGain == null) return HoldingIrr(current = null, lifetime = null)
         val current = positionIrr.ofPosition(position, bucket)
         val heldOnce = position.cashFlowsIn(bucket).closedCycles.isEmpty()
         return HoldingIrr(current, lifetime = if (heldOnce) current else positionIrr.lifetime(position, bucket))

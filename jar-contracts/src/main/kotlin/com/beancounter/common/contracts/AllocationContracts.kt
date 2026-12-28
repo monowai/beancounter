@@ -5,12 +5,13 @@ import java.math.BigDecimal
 /**
  * Asset allocation breakdown by category.
  * Used for retirement planning to determine actual portfolio allocation.
+ * A figure is null when it needs a holding whose value is not known.
  */
 data class AllocationData(
-    val cashAllocation: BigDecimal = BigDecimal.ZERO,
-    val equityAllocation: BigDecimal = BigDecimal.ZERO,
-    val housingAllocation: BigDecimal = BigDecimal.ZERO,
-    val totalValue: BigDecimal = BigDecimal.ZERO,
+    val cashAllocation: BigDecimal? = BigDecimal.ZERO,
+    val equityAllocation: BigDecimal? = BigDecimal.ZERO,
+    val housingAllocation: BigDecimal? = BigDecimal.ZERO,
+    val totalValue: BigDecimal? = BigDecimal.ZERO,
     val currency: String = "USD",
     val categoryBreakdown: Map<String, CategoryAllocation> = emptyMap(),
     /**
@@ -27,19 +28,19 @@ data class AllocationData(
      * locked portion as non-liquid — without re-running the per-asset
      * sub-account rollup itself.
      */
-    val compositeLiquid: BigDecimal = BigDecimal.ZERO,
+    val compositeLiquid: BigDecimal? = BigDecimal.ZERO,
     /**
      * Sum of held CPF sub-account balances flagged non-liquid (MA, future
      * RA-post-55), in [currency]. The projection moves
      * this amount from the spendable pot to the non-spendable bucket so
      * the locked CPF balances are not drawn down alongside cash + ETFs.
      */
-    val compositeNonLiquid: BigDecimal = BigDecimal.ZERO,
+    val compositeNonLiquid: BigDecimal? = BigDecimal.ZERO,
     /**
      * Market value of held tax-wrapper positions (US 401(k) / IRA, UK ISA), in
      * [currency]. Included in [totalValue]; never in the composite fields.
      */
-    val heldWrapperValue: BigDecimal = BigDecimal.ZERO
+    val heldWrapperValue: BigDecimal? = BigDecimal.ZERO
 )
 
 /**
@@ -47,8 +48,8 @@ data class AllocationData(
  */
 data class CategoryAllocation(
     val category: String,
-    val marketValue: BigDecimal,
-    val percentage: BigDecimal
+    val marketValue: BigDecimal?,
+    val percentage: BigDecimal?
 )
 
 /**

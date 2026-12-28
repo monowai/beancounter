@@ -1,7 +1,9 @@
 package com.beancounter.marketdata.price.history
 
+import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.PriceHistoryResponse
 import com.beancounter.common.contracts.PricePoint
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.assets.AssetFinder
@@ -11,6 +13,7 @@ import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.LocalDate
 
@@ -46,7 +49,9 @@ class PriceHistoryReader(
     /**
      * Get market data for multiple assets across multiple dates (DB-only, no provider calls).
      * For dates without exact matches (weekends/holidays), falls back to the nearest prior price.
-     * Returns a map keyed by date string.
+     * Returns closes on the latest share basis, keyed by date string, with the factors that
+     * take a quantity held on each date to that basis. [knownSplits], by asset id, are splits
+     * the caller has trns for; stored rows that never recorded one are rebased by them.
      *
      * Implementation note: a single window query loads every row for the requested assets
      * between [min(dates) - FALLBACK_LOOKBACK_DAYS] and [max(dates)]. Exact + nearest-prior
@@ -58,9 +63,10 @@ class PriceHistoryReader(
     @Transactional
     fun getBulkMarketData(
         assets: Collection<Asset>,
-        dates: Collection<LocalDate>
-    ): Map<String, List<MarketData>> {
-        if (assets.isEmpty() || dates.isEmpty()) return emptyMap()
+        dates: Collection<LocalDate>,
+        knownSplits: Map<String, List<SplitEvent>> = emptyMap()
+    ): BulkPriceResponse {
+        if (assets.isEmpty() || dates.isEmpty()) return BulkPriceResponse()
 
         val started = System.nanoTime()
         val minDate = dates.min()
@@ -76,10 +82,15 @@ class PriceHistoryReader(
         // charts don't span split dates with raw pre-split closes (the DB stores raw
         // closes for any provider that doesn't carry split coefficients on each row,
         // e.g. Alpha TIME_SERIES_DAILY).
+        val stored = window.groupBy { it.asset.id }
+        val splits =
+            stored
+                .mapValues { (id, series) ->
+                    SplitAdjuster.splitEvents(series.map(PricePoint::from), knownSplits[id].orEmpty())
+                }.filterValues { it.isNotEmpty() }
         val byAsset =
-            window
-                .groupBy { it.asset.id }
-                .mapValues { (_, series) -> adjustSeriesForSplits(series) }
+            stored
+                .mapValues { (id, series) -> adjustSeriesForSplits(series, splits[id]) }
                 .toMutableMap()
 
         topUpMissingPrivateAssets(assets, byAsset, maxDate)
@@ -95,8 +106,21 @@ class PriceHistoryReader(
             result[date.toString()] = mdList
         }
         logBulkTiming(assets.size, dates.size, window.size, started)
-        return result
+        return BulkPriceResponse(result, splitFactors(splits, dates))
     }
+
+    /** By date, then asset id, what one share held that day has since become; one is left out. */
+    private fun splitFactors(
+        splits: Map<String, Map<LocalDate, BigDecimal>>,
+        dates: Collection<LocalDate>
+    ): Map<String, Map<String, BigDecimal>> =
+        dates
+            .associate { date ->
+                date.toString() to
+                    splits
+                        .mapValues { (_, events) -> SplitAdjuster.factorAfter(events, date) }
+                        .filterValues { it.compareTo(BigDecimal.ONE) != 0 }
+            }.filterValues { it.isNotEmpty() }
 
     // Split adjustment can call the event provider per asset, so a cold bulk read is slow
     // with nothing else logged. WARN when slow so the next stall shows in the pod log.
@@ -145,16 +169,20 @@ class PriceHistoryReader(
      * adjusted OHLC back into the returned rows, so the bulk read path that feeds
      * `svc-position` performance charts sees a rebased basis.
      *
-     * Splits come only from the `split` column on the stored rows, never from the
-     * event provider: the bulk read is DB-only. Asking the provider per asset made a
+     * [splits] come from the `split` column on the stored rows and from the caller, never from
+     * the event provider: the bulk read is DB-only. Asking the provider per asset made a
      * cold wealth page fire two EODHD calls per asset inside this transaction and
      * stall past svc-position's 60s read timeout (kauri, 2026-10-03). A split the
-     * database never stamped stays unadjusted here until `repairSplits` stamps it.
+     * database never stamped, and the caller does not know of, stays unadjusted here until
+     * `repairSplits` stamps it.
      */
-    private fun adjustSeriesForSplits(series: List<MarketData>): List<MarketData> {
-        if (series.size < 2) return series
-        val adjusted = SplitAdjuster.adjust(series.map(PricePoint::from), adjustedSources = adjustedSources)
-        if (adjusted === series) return series
+    private fun adjustSeriesForSplits(
+        series: List<MarketData>,
+        splits: Map<LocalDate, BigDecimal>?
+    ): List<MarketData> {
+        if (splits == null) return series
+        val events = splits.map { (date, factor) -> SplitEvent(date, factor) }
+        val adjusted = SplitAdjuster.adjust(series.map(PricePoint::from), events, adjustedSources)
         return series.zip(adjusted).map { (md, point) ->
             val unchanged =
                 listOf(

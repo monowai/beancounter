@@ -1,11 +1,15 @@
 package com.beancounter.marketdata.price.history
 
 import com.beancounter.common.contracts.PricePoint
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.price.DayChange
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit.DAYS
+import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * Rebases a chronological list of [PricePoint]s onto the most recent
@@ -26,6 +30,8 @@ import java.time.LocalDate
  *    and any externally-supplied events.
  *  - For each price row, divide every OHLC + previousClose value by the
  *    product of every event factor whose date strictly follows the row.
+ *  - A source that ships an adjusted close is divided only as far as the row still needs; see
+ *    [adjustedSourceFactor].
  *  - Normalise the `split` column on the response so only the canonical
  *    ex-date row carries a non-1 marker — sticky neighbours go back to 1
  *    and rows without an ex-date stamp keep 1.
@@ -33,11 +39,10 @@ import java.time.LocalDate
 object SplitAdjuster {
     internal const val SCALE = 6
     private val ROUNDING = RoundingMode.HALF_UP
+    private const val SAME_SPLIT_DAYS = 7L
 
-    data class SplitEvent(
-        val date: LocalDate,
-        val factor: BigDecimal
-    )
+    /** A price ratio of 1.4, as a [distance]: more than a listed share moves in an ordinary day. */
+    private val CLEAR_SPLIT = ln(1.4)
 
     fun adjust(
         prices: List<PricePoint>,
@@ -49,23 +54,17 @@ object SplitAdjuster {
         val merged = splitEvents(prices, events)
         if (merged.isEmpty()) return prices
 
-        val sortedEvents = merged.entries.sortedBy { it.key }
+        val closeFactors = closeFactors(prices, merged, adjustedSources)
 
-        return prices.map { p ->
-            var factor = BigDecimal.ONE
-            for ((date, eventFactor) in sortedEvents) {
-                if (date.isAfter(p.priceDate)) {
-                    factor = factor.multiply(eventFactor)
-                }
-            }
+        return prices.mapIndexed { index, p ->
+            val factor = factorAfter(merged, p.priceDate)
             // `shipsAdjustedClose()` providers (e.g. EODHD post-#875) persist
             // `MarketData.close = adjusted_close` but leave `open/high/low` on
             // the raw basis (the EODHD response carries no adjusted variants
-            // of those fields). Skip the factor only for `close` so the
+            // of those fields). `close` has a factor of its own so the
             // adjusted figure isn't divided again; keep dividing `open/high/
             // low/previousClose` so the row lands fully on one basis.
-            val closeIsAdjusted = adjustedSources.contains(p.source)
-            val closeFactor = if (closeIsAdjusted) BigDecimal.ONE else factor
+            val closeFactor = closeFactors[index]
             val canonicalSplit = merged[p.priceDate] ?: BigDecimal.ONE
             // previousClose on the ex-date row lives on the previous trading
             // day. Some upstream paths leave it raw pre-split (so it needs
@@ -125,9 +124,67 @@ object SplitAdjuster {
         after: LocalDate
     ): BigDecimal =
         transitions(splits, firstRowIsEvent = false)
+            .let { factorAfter(it, after) }
+
+    /** The product of every split in [events], by ex-date, strictly after [after]. */
+    fun factorAfter(
+        events: Map<LocalDate, BigDecimal>,
+        after: LocalDate
+    ): BigDecimal =
+        events
             .filterKeys { it.isAfter(after) }
             .values
-            .fold(BigDecimal.ONE) { factor, eventFactor -> factor.multiply(eventFactor) }
+            .fold(BigDecimal.ONE, BigDecimal::multiply)
+
+    /**
+     * What each row's close must be divided by to reach the latest basis: every later split,
+     * or for a source in [adjustedSources] only those its stored close has not had.
+     */
+    private fun closeFactors(
+        prices: List<PricePoint>,
+        events: Map<LocalDate, BigDecimal>,
+        adjustedSources: Set<String>
+    ): List<BigDecimal> {
+        val factors = MutableList(prices.size) { BigDecimal.ONE }
+        var nextClose: BigDecimal? = null
+        for (i in prices.indices.reversed()) {
+            val p = prices[i]
+            factors[i] =
+                if (p.source in adjustedSources) {
+                    adjustedSourceFactor(p, events, nextClose)
+                } else {
+                    factorAfter(events, p.priceDate)
+                }
+            if (p.close.signum() > 0) nextClose = divideIfPositive(p.close, factors[i])
+        }
+        return factors
+    }
+
+    /**
+     * A provider adjusts for the splits it knew of when the row was stored, and a stored row is
+     * never rewritten: one stored on its own day is as traded, one back-filled after a split is
+     * already past it. The close tells which: the splits still to apply are those that bring it
+     * nearest [nextClose], the rebased close after it. A split too small to tell from a day's
+     * trading ([CLEAR_SPLIT]) is taken as already applied.
+     */
+    private fun adjustedSourceFactor(
+        p: PricePoint,
+        events: Map<LocalDate, BigDecimal>,
+        nextClose: BigDecimal?
+    ): BigDecimal {
+        if (nextClose == null || p.close.signum() <= 0) return BigDecimal.ONE
+        val stillToApply = events.filterKeys { it.isAfter(p.priceDate) }.toSortedMap(reverseOrder()).values
+        return stillToApply
+            .runningFold(BigDecimal.ONE, BigDecimal::multiply)
+            .filter { it.compareTo(BigDecimal.ONE) == 0 || distance(it, BigDecimal.ONE) >= CLEAR_SPLIT }
+            .minBy { distance(p.close, nextClose.multiply(it)) }
+    }
+
+    /** How far apart two prices are as a ratio, whichever is larger. */
+    private fun distance(
+        a: BigDecimal,
+        b: BigDecimal
+    ): Double = abs(ln(a.toDouble() / b.toDouble()))
 
     /**
      * Rebases an ex-date row onto the post-split basis when its close looks unadjusted: more
@@ -151,20 +208,25 @@ object SplitAdjuster {
     }
 
     /**
-     * Unified ex-date -> factor map: explicit [events] plus `split` column transitions.
+     * Unified ex-date -> factor map: `split` column transitions plus explicit [events]. An event
+     * repeating a stamped factor within [SAME_SPLIT_DAYS] is that split dated differently.
      */
-    private fun splitEvents(
+    fun splitEvents(
         prices: List<PricePoint>,
         events: List<SplitEvent>
     ): Map<LocalDate, BigDecimal> {
-        val merged = mutableMapOf<LocalDate, BigDecimal>()
+        val stamped = transitions(prices.map { it.priceDate to it.split }, firstRowIsEvent = true)
+        val merged = stamped.toMutableMap()
         for (ev in events) {
-            if (ev.factor.compareTo(BigDecimal.ONE) != 0 && ev.factor.signum() > 0) {
-                merged.putIfAbsent(ev.date, ev.factor)
+            val isSplit = ev.factor.compareTo(BigDecimal.ONE) != 0 && ev.factor.signum() > 0
+            val alreadyStamped =
+                stamped.any { (date, factor) ->
+                    factor.compareTo(ev.factor) == 0 && abs(DAYS.between(date, ev.date)) <= SAME_SPLIT_DAYS
+                }
+            if (isSplit && !alreadyStamped) {
+                merged[ev.date] = ev.factor
             }
         }
-        transitions(prices.map { it.priceDate to it.split }, firstRowIsEvent = true)
-            .forEach { (date, factor) -> merged.putIfAbsent(date, factor) }
         return merged
     }
 

@@ -1,5 +1,6 @@
 package com.beancounter.position.accumulation
 
+import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Portfolio
@@ -69,7 +70,7 @@ class SameDayOrderTest {
 
         val snapshots =
             SnapshotReplayer(accumulator, boundary)
-                .replay(portfolio, stored, listOf(day), HistoricalPrices(emptyMap(), emptyMap(), boundary))
+                .replay(portfolio, stored, listOf(day), HistoricalPrices(BulkPriceResponse(), emptyMap(), boundary))
 
         assertThat(snapshots.single().marketValue).isEqualByComparingTo("0")
     }

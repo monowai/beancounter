@@ -8,6 +8,7 @@ import com.beancounter.common.contracts.BulkFxRequest
 import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
@@ -29,6 +30,7 @@ import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
+import com.beancounter.position.accumulation.SplitBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import org.assertj.core.api.Assertions.assertThat
@@ -94,6 +96,7 @@ class PerformanceInKindTransferTest {
                     listOf(
                         BuyBehaviour(currencyResolver),
                         ReduceBehaviour(currencyResolver),
+                        SplitBehaviour(currencyResolver),
                         SellBehaviour(currencyResolver),
                         DepositBehaviour(cashAccumulator),
                         WithdrawalBehaviour(cashAccumulator)
@@ -313,6 +316,35 @@ class PerformanceInKindTransferTest {
         assertThat(last.marketValue).isEqualByComparingTo("800")
         assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.1, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("700")
+    }
+
+    @Test
+    fun `should not read a split as growth`() {
+        // 10 shares at 100 become 100 at 10. The price history is on today's basis: 10 throughout.
+        val exDate = today.minusMonths(2)
+        givenTrns(
+            deposit(today.minusMonths(6), "1000"),
+            trade(TrnType.BUY, today.minusMonths(5), quantity = "10", price = "100", settledInPortfolio = true),
+            trade(TrnType.SPLIT, exDate, quantity = "10", price = "0"),
+            // Bought on the split's own day, already in new shares.
+            inKind(TrnType.ADD, exDate, quantity = "50", price = "10")
+        )
+        val requests = mutableListOf<BulkPriceRequest>()
+        whenever(priceService.getBulkPrices(any(), any())).thenAnswer { invocation ->
+            val dates = invocation.getArgument<BulkPriceRequest>(0).also(requests::add).dates
+            BulkPriceResponse(
+                dates.associateWith {
+                    listOf(MarketData(asset = fund, priceDate = LocalDate.parse(it), close = BigDecimal.TEN))
+                },
+                dates.filter { it < exDate.toString() }.associateWith { mapOf(fund.id to BigDecimal.TEN) }
+            )
+        }
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+
+        assertThat(series.map { it.growthOf1000.toDouble() }).allSatisfy { assertThat(it).isEqualTo(1000.0) }
+        assertThat(series.last().marketValue).isEqualByComparingTo("1500")
+        assertThat(requests.single().splits).isEqualTo(mapOf(fund.id to listOf(SplitEvent(exDate, BigDecimal.TEN))))
     }
 
     private fun givenTrns(vararg trns: Trn) {

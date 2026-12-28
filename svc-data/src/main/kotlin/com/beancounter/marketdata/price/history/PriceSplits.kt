@@ -2,6 +2,7 @@ package com.beancounter.marketdata.price.history
 
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.contracts.RepairSplitsResponse
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData.Companion.isSplit
 import com.beancounter.marketdata.assets.AssetFinder
@@ -111,14 +112,14 @@ class PriceSplits(
         asset: Asset,
         from: LocalDate,
         to: LocalDate
-    ): List<SplitAdjuster.SplitEvent> =
+    ): List<SplitEvent> =
         try {
             providerEvents(asset)
                 .data
                 .asSequence()
                 .filter(::isSplit)
                 .filter { !it.priceDate.isBefore(from) && !it.priceDate.isAfter(to) }
-                .map { SplitAdjuster.SplitEvent(it.priceDate, it.split) }
+                .map { SplitEvent(it.priceDate, it.split) }
                 .toList()
         } catch (
             @Suppress("TooGenericExceptionCaught")

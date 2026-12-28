@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.price.history
 
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.utils.AssetUtils.Companion.getTestAsset
 import com.beancounter.marketdata.Constants.Companion.AAPL
@@ -47,7 +48,7 @@ class PriceHistoryReaderBulkTest {
 
     @Test
     fun `getBulkMarketData returns empty map for empty inputs`() {
-        val result = priceHistoryReader.getBulkMarketData(emptyList(), emptyList())
+        val result = priceHistoryReader.getBulkMarketData(emptyList(), emptyList()).data
         assertThat(result).isEmpty()
     }
 
@@ -66,7 +67,7 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(listOf(md1, md2, md3, md4))
 
-        val result = priceHistoryReader.getBulkMarketData(assets, dates)
+        val result = priceHistoryReader.getBulkMarketData(assets, dates).data
 
         assertThat(result).hasSize(2)
         assertThat(result["2024-01-15"]).hasSize(2)
@@ -85,11 +86,11 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(listOf(fridayMd))
 
-        val result = priceHistoryReader.getBulkMarketData(assets, dates)
+        val result = priceHistoryReader.getBulkMarketData(assets, dates).data
 
         assertThat(result).hasSize(1)
         assertThat(result["2024-01-13"]).hasSize(1)
-        assertThat(result["2024-01-13"]!![0].close).isEqualByComparingTo(BigDecimal("148"))
+        assertThat(result["2024-01-13"]!!.first().close).isEqualByComparingTo(BigDecimal("148"))
     }
 
     @Test
@@ -106,13 +107,13 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(listOf(fallbackMd, exactMd))
 
-        val result = priceHistoryReader.getBulkMarketData(assets, dates)
+        val result = priceHistoryReader.getBulkMarketData(assets, dates).data
 
         assertThat(result).hasSize(2)
         assertThat(result["2024-01-15"]).hasSize(1)
-        assertThat(result["2024-01-15"]!![0].close).isEqualByComparingTo(BigDecimal("150"))
+        assertThat(result["2024-01-15"]!!.first().close).isEqualByComparingTo(BigDecimal("150"))
         assertThat(result["2024-01-13"]).hasSize(1)
-        assertThat(result["2024-01-13"]!![0].close).isEqualByComparingTo(BigDecimal("148"))
+        assertThat(result["2024-01-13"]!!.first().close).isEqualByComparingTo(BigDecimal("148"))
     }
 
     @Test
@@ -137,13 +138,13 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(listOf(pre, ex, post))
 
-        val result = priceHistoryReader.getBulkMarketData(assets, dates)
+        val result = priceHistoryReader.getBulkMarketData(assets, dates).data
 
-        assertThat(result["2020-08-28"]!![0].close)
+        assertThat(result["2020-08-28"]!!.first().close)
             .isEqualByComparingTo(BigDecimal("125.00"))
-        assertThat(result["2020-08-31"]!![0].close)
+        assertThat(result["2020-08-31"]!!.first().close)
             .isEqualByComparingTo(BigDecimal("125.00"))
-        assertThat(result["2020-09-01"]!![0].close)
+        assertThat(result["2020-09-01"]!!.first().close)
             .isEqualByComparingTo(BigDecimal("130.00"))
     }
 
@@ -164,9 +165,9 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(listOf(AAPL)), any(), any()))
             .thenReturn(listOf(pre, ex))
 
-        val result = priceHistoryReader.getBulkMarketData(listOf(AAPL), listOf(preSplit, exDate))
+        val result = priceHistoryReader.getBulkMarketData(listOf(AAPL), listOf(preSplit, exDate)).data
 
-        val rebased = result["2020-08-28"]!![0]
+        val rebased = result["2020-08-28"]!!.first()
         assertThat(rebased.previousClose).isEqualByComparingTo(BigDecimal("120.00"))
         assertThat(rebased.change).isEqualByComparingTo(BigDecimal("5.00"))
         assertThat(rebased.changePercent).isEqualByComparingTo(BigDecimal("0.041667"))
@@ -187,9 +188,9 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(listOf(AAPL)), any(), any()))
             .thenReturn(listOf(pre, ex))
 
-        val result = priceHistoryReader.getBulkMarketData(listOf(AAPL), listOf(preSplit, exDate))
+        val result = priceHistoryReader.getBulkMarketData(listOf(AAPL), listOf(preSplit, exDate)).data
 
-        assertThat(result["2020-08-28"]!![0].close).isEqualByComparingTo(BigDecimal("125.00"))
+        assertThat(result["2020-08-28"]!!.first().close).isEqualByComparingTo(BigDecimal("125.00"))
         verifyNoInteractions(eventServiceFacade)
     }
 
@@ -202,7 +203,7 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(emptyList())
 
-        val result = priceHistoryReader.getBulkMarketData(assets, listOf(date))
+        val result = priceHistoryReader.getBulkMarketData(assets, listOf(date)).data
 
         assertThat(result).hasSize(1)
         assertThat(result["2024-01-01"]).isEmpty()
@@ -234,12 +235,12 @@ class PriceHistoryReaderBulkTest {
             )
         ).thenReturn(Optional.of(oldPrice))
 
-        val result = priceHistoryReader.getBulkMarketData(assets, dates)
+        val result = priceHistoryReader.getBulkMarketData(assets, dates).data
 
         assertThat(result["2024-01-15"]).hasSize(1)
-        assertThat(result["2024-01-15"]!![0].close).isEqualByComparingTo(BigDecimal("500000"))
+        assertThat(result["2024-01-15"]!!.first().close).isEqualByComparingTo(BigDecimal("500000"))
         assertThat(result["2024-02-15"]).hasSize(1)
-        assertThat(result["2024-02-15"]!![0].close).isEqualByComparingTo(BigDecimal("500000"))
+        assertThat(result["2024-02-15"]!!.first().close).isEqualByComparingTo(BigDecimal("500000"))
     }
 
     @Test
@@ -252,12 +253,79 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(emptyList())
 
-        val result = priceHistoryReader.getBulkMarketData(assets, listOf(requestDate))
+        val result = priceHistoryReader.getBulkMarketData(assets, listOf(requestDate)).data
 
         assertThat(result["2024-01-15"]).isEmpty()
         verify(
             marketDataRepo,
             org.mockito.kotlin.never()
         ).findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(any(), any())
+    }
+
+    private val beforeSplit = LocalDate.of(2020, 8, 28)
+    private val exDate = LocalDate.of(2020, 8, 31)
+    private val afterSplit = LocalDate.of(2020, 9, 1)
+
+    private fun given(vararg rows: MarketData) {
+        whenever(marketDataRepo.findByAssetInAndPriceDateBetween(any(), any(), any())).thenReturn(rows.toList())
+    }
+
+    @Test
+    fun `should say how many of today's shares one share was before a split`() {
+        given(
+            MarketData(asset = AAPL, priceDate = beforeSplit, close = BigDecimal("500.00")),
+            MarketData(asset = AAPL, priceDate = afterSplit, close = BigDecimal("130.00")).apply {
+                split = BigDecimal("4")
+            },
+            MarketData(asset = MSFT, priceDate = beforeSplit, close = BigDecimal("400"))
+        )
+
+        val factors =
+            priceHistoryReader.getBulkMarketData(listOf(AAPL, MSFT), listOf(beforeSplit, afterSplit)).splitFactors
+
+        // The close of 125 is for one of today's shares; one held then is four of them.
+        assertThat(factors).containsOnlyKeys(beforeSplit.toString())
+        assertThat(factors.getValue(beforeSplit.toString())).containsOnlyKeys(AAPL.id)
+        assertThat(factors.getValue(beforeSplit.toString()).getValue(AAPL.id)).isEqualByComparingTo("4")
+    }
+
+    @Test
+    fun `should use a split the caller knows of when no stored row carries it`() {
+        given(
+            MarketData(asset = AAPL, priceDate = beforeSplit, close = BigDecimal("500.00")),
+            MarketData(asset = AAPL, priceDate = exDate, close = BigDecimal("125.00"))
+        )
+
+        val prices =
+            priceHistoryReader.getBulkMarketData(
+                listOf(AAPL),
+                listOf(beforeSplit),
+                mapOf(AAPL.id to listOf(SplitEvent(exDate, BigDecimal("4"))))
+            )
+
+        val before = beforeSplit.toString()
+        assertThat(prices.data.getValue(before).single().close).isEqualByComparingTo("125")
+        assertThat(prices.splitFactors.getValue(before).getValue(AAPL.id)).isEqualByComparingTo("4")
+    }
+
+    @Test
+    fun `should apply a split once when the caller dates it a day after the stored row`() {
+        given(
+            MarketData(asset = AAPL, priceDate = beforeSplit, close = BigDecimal("500.00")),
+            MarketData(asset = AAPL, priceDate = exDate, close = BigDecimal("125.00")).apply {
+                split = BigDecimal("4")
+            }
+        )
+
+        val prices =
+            priceHistoryReader.getBulkMarketData(
+                listOf(AAPL),
+                listOf(beforeSplit),
+                mapOf(AAPL.id to listOf(SplitEvent(afterSplit, BigDecimal("4"))))
+            )
+
+        val before = beforeSplit.toString()
+        assertThat(prices.data.getValue(before).single().close).isEqualByComparingTo("125")
+        assertThat(prices.splitFactors.getValue(before).getValue(AAPL.id)).isEqualByComparingTo("4")
     }
 }

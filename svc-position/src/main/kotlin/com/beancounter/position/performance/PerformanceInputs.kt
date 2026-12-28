@@ -6,16 +6,18 @@ import com.beancounter.client.services.PriceService
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.BulkFxRequest
 import com.beancounter.common.contracts.BulkPriceRequest
+import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.EnsureHistoryRequest
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PriceAsset
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.IsoCurrencyPair.Companion.toPair
-import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import org.slf4j.LoggerFactory
@@ -76,7 +78,7 @@ class PerformanceInputs(
             else -> historyAssetIds.addAll(assetIds)
         }
         return HistoricalPrices(
-            prefetchPrices(assets, valuationDates, token),
+            prefetchPrices(assets, collectSplits(transactions), valuationDates, token),
             prefetchFxRates(collectFxPairs(transactions, portfolio), valuationDates, token),
             boundary
         )
@@ -176,14 +178,21 @@ class PerformanceInputs(
             .mapNotNull { currency -> toPair(currency, portfolio.currency) }
             .toSet()
 
+    /** The portfolio's own splits: price history does not always record them. */
+    private fun collectSplits(transactions: List<Trn>): Map<String, List<SplitEvent>> =
+        transactions
+            .filter { it.trnType == TrnType.SPLIT }
+            .groupBy({ it.asset.id }, { SplitEvent(it.tradeDate, it.quantity) })
+
     private fun prefetchPrices(
         assets: List<PriceAsset>,
+        splits: Map<String, List<SplitEvent>>,
         dates: List<LocalDate>,
         token: String
-    ): Map<String, Collection<MarketData>> {
-        if (assets.isEmpty()) return emptyMap()
-        val request = BulkPriceRequest(dates = dates.map { it.toString() }, assets = assets)
-        return priceService.getBulkPrices(request, token).data
+    ): BulkPriceResponse {
+        if (assets.isEmpty()) return BulkPriceResponse()
+        val request = BulkPriceRequest(dates.map { it.toString() }, assets, splits)
+        return priceService.getBulkPrices(request, token)
     }
 
     private fun prefetchFxRates(

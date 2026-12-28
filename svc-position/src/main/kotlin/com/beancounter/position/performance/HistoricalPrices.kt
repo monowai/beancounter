@@ -1,5 +1,6 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Currency
@@ -22,9 +23,13 @@ private fun Position.key(): String = "${asset.market.code}:${asset.code}"
 /**
  * One performance pass's prices and FX rates, pre-fetched for every valuation date
  * and keyed by ISO date.
+ *
+ * A replay holds the quantities of each day, so it needs each day's price as traded. svc-data's
+ * closes are on the latest share basis instead, whatever basis their provider stored them on;
+ * [asTraded] converts them, and nothing else does.
  */
 class HistoricalPrices(
-    private val priceCache: Map<String, Collection<MarketData>>,
+    private val prices: BulkPriceResponse,
     private val fxCache: Map<String, FxPairResults>,
     private val boundary: TwrBoundary
 ) {
@@ -39,7 +44,7 @@ class HistoricalPrices(
      */
     private val latestPriceIndex: Map<String, MarketData> =
         buildMap {
-            for (marketData in priceCache.values.flatten().filter { it.close.signum() > 0 }) {
+            for (marketData in prices.data.values.flatten().filter { it.close.signum() > 0 }) {
                 val existing = get(marketData.key())
                 if (existing == null || marketData.priceDate.isAfter(existing.priceDate)) {
                     put(marketData.key(), marketData)
@@ -55,11 +60,20 @@ class HistoricalPrices(
         val dateStr = date.toString()
         return PricesOnDate(
             dateStr,
-            (priceCache[dateStr] ?: emptyList()).associateBy { it.key() },
+            asTraded(dateStr).associateBy { it.key() },
             { fxPair -> closestRate(dateStr, fxPair) },
             latestPriceIndex,
             boundary
         )
+    }
+
+    /** The closes for [dateStr] per share as held that day, before any later split. */
+    private fun asTraded(dateStr: String): List<MarketData> {
+        val factors = prices.splitFactors[dateStr].orEmpty()
+        return prices.data[dateStr].orEmpty().map { marketData ->
+            val factor = factors[marketData.asset.id]
+            if (factor == null) marketData else marketData.copy(close = marketData.close.multiply(factor))
+        }
     }
 
     /**

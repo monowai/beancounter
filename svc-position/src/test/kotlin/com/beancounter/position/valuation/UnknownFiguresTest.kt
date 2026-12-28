@@ -106,7 +106,7 @@ class UnknownFiguresTest {
 
     @Test
     fun `should show the allocation's known parts beside those that miss a holding`() {
-        val allocation = AllocationService(tokenService, fxService, mock()).calculateAllocation(valued(priceOfPriced))
+        val allocation = AllocationService(tokenService, mock()).calculateAllocation(valued(priceOfPriced))
 
         assertThat(allocation.totalValue).isNull()
         val equity = allocation.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY)

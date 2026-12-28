@@ -9,9 +9,7 @@ import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.AssetCategory
-import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
-import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
@@ -34,7 +32,6 @@ import java.math.RoundingMode
 @Service
 class AllocationService(
     private val tokenService: TokenService,
-    private val fxService: FxService,
     private val assetConfigClient: AssetConfigClient
 ) {
     /**
@@ -116,7 +113,7 @@ class AllocationService(
      * (401(k) / IRA / ISA) is summed at market value, whatever its flags. Any
      * other policy is a plain holding (beancounter #1036).
      *
-     * The position's bucket [MoneyValues.marketValue] is the truth for
+     * The position's bucket market value is the truth for
      * what the user sees; we apply the liquid/total ratio (derived from
      * the asset config sub-account balances) to that figure. That keeps
      * the FX conversion path identical to the rest of the allocation
@@ -241,96 +238,6 @@ class AllocationService(
             compositeNonLiquid = converted(allocation.compositeNonLiquid),
             heldWrapperValue = converted(allocation.heldWrapperValue)
         )
-    }
-
-    /**
-     * Convert aggregated positions' PORTFOLIO view to a target currency.
-     *
-     * Aggregated positions share a single context portfolio currency (see
-     * ValuationService.getAggregatedPositions), so one FX rate is applied
-     * across every position's Position.In.PORTFOLIO money values and to the
-     * PORTFOLIO totals. TRADE and BASE views are untouched.
-     *
-     * @param positions aggregated positions to convert
-     * @param targetCurrencyCode target ISO currency code (e.g., "SGD")
-     * @param rateDate FX rate lookup date
-     * @return the same Positions instance with PORTFOLIO view in target currency
-     */
-    fun convertPositionsToCurrency(
-        positions: Positions,
-        targetCurrencyCode: String,
-        rateDate: String = DateUtils.TODAY
-    ): Positions {
-        if (!positions.hasPositions()) return positions
-
-        val currentTotals = positions.totals[Position.In.PORTFOLIO] ?: return positions
-        if (currentTotals.currency.code.equals(targetCurrencyCode, ignoreCase = true)) {
-            return positions
-        }
-
-        val sourceCurrency = currentTotals.currency
-        val pair = IsoCurrencyPair(from = sourceCurrency.code, to = targetCurrencyCode.uppercase())
-        val fxRequest = FxRequest(rateDate = rateDate).add(pair)
-        val fxResponse = fxService.getRates(fxRequest, tokenService.bearerToken)
-        val rate = fxResponse.data.rates[pair]?.rate
-        if (rate == null) {
-            log.warn(
-                "FX rate not found for {}:{}; returning positions unchanged",
-                sourceCurrency.code,
-                targetCurrencyCode
-            )
-            return positions
-        }
-
-        val targetCurrency = Currency(targetCurrencyCode.uppercase())
-
-        for (position in positions.positions.values) {
-            val original = position.moneyValues[Position.In.PORTFOLIO] ?: continue
-            position.moneyValues[Position.In.PORTFOLIO] =
-                convertMoneyValues(original, targetCurrency, rate)
-        }
-
-        positions.totals[Position.In.PORTFOLIO] =
-            currentTotals.copy(
-                currency = targetCurrency,
-                marketValue = currentTotals.marketValue convertedAt rate,
-                purchases = currentTotals.purchases convertedAt rate,
-                sales = currentTotals.sales convertedAt rate,
-                cash = currentTotals.cash convertedAt rate,
-                income = currentTotals.income convertedAt rate,
-                gain = currentTotals.gain convertedAt rate,
-                gainOnDay = currentTotals.gainOnDay convertedAt rate
-                // irr is a percentage, not converted
-            )
-
-        return positions
-    }
-
-    private fun convertMoneyValues(
-        original: MoneyValues,
-        targetCurrency: Currency,
-        rate: BigDecimal
-    ): MoneyValues {
-        val converted = MoneyValues(targetCurrency)
-        converted.dividends = original.dividends convertedAt rate
-        converted.expenses = original.expenses convertedAt rate
-        converted.costValue = original.costValue convertedAt rate
-        converted.costBasis = original.costBasis convertedAt rate
-        converted.fees = original.fees.multiply(rate)
-        converted.purchases = original.purchases convertedAt rate
-        converted.sales = original.sales convertedAt rate
-        converted.marketValue = original.marketValue convertedAt rate
-        converted.averageCost = original.averageCost convertedAt rate
-        converted.realisedGain = original.realisedGain convertedAt rate
-        converted.unrealisedGain = original.unrealisedGain convertedAt rate
-        converted.totalGain = original.totalGain convertedAt rate
-        converted.gainOnDay = original.gainOnDay convertedAt rate
-        // Ratios/percentages stay put; priceData describes the asset, not an amount.
-        converted.weight = original.weight
-        converted.irr = original.irr
-        converted.roi = original.roi
-        converted.priceData = original.priceData
-        return converted
     }
 
     companion object {

@@ -319,14 +319,13 @@ class PositionControllerTest {
 
         // Then
         assertThat(result).isNotNull()
-        // Aggregator now adopts targetCurrency on the synthesised context
-        // portfolio — no post-aggregation conversion call needed.
-        verify(allocationService, org.mockito.kotlin.never())
-            .convertPositionsToCurrency(any(), any(), any())
+        verify(valuationService).getAggregatedPositions(
+            AggregateValuationRequest(portfoliosResponse.data, valuationDate, true, "SGD")
+        )
     }
 
     @Test
-    fun `should skip currency conversion when value is false`() {
+    fun `should pass on that no values were asked for`() {
         // Given
         val valuationDate = "2024-01-15"
         val portfoliosResponse = PortfoliosResponse(listOf(testPortfolio))
@@ -338,12 +337,13 @@ class PositionControllerTest {
             )
         ).thenReturn(testPositionResponse)
 
-        // When - value=false means no valuations, so no conversion applicable
+        // When
         positionController.aggregated(valuationDate, false, PortfolioSelection(ids = null, codes = null), "SGD")
 
         // Then
-        verify(allocationService, org.mockito.kotlin.never())
-            .convertPositionsToCurrency(any(), any(), any())
+        verify(valuationService).getAggregatedPositions(
+            AggregateValuationRequest(portfoliosResponse.data, valuationDate, false, "SGD")
+        )
     }
 
     @Test

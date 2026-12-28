@@ -62,6 +62,14 @@ class IrrCalculatorEdgeCaseTest {
     }
 
     @Test
+    fun `should report a total loss when next to nothing is left of a fortune put in on the last days`() {
+        // The rate is so far below -99.99% that it is -100% in any number of digits.
+        val flows = flows(-100.0 to start, 150.0 to daysLater(300), -9e9 to daysLater(868), 1.0 to daysLater(869))
+
+        assertThat(irrCalculator.calculate(flows)).isEqualTo(-1.0)
+    }
+
+    @Test
     fun `should have no return when every day nets to nothing`() {
         assertThat(irrCalculator.calculate(flows(-0.07 to start, 0.07 to start))).isNull()
         // In binary 0.1 and 0.2 less 0.3 leave a trace of money that never moved.

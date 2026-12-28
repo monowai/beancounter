@@ -57,6 +57,19 @@ class PeriodicCashFlowsTest {
         assertThat(objectMapper.readValue(json, Trn::class.java).costDate).isEqualTo(heldSince)
     }
 
+    @Test
+    fun `should net each day to nothing when what moved cancels out`() {
+        val flows = PeriodicCashFlows()
+        flows.cashFlows +=
+            listOf(-0.1, -0.2, 0.3).map { CashFlow(it, heldSince) } +
+            // Worth more digits than a cash flow keeps: the cents still count and the trace does not.
+            listOf(-184_071_523.123456789, 180_000_000.0, 4_071_523.123456789).map { CashFlow(it, recordDate) } +
+            listOf(-241_262_072.99, 241_262_073.0).map { CashFlow(it, recordDate.plusDays(1)) }
+
+        assertThat(flows.netByDay().values.map { it.signum() }).containsExactly(0, 0, 1)
+        assertThat(flows.netByDay()[recordDate.plusDays(1)]).isEqualByComparingTo("0.01")
+    }
+
     private fun flowOf(
         trnType: TrnType,
         tradeAmount: String,

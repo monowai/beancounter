@@ -139,7 +139,7 @@ class IrrCalculator(
         private const val COARSE = 0.5
         private const val WIDEN = 1.05
 
-        // Far enough for a holding bought and resold within days, years ago.
-        private const val WIDEST = 10_000.0
+        // Far enough for nearly all of a fortune lost, or a small one made, in the last days of many years.
+        private const val WIDEST = 1_000_000.0
     }
 }

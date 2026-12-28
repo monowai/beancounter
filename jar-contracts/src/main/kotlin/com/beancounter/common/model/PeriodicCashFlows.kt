@@ -104,13 +104,20 @@ class PeriodicCashFlows {
 
     /**
      * What each day's cash flows come to, oldest first. Added in decimals, so flows that cancel out
-     * come to exactly nothing.
+     * come to exactly nothing. So does a trace too small for the flows it was added from: large
+     * converted amounts have more digits than a cash flow keeps.
      */
     fun netByDay(): SortedMap<LocalDate, BigDecimal> =
         cashFlows
             .groupBy(CashFlow::date)
-            .mapValues { (_, flows) -> flows.sumOf { BigDecimal.valueOf(it.amount) } }
+            .mapValues { (_, flows) -> net(flows.map { BigDecimal.valueOf(it.amount) }) }
             .toSortedMap()
+
+    private fun net(amounts: List<BigDecimal>): BigDecimal {
+        val net = amounts.sumOf { it }
+        val trace = amounts.sumOf { it.abs() }.multiply(LEAST_SHARE)
+        return if (net.abs() <= trace) BigDecimal.ZERO else net
+    }
 
     /** Every cash flow the asset has had: closed cycles, then the current one. */
     fun lifetime(): PeriodicCashFlows = PeriodicCashFlows().also { it.cashFlows.addAll(closedCycles + cashFlows) }
@@ -123,5 +130,10 @@ class PeriodicCashFlows {
 
     fun clear() {
         cashFlows.clear()
+    }
+
+    companion object {
+        /** A cash flow holds some 16 digits: less than this share of the money moved is not money. */
+        private val LEAST_SHARE = BigDecimal("1e-14")
     }
 }

@@ -238,6 +238,7 @@ class TrnController(
         ) @RequestBody trnRequest: TrnRequest
     ): TrnResponse {
         TrnService.refusePayslipLegs(trnRequest)
+        TrnService.refuseCashLegs(trnRequest)
         val result = trnService.saveWithResult(trnRequest.portfolioId, trnRequest)
         return TrnResponse(result.trns, result.warnings)
     }

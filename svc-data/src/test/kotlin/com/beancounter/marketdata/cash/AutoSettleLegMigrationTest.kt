@@ -11,17 +11,17 @@ import java.sql.Date
 import java.time.LocalDate
 
 /**
- * Applies the migration that dates auto-settle legs on their trade's date to minimal H2 `trn` and
+ * Applies the migration that links auto-settle legs to their trade, and dates them on it, to minimal H2 `trn` and
  * `portfolio` tables, in the MySQL mode the service tests run in and in PostgreSQL mode. Only a leg
- * that is sure to be one trade's moves. Every case applies the file twice: the second run must
+ * that is sure to be one trade's changes. Every case applies the file twice: the second run must
  * change nothing.
  */
-class AutoSettleLegDateMigrationTest {
+class AutoSettleLegMigrationTest {
     private val traded = LocalDate.of(2026, 3, 6)
     private val settled = LocalDate.of(2026, 3, 10)
 
     private val statements: List<String> by lazy {
-        val resource = ClassPathResource("db/migration/V70__auto_settle_legs_on_trade_date.sql")
+        val resource = ClassPathResource("db/migration/V70__auto_settle_legs_of_one_trade.sql")
         assertThat(resource.exists()).isTrue()
         resource.inputStream
             .bufferedReader(StandardCharsets.UTF_8)
@@ -98,10 +98,16 @@ class AutoSettleLegDateMigrationTest {
 
     private fun JdbcTemplate.migrateTwice() {
         statements.forEach { execute(it) }
-        val once = rows()
+        val once = rows() to links()
         statements.forEach { execute(it) }
-        assertThat(rows()).isEqualTo(once)
+        assertThat(rows() to links()).isEqualTo(once)
     }
+
+    /** The trade each linked leg names. */
+    private fun JdbcTemplate.links(): Map<String, String> =
+        queryForList("SELECT id, settles_trn_id FROM trn WHERE settles_trn_id IS NOT NULL").associate {
+            it["ID"].toString() to it["SETTLES_TRN_ID"].toString()
+        }
 
     /** Each row's trade date and settle date. */
     private fun JdbcTemplate.rows(): Map<String, Pair<LocalDate, LocalDate?>> =
@@ -124,6 +130,9 @@ class AutoSettleLegDateMigrationTest {
             .hasSize(4)
             .allSatisfy { _, dates -> assertThat(dates).isEqualTo(traded to settled) }
         assertThat(db.rows().getValue("buy")).isEqualTo(traded to settled)
+        assertThat(db.links()).isEqualTo(
+            listOf("buy", "no-provider").flatMap { listOf("$it-own" to it, "$it-cash" to it) }.toMap()
+        )
     }
 
     @ParameterizedTest
@@ -142,6 +151,9 @@ class AutoSettleLegDateMigrationTest {
         assertThat(rows.getValue("ann-buy-cash")).isEqualTo(traded to settled)
         assertThat(rows.getValue("bob-buy-own")).isEqualTo(traded.minusDays(30) to settled)
         assertThat(rows.getValue("bob-buy-cash")).isEqualTo(traded.minusDays(30) to settled)
+        assertThat(db.links()).isEqualTo(
+            listOf("ann-buy", "bob-buy").flatMap { listOf("$it-own" to it, "$it-cash" to it) }.toMap()
+        )
     }
 
     @ParameterizedTest
@@ -165,11 +177,12 @@ class AutoSettleLegDateMigrationTest {
         db.migrateTwice()
 
         assertThat(db.rows()).isEqualTo(before)
+        assertThat(db.links()).isEmpty()
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["MySQL", "PostgreSQL"])
-    fun `should leave a leg already on the trade date and one that is not auto-settled`(mode: String) {
+    fun `should only link a leg already on the trade date and leave one that is not auto-settled`(mode: String) {
         val db = database(mode)
         db.trade("buy", "c1")
         db.pair("buy", "c1", date = traded)
@@ -179,5 +192,6 @@ class AutoSettleLegDateMigrationTest {
         db.migrateTwice()
 
         assertThat(db.rows()).isEqualTo(before)
+        assertThat(db.links()).isEqualTo(mapOf("buy-own" to "buy", "buy-cash" to "buy"))
     }
 }

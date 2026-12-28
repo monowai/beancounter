@@ -30,9 +30,9 @@ import java.math.BigDecimal
  *   debit  types (BUY / EXPENSE / FX_BUY)   — W from master,        D into trade.portfolio
  *   credit types (SELL / DIVI / INCOME)     — W from trade.portfolio, D into master
  *
- * Grouping: emitted pair stamps `provider = BC-AUTO`,
- *           `batch = parent.callerRef.callerId`. The unsettle / delete UI
- *           uses this to find and prompt the user to remove the cash legs.
+ * Grouping: each leg of the pair names its trade in [Trn.settlesTrnId], and stamps
+ *           `provider = BC-AUTO`, `batch = parent.callerRef.callerId`. The unsettle /
+ *           delete UI uses this to find and prompt the user to remove the cash legs.
  *
  * Skip conditions (no transactions emitted; warnings may be returned):
  *   - non-trigger trnType — silent, no warning (auto-settle is opt-in via
@@ -145,8 +145,8 @@ class CashAutoSettleService(
         val withdrawalInput = leg(TrnType.WITHDRAWAL)
         val depositInput = leg(TrnType.DEPOSIT)
 
-        val withdrawal = convertLeg(fromPortfolio, withdrawalInput)
-        val deposit = convertLeg(toPortfolio, depositInput)
+        val withdrawal = convertLeg(trade, fromPortfolio, withdrawalInput)
+        val deposit = convertLeg(trade, toPortfolio, depositInput)
 
         val saved = trnRepository.saveAll(listOf(withdrawal, deposit)).toList()
         log.debug(
@@ -176,20 +176,44 @@ class CashAutoSettleService(
     )
 
     private fun convertLeg(
+        trade: Trn,
         portfolio: Portfolio,
         input: TrnInput
-    ): Trn = trnInputMapper.convert(portfolio, TrnRequest(portfolio.id, listOf(input))).single()
+    ): Trn =
+        trnInputMapper
+            .convert(portfolio, TrnRequest(portfolio.id, listOf(input)))
+            .single()
+            .apply { settlesTrnId = trade.id }
 
     /**
-     * Returns trns where provider=BC-AUTO and batch=parent.callerRef.callerId —
-     * the W+D pair emitted by an earlier auto-settle for this parent trade.
+     * The W+D pair emitted by an earlier auto-settle for this [parent] trade. A caller id is unique
+     * only per provider and batch, so other trades can share it.
      */
-    fun findSiblings(parent: Trn): List<Trn> {
-        val parentCallerId = parent.callerRef?.callerId ?: return emptyList()
-        return trnRepository.findByCallerRefProviderAndCallerRefBatch(
-            AUTO_PROVIDER,
-            parentCallerId
-        )
+    fun findSiblings(parent: Trn): List<Trn> =
+        trnRepository.findBySettlesTrnId(parent.id).ifEmpty { findUnlinkedSiblings(parent) }
+
+    /**
+     * Legs posted before a leg named its trade, by the trade's caller id: a pair with one side in
+     * [parent]'s own portfolio. When other trades have the same caller id, only a pair of the
+     * owner's own counts, and only when the owner has no other such trade.
+     */
+    private fun findUnlinkedSiblings(parent: Trn): List<Trn> {
+        val callerId = parent.callerRef?.callerId ?: return emptyList()
+        val unlinked =
+            trnRepository
+                .findByCallerRefProviderAndCallerRefBatch(AUTO_PROVIDER, callerId)
+                .filter { it.settlesTrnId == null }
+        if (unlinked.isEmpty()) return unlinked
+        val ownerId = parent.portfolio.owner.id
+        val others = trnRepository.findByTradeCallerId(callerId).filter { it.id != parent.id }
+        val legs =
+            when {
+                others.isEmpty() -> unlinked
+                others.any { it.portfolio.owner.id == ownerId } -> emptyList()
+                else -> unlinked.filter { it.portfolio.owner.id == ownerId }
+            }
+        val (own, funding) = legs.partition { it.portfolio.id == parent.portfolio.id }
+        return if (own.isEmpty() || funding.isEmpty()) emptyList() else legs
     }
 
     /** True when a trn of [trnType] moves cash to or from a funding portfolio. */
@@ -198,9 +222,8 @@ class CashAutoSettleService(
     /**
      * Deletes the pair an earlier auto-settle emitted for [parent], and returns it. For a parent
      * no later write would reconcile: a payslip's salary was swept to the funding portfolio
-     * while it was INCOME, and as a DEPOSIT it does not auto-settle. Only legs in the portfolios
-     * of the parent's owner are removed, so the cash returns to the parent's portfolio and no
-     * one else's legs under the same caller id are touched.
+     * while it was INCOME, and as a DEPOSIT it does not auto-settle. Removing
+     * them returns the cash to the parent's portfolio.
      *
      * Deleting needs write access to the parent's portfolio and to every portfolio holding a leg,
      * the funding portfolio included: [mayWrite] answers for the caller, and when it refuses any
@@ -211,8 +234,7 @@ class CashAutoSettleService(
         parent: Trn,
         mayWrite: (Portfolio) -> Boolean
     ): List<Trn> {
-        val ownerId = parent.portfolio.owner.id
-        val siblings = findSiblings(parent).filter { it.portfolio.owner.id == ownerId }
+        val siblings = findSiblings(parent)
         if (siblings.isEmpty()) return siblings
         val refused = (listOf(parent.portfolio) + siblings.map { it.portfolio }).firstOrNull { !mayWrite(it) }
         if (refused != null) {

@@ -111,6 +111,9 @@ data class Trn(
     var status: TrnStatus = TrnStatus.SETTLED,
     @Column(name = "model_id", length = 36)
     var modelId: String? = null,
+    /** On an automatic cash leg, the id of the trade it settles. Null on any other transaction. */
+    @Column(name = "settles_trn_id")
+    var settlesTrnId: String? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     var subAccounts: Map<String, BigDecimal>? = null,
     // A payslip's CPF legs only: whether its CPF was calculated or keyed. Null elsewhere.

@@ -520,9 +520,12 @@ interface TrnRepository :
         @Param("callerIdPrefix") callerIdPrefix: String
     ): Boolean
 
+    /** The cash legs that settle the trade [settlesTrnId]. */
+    fun findBySettlesTrnId(settlesTrnId: String): List<Trn>
+
     /**
-     * The trade an auto-settle leg settles: the trade whose callerId the leg carries
-     * as its batch. The reverse of [findByCallerRefProviderAndCallerRefBatch]. Not
+     * The trades of [callerId], which an auto-settle leg carries as its batch: more than one when
+     * several share it. For a leg that does not name its trade in [Trn.settlesTrnId]. Not
      * owner-scoped, as the leg may sit in another owner's funding portfolio; callers
      * filter the result by view access.
      */
@@ -536,7 +539,7 @@ interface TrnRepository :
             "where t.callerRef.callerId = :callerId " +
             "and t.callerRef.provider <> '" + AUTO_PROVIDER + "'"
     )
-    fun findSettledTrade(
+    fun findByTradeCallerId(
         @Param("callerId") callerId: String
     ): List<Trn>
 
@@ -559,8 +562,11 @@ interface TrnRepository :
             "and t.trnType in (:types) " +
             "and not exists (" +
             "select 1 from Trn l " +
-            "where l.callerRef.provider = '" + AUTO_PROVIDER + "' " +
-            "and l.callerRef.batch = t.callerRef.callerId" +
+            "where l.settlesTrnId = t.id " +
+            "or (l.settlesTrnId is null " +
+            "and l.callerRef.provider = '" + AUTO_PROVIDER + "' " +
+            "and l.callerRef.batch = t.callerRef.callerId " +
+            "and l.portfolio.owner = t.portfolio.owner)" +
             ")"
     )
     fun findProposedMissingAutoSettleLegs(

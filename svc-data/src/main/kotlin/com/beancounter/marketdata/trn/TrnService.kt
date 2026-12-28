@@ -7,6 +7,7 @@ import com.beancounter.common.contracts.TrnSaveResult
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.payslip.PayslipLegs
@@ -174,11 +175,19 @@ class TrnService(
     }
 
     companion object {
+        const val CASH_LEG = "The cash side of a trade is recorded with the trade"
         const val PAYSLIP_LEG = "This transaction is part of a payslip; amend or delete the payslip instead"
 
         /** A payslip leg changes only with its payslip (PayslipService), never on its own. */
         fun refusePayslipLeg(trn: Trn) {
             if (trn.callerRef?.provider == PayslipLegs.PROVIDER) throw BusinessException(PAYSLIP_LEG)
+        }
+
+        /** The cash legs of a trade are posted with it, never as plain transactions. */
+        fun refuseCashLegs(trnRequest: TrnRequest) {
+            if (trnRequest.data.any { it.callerRef.provider == CallerRef.AUTO_SETTLE }) {
+                throw BusinessException(CASH_LEG)
+            }
         }
 
         /** Payslip legs are recorded through /payslips, never posted as plain transactions. */

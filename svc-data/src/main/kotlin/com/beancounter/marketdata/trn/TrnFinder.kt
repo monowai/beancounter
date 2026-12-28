@@ -57,10 +57,20 @@ class TrnFinder(
                 ?: throw NotFoundException("Auto-settle leg not found: $legId")
         val trade =
             trnRepository
-                .findSettledTrade(legRef.batch)
+                .settledBy(leg, legRef.batch)
                 .filter { portfolioService.canView(it.portfolio) }
         if (trade.size != 1) throw NotFoundException("Settled trade not found for: $legId")
         return trnPostProcessor.postProcess(trade)
+    }
+
+    /** The trade [leg] names or, for one that names none, those of its [callerId]: its owner's when several share it. */
+    private fun TrnRepository.settledBy(
+        leg: Trn,
+        callerId: String
+    ): List<Trn> {
+        leg.settlesTrnId?.let { return findAllById(listOf(it)).toList() }
+        val trades = findByTradeCallerId(callerId)
+        return if (trades.size == 1) trades else trades.filter { it.portfolio.owner.id == leg.portfolio.owner.id }
     }
 
     fun findForPortfolio(

@@ -124,7 +124,16 @@ class AccountStatementTest {
             status: TrnStatus = TrnStatus.SETTLED,
             callerRef: CallerRef = CallerRef(),
             settlesTo: Asset = bank,
-            asset: Asset = bank
+            asset: Asset = bank,
+            cashAmount: String =
+                if (TrnType.isCashCredited(
+                        type
+                    )
+                ) {
+                    amount
+                } else {
+                    BigDecimal(amount).negate().toPlainString()
+                }
         ): Trn {
             val value = BigDecimal(amount)
             val input =
@@ -138,7 +147,7 @@ class AccountStatementTest {
                     tradeCurrency = SGD.code,
                     cashCurrency = SGD.code,
                     tradeAmount = value,
-                    cashAmount = if (TrnType.isCashCredited(type)) value else value.negate(),
+                    cashAmount = BigDecimal(cashAmount),
                     tradeDate = date,
                     status = status
                 )
@@ -525,6 +534,17 @@ class AccountStatementTest {
 
         assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("1000")
         assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("975")
+    }
+
+    @Test
+    fun `should take money out for a withdrawal whose cash amount was sent unsigned`() {
+        val holder = Holder("ast-unsigned")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.entry(TrnType.WITHDRAWAL, "40", day(5), cashAmount = "40")
+
+        val balance = holder.preview(line("1", "25.00", day(2))).path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("960")
     }
 
     @ParameterizedTest

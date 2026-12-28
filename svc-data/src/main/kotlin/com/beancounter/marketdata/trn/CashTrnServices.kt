@@ -5,13 +5,12 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.model.TrnType.Companion.creditsCash
-import com.beancounter.common.model.TrnType.Companion.debitsCash
 import com.beancounter.common.utils.MathUtils
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.cash.CASH
+import com.beancounter.marketdata.cash.ladder.CashMovement
 import com.beancounter.marketdata.currency.CurrencyService
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import org.springframework.stereotype.Service
@@ -48,12 +47,7 @@ class CashTrnServices(
             trnType: TrnType,
             tradeAmount: BigDecimal,
             tradeCashRate: BigDecimal
-        ): BigDecimal =
-            when {
-                trnType in creditsCash -> MathUtils.divide(tradeAmount.abs(), tradeCashRate)
-                trnType in debitsCash -> MathUtils.divide(tradeAmount.abs().negate(), tradeCashRate)
-                else -> BigDecimal.ZERO
-            }
+        ): BigDecimal = CashMovement.signed(trnType, MathUtils.divide(tradeAmount, tradeCashRate))
     }
 
     /**

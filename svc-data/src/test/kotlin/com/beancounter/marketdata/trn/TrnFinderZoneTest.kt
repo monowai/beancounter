@@ -82,7 +82,7 @@ class TrnFinderZoneTest {
                     trnPostProcessor
                 )
 
-            assertThat(trnFinder.getCashLadder(portfolio.id, usdCashBalance.id))
+            assertThat(trnFinder.getCashLadder(portfolio.id, usdCashBalance.id).map { it.trn })
                 .containsExactly(todaysTrade)
         } finally {
             TimeZone.setDefault(jvmDefault)

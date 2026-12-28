@@ -6,6 +6,9 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
+import com.beancounter.marketdata.cash.ladder.AccountLedger
+import com.beancounter.marketdata.cash.ladder.LadderOrder
+import com.beancounter.marketdata.cash.ladder.LedgerEntry
 import com.beancounter.marketdata.payslip.PayslipLegs
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
@@ -96,12 +99,13 @@ class TrnFinder(
     }
 
     /**
-     * Get the Cash Ladder for a specific cash asset in a portfolio.
+     * The settled entries of a cash asset in a portfolio, newest first, each with the cash it
+     * moved and the balance it left.
      */
     fun getCashLadder(
         portfolioId: String,
         cashAssetId: String
-    ): Collection<Trn> {
+    ): List<LedgerEntry> {
         val portfolio = portfolioService.find(portfolioId)
         val today = dateUtils.date
         val results =
@@ -112,7 +116,8 @@ class TrnFinder(
                 TrnStatus.SETTLED
             )
         log.trace("cash ladder: ${results.size} trns for portfolio: ${portfolio.code}, cashAsset: $cashAssetId")
-        return trnPostProcessor.postProcess(results.toList())
+        val trns = LadderOrder.withLegsByTrade(trnPostProcessor.postProcess(results.toList()))
+        return AccountLedger(cashAssetId, trns).entries
     }
 
     /**

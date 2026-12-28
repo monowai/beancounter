@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.cash.statement
 
 import com.beancounter.common.model.TrnStatus
+import com.beancounter.marketdata.cash.ladder.AccountLedger
 import com.beancounter.marketdata.payslip.PayslipAccess
 import com.beancounter.marketdata.trn.TrnRepository
 import jakarta.transaction.Transactional

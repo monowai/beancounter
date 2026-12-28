@@ -7,9 +7,8 @@ import com.beancounter.common.utils.AssetUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.US
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
-import org.mockito.kotlin.spy
-import org.mockito.kotlin.verify
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -17,9 +16,9 @@ class IrrCalculatorSimpleRoiTest {
     private val asset = AssetUtils.getTestAsset(US, "TestAsset")
 
     @Test
-    fun `calculateSimpleROI is called when holding period is less than custom minHoldingDays`() {
+    fun `should not annualise a holding shorter than a custom minHoldingDays`() {
         val customMinHoldingDays = 500
-        val irrCalculator = spy(IrrCalculator(minHoldingDays = customMinHoldingDays, dateUtils = DateUtils()))
+        val irrCalculator = IrrCalculator(minHoldingDays = customMinHoldingDays, dateUtils = DateUtils())
         val periodicCashFlows =
             PeriodicCashFlows().apply {
                 add(
@@ -33,16 +32,14 @@ class IrrCalculatorSimpleRoiTest {
                 add(
                     Trn(
                         asset = asset,
-                        tradeDate = LocalDate.now().plusDays(10),
+                        tradeDate = LocalDate.now().plusDays(400),
                         trnType = TrnType.SELL,
                         cashAmount = BigDecimal(1100)
                     )
                 )
             }
 
-        irrCalculator.calculate(periodicCashFlows)
-
-        verify(irrCalculator).calculateSimpleRoi(periodicCashFlows)
+        assertThat(irrCalculator.calculate(periodicCashFlows)).isCloseTo(0.1, within(1e-9))
     }
 
     @Test
@@ -118,7 +115,7 @@ class IrrCalculatorSimpleRoiTest {
     fun `should handle zero cash flow validation correctly`() {
         val irrCalculator = IrrCalculator(minHoldingDays = 500, dateUtils = DateUtils())
 
-        // Zero initial investment should trigger validation logic
+        // Nothing was paid in, so there is no return to report
         val periodicCashFlows =
             PeriodicCashFlows().apply {
                 add(
@@ -141,7 +138,7 @@ class IrrCalculatorSimpleRoiTest {
 
         val result = irrCalculator.calculate(periodicCashFlows)
 
-        assertThat(result).isEqualTo(0.0)
+        assertThat(result).isNull()
     }
 
     @Test

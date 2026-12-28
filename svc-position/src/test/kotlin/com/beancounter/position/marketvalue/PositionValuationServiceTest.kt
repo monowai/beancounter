@@ -89,7 +89,6 @@ class PositionValuationServiceTest {
             .lenient()
             .`when`(classificationClient.getClassifications(any()))
             .thenReturn(BulkClassificationResponse())
-        Mockito.lenient().`when`(irrCalculator.minHoldingDays).thenReturn(365)
         valuationDataSource =
             ValuationDataSource(priceService, fxRateService, fxUtils, classificationClient, tokenService)
         valuationService = service(calculationSupport)
@@ -301,7 +300,7 @@ class PositionValuationServiceTest {
     }
 
     @Test
-    fun `should use the holding's simple return for positions held less than minHoldingDays`() {
+    fun `should report the return of the holding's cash flows beside its ROI, however short the holding`() {
         // Given - position opened 100 days ago (less than 365 day threshold)
         whenever(tokenService.bearerToken).thenReturn("Token Value")
         val asset = TestHelpers.createTestAsset("SHORT_HOLD", US.code)
@@ -325,21 +324,20 @@ class PositionValuationServiceTest {
         whenever(calculationSupport.calculatePortfolioMoneyValues(any(), any()))
             .thenReturn(mockMoneyValues)
         whenever(calculationSupport.calculateRoi(any())).thenReturn(expectedRoi)
-        // XIRR returns a different value - but for a short holding the simple return of its cash flows is used
+        // The calculator alone decides whether to annualise; the valuation reports what it says
         whenever(irrCalculator.calculate(any())).thenReturn(0.27)
-        whenever(irrCalculator.calculateSimpleRoi(any())).thenReturn(0.21)
 
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - lifetime ROI is reported as ROI; the IRR is the holding's own simple return
+        // Then - lifetime ROI is reported as ROI; the IRR is the holding's own return
         // (called 3 times for trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
             .updateTotals(
                 any(),
                 any(),
                 org.mockito.kotlin.eq(expectedRoi),
-                org.mockito.kotlin.eq(BigDecimal.valueOf(0.21))
+                org.mockito.kotlin.eq(BigDecimal.valueOf(0.27))
             )
     }
 
@@ -369,7 +367,6 @@ class PositionValuationServiceTest {
         whenever(calculationSupport.calculateBaseMoneyValues(any(), any())).thenReturn(baseValues)
         whenever(calculationSupport.calculatePortfolioMoneyValues(any(), any())).thenReturn(portfolioValues)
         whenever(calculationSupport.calculateRoi(any())).thenReturn(BigDecimal("0.16"))
-        whenever(irrCalculator.calculateSimpleRoi(any())).thenReturn(-0.02)
         whenever(irrCalculator.calculate(any())).thenReturn(0.25)
 
         // When
@@ -527,7 +524,7 @@ class PositionValuationServiceTest {
     }
 
     @Test
-    fun `should use ROI for sold-out position held less than minHoldingDays`() {
+    fun `should report the IRR of a sold-out position held less than minHoldingDays, not its ROI`() {
         // Given - sold-out position with opened date 200 days ago (less than threshold)
         whenever(tokenService.bearerToken).thenReturn("Token Value")
         val asset = TestHelpers.createTestAsset("SOLD_OUT_SHORT", US.code)
@@ -538,6 +535,9 @@ class PositionValuationServiceTest {
         position.quantityValues = QuantityValues(purchased = BigDecimal.ZERO, sold = BigDecimal.ZERO)
         position.dateValues.opened = LocalDate.now().minusDays(200) // Preserved, less than 365 days
         position.dateValues.firstTransaction = LocalDate.now().minusDays(200)
+
+        position.periodicCashFlows.cashFlows.add(CashFlow(-1000.0, LocalDate.now().minusDays(200)))
+        position.periodicCashFlows.cashFlows.add(CashFlow(1120.0, LocalDate.now().minusDays(100)))
 
         val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
 
@@ -559,9 +559,9 @@ class PositionValuationServiceTest {
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - verify updateTotals was called with ROI (not XIRR) since held < 365 days
+        // Then - ROI and IRR stay apart: the IRR of a short holding is its money-weighted return
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(expectedRoi))
+            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.12")))
     }
 
     @Test

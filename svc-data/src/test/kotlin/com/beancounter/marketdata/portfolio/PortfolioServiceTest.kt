@@ -56,7 +56,7 @@ class PortfolioServiceTest {
                 BigDecimal.ZERO
             ).hasFieldOrPropertyWithValue(
                 "irr",
-                BigDecimal.ZERO
+                null
             )
         val result =
             portfolioService.maintain(

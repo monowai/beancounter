@@ -180,16 +180,16 @@ internal class MoneyValueTrnTest {
         amount: BigDecimal
     ) {
         assertThat(position.getMoneyValues(Position.In.TRADE).sales)
-            .isEqualTo(fourK)
+            .isEqualByComparingTo(fourK)
         assertThat(position.getMoneyValues(Position.In.TRADE).realisedGain)
-            .isEqualTo(twoK)
+            .isEqualByComparingTo(twoK)
         assertThat(position.getMoneyValues(Position.In.BASE).sales)
-            .isEqualTo(fourK)
+            .isEqualByComparingTo(fourK)
         assertThat(position.getMoneyValues(Position.In.BASE).realisedGain)
-            .isEqualTo(twoK)
+            .isEqualByComparingTo(twoK)
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO).sales)
-            .isEqualTo(BigDecimal("6896.00"))
+            .isEqualByComparingTo(BigDecimal("6896.00"))
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO).realisedGain)
-            .isEqualTo(amount)
+            .isEqualByComparingTo(amount)
     }
 }

@@ -89,11 +89,8 @@ class IrrCalculatorTests {
         // Given empty cash flows
         val cashFlows = listOf<Pair<String, Double>>()
 
-        // When calculating IRR
-        val result = testCalculateIRR(cashFlows, 0.0)
-
-        // Then it should not fail and return expected result
-        assertThat(result).isEqualTo(0.0)
+        // Then there is no return to report
+        assertThat(irrService.calculate(getPeriodicCashFlows(cashFlows))).isNull()
     }
 
     @Test
@@ -180,40 +177,31 @@ class IrrCalculatorTests {
     }
 
     @Test
-    fun `zero cost and zero market value produces no cash flows and zero IRR`() {
+    fun `zero cost and zero market value has no IRR`() {
         // Both cost and market value are zero — no cash flows are generated
-        testCalculateIRR(
-            listOf(
-                START_DATE to 0.0,
-                "2024-01-05" to 0.0
-            ),
-            0.0
-        )
+        val flows = getPeriodicCashFlows(listOf(START_DATE to 0.0, "2024-01-05" to 0.0))
+
+        assertThat(irrService.calculate(flows)).isNull()
     }
 
     @Test
-    fun `cost with zero terminal value leaves only cost cash flow and returns zero IRR`() {
-        // Cost -1000 with a zero terminal value — the zero cash flow is not added,
-        // leaving a single cash flow which cannot produce an IRR
+    fun `cost with zero terminal value is a total loss`() {
+        // Money went in and nothing came back or is left: -100%, not an unknown shown as 0%
         testCalculateIRR(
             listOf(
                 START_DATE to initialCost,
                 "2024-01-05" to 0.0
             ),
-            0.0
+            -1.0
         )
     }
 
     @Test
-    fun `zero cost position returns zero IRR assuming market value equals cost`() {
-        // No cost basis (e.g. CPF retirement account) — IRR is 0% by design
-        testCalculateIRR(
-            listOf(
-                START_DATE to 0.0,
-                "2024-01-05" to marketValue
-            ),
-            0.0
-        )
+    fun `zero cost position has no IRR`() {
+        // No money is recorded going in, so there is nothing to have a return on: unknown, not 0%
+        val flows = getPeriodicCashFlows(listOf(START_DATE to 0.0, "2024-01-05" to marketValue))
+
+        assertThat(irrService.calculate(flows)).isNull()
     }
 
     @Test
@@ -250,7 +238,7 @@ class IrrCalculatorTests {
             org.assertj.core.data.Offset
                 .offset(0.001)
         )
-        return irr
+        return checkNotNull(irr)
     }
 
     private fun getPeriodicCashFlows(cashFlows: List<Pair<String, Double>>): PeriodicCashFlows {

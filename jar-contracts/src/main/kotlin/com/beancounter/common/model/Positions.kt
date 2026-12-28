@@ -152,30 +152,24 @@ class Positions(
                 )
             )
 
-        // Detect if we're re-entering a sold-out position
-        // A position is "reopening" if:
-        // 1. It's not a first trade (position already exists)
-        // 2. It has zero quantity
-        // 3. It had actual transactions (firstTransaction is set by Accumulator)
-        // 4. The transaction is a position-building type (BUY, not DIVI/SPLIT etc.)
-        //    Note: DIVIs can arrive after a position is sold out (ex-dividend dates)
-        //    and should not trigger a "reopen" with cash flow clearing
+        // A holding opens when a position-building type (BUY, not DIVI/SPLIT etc.) brings its first
+        // units, or its first since a sell-out. DIVIs can arrive after a sell-out (ex-dividend dates)
+        // and do not reopen it.
         val hasZeroQuantity = !position.quantityValues.hasPosition()
-        val hadActualTransactions = position.dateValues.firstTransaction != null
-        val isPositionBuildingTrn = TrnType.isPositionBuilding(trn.trnType)
-        val isReopening = !firstTrade && hasZeroQuantity && hadActualTransactions && isPositionBuildingTrn
+        val isOpening = hasZeroQuantity && TrnType.isPositionBuilding(trn.trnType)
+        val soldOutBefore = position.dateValues.closed != null || position.quantityValues.sold.signum() != 0
 
-        // Set opened date if first trade OR if re-entering after selling out completely.
         // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
         // splits and dividends stay on the trade date.
-        if (firstTrade || isReopening) {
+        if (firstTrade || isOpening) {
             position.dateValues.opened = trn.costPaidOn
         }
 
         // Re-entry after a complete sell-out starts a new investment cycle. The position's
         // IRR covers only the new cycle; the closed cycles are kept for the lifetime IRR.
+        // Money that moved before any units were held belongs to the first cycle.
         // Note: firstTransaction is NOT reset - it tracks the very first transaction ever for this asset
-        if (isReopening) {
+        if (isOpening && soldOutBefore) {
             position.startNewCycle()
         }
 

@@ -134,7 +134,7 @@ class PositionValuationService(
      */
     private fun totalReturns(positions: Positions) {
         val totals = positions.totals
-        val irrs = mutableMapOf<String, BigDecimal>()
+        val irrs = mutableMapOf<String, BigDecimal?>()
         for ((bucket, total) in totals) {
             if (bucket == Position.In.TRADE && positions.isMixedCurrencies) continue
             total.irr = irrs.getOrPut(total.currency.code) { positionIrr.of(pooledCashFlows(positions, bucket)) }
@@ -145,16 +145,18 @@ class PositionValuationService(
         }
     }
 
+    /**
+     * Every cash flow of every holding, earlier times it was held included, as the total gain
+     * includes theirs. Cash is not a holding.
+     */
     private fun pooledCashFlows(
         positions: Positions,
         bucket: Position.In
     ): PeriodicCashFlows {
         val pool = if (bucket == Position.In.BASE) positions.periodicCashFlows else PeriodicCashFlows()
-        pool.addAll(
-            positions.positions.values
-                .filterNot { cashUtils.isCash(it.asset) }
-                .flatMap { it.cashFlowsIn(bucket).cashFlows }
-        )
+        positions.positions.values
+            .filterNot { cashUtils.isCash(it.asset) }
+            .forEach { pool.cashFlows.addAll(it.cashFlowsIn(bucket).lifetime().cashFlows) }
         return pool
     }
 
@@ -292,7 +294,7 @@ class PositionValuationService(
             val roi = calculationSupport.calculateRoi(moneyValues)
             val irr =
                 irrs.getOrPut(position.getMoneyValues(bucket).currency.code) {
-                    holdingIrr(position, bucket, moneyValues, positionContext.asAtDate, roi)
+                    holdingIrr(position, bucket, moneyValues, positionContext.asAtDate)
                 }
             moneyValues.lifetimeIrr = irr.lifetime
             calculationSupport.updateTotals(totals, moneyValues, roi, irr.current)
@@ -303,20 +305,19 @@ class PositionValuationService(
         position: Position,
         bucket: Position.In,
         moneyValues: MoneyValues,
-        asAtDate: LocalDate,
-        roi: BigDecimal
+        asAtDate: LocalDate
     ): HoldingIrr {
         positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
         return HoldingIrr(
-            current = positionIrr.ofPosition(position, asAtDate, roi, bucket),
-            lifetime = positionIrr.lifetime(position, asAtDate, roi, bucket)
+            current = positionIrr.ofPosition(position, bucket),
+            lifetime = positionIrr.lifetime(position, bucket)
         )
     }
 
     /** One holding's IRR in one currency: of the current holding, and of every time it was held. */
     private class HoldingIrr(
-        val current: BigDecimal,
-        val lifetime: BigDecimal
+        val current: BigDecimal?,
+        val lifetime: BigDecimal?
     )
 }

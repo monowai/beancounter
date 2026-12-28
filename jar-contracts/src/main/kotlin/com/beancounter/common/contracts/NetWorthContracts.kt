@@ -79,7 +79,8 @@ data class NetWorthPortfolio(
     val name: String,
     val value: BigDecimal,
     val percentage: BigDecimal,
-    val irr: BigDecimal,
+    /** Null when it has none: never valued, or no money went in. */
+    val irr: BigDecimal?,
     /** Change on day at the portfolio's last valuation, in the target currency. */
     val gainOnDay: BigDecimal = BigDecimal.ZERO,
     /** [gainOnDay] against the portfolio's previous value, in percentage points. */

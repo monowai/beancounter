@@ -111,8 +111,9 @@ class PositionTools(
                 "`assetCode`, `assetName`, `market` (public identifiers); " +
                 "`priceClose` (public market price); " +
                 "`changePercent` (today's price move, decimal — 0.012 = +1.2%); " +
-                "`xirr` (annualised money-weighted return, decimal — 0.12 = 12% p.a.; " +
-                "the most accurate performance measure across holdings); " +
+                "`xirr` (money-weighted return, decimal; held a year or more it is a yearly rate, " +
+                "0.12 = 12% p.a., held for less it is the return since opened, not annualised; " +
+                "null when there is none); " +
                 "`weight` (portfolio weight, decimal — 0.125 = 12.5%); " +
                 "`category` (asset class, useful for grouping); " +
                 "`opened` (ISO date YYYY-MM-DD the position was opened — use this " +

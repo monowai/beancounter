@@ -133,9 +133,9 @@ class FirstEngine {
             "realisedGain" to values.realisedGain.money(),
             "unrealisedGain" to values.unrealisedGain.money(),
             "totalGain" to values.totalGain.money(),
-            "roi" to values.roi.toDouble(),
-            "irr" to values.irr.toDouble(),
-            "lifetimeIrr" to values.lifetimeIrr.toDouble()
+            "roi" to values.roi?.toDouble(),
+            "irr" to values.irr?.toDouble(),
+            "lifetimeIrr" to values.lifetimeIrr?.toDouble()
         )
 
     private fun totals(positions: Positions) =
@@ -147,7 +147,7 @@ class FirstEngine {
                     "sales" to totals.sales.money(),
                     "dividends" to totals.income.money(),
                     "totalGain" to totals.gain.money(),
-                    "irr" to totals.irr.toDouble()
+                    "irr" to totals.irr?.toDouble()
                 )
         }
 

@@ -141,16 +141,17 @@ object DomainSystemPrompts {
           - `assetCode`, `assetName`, `market` — public identifiers.
           - `priceClose` — public price. `changePercent` — today's move
             (decimal).
-          - `xirr` — annualised money-weighted return (decimal; 0.12 =
-            12% p.a.). Prefer for performance comparison across varying
-            hold periods.
+          - `xirr` — money-weighted return (decimal). Held a year or
+            more: a yearly rate, 0.12 = 12% p.a. Held for less: the return
+            since it was opened, not annualised — never call it "p.a.".
+            Null when there is none.
           - `weight` — portfolio weight (decimal). `category` — asset
             class, for grouping.
           - `opened` — ISO open date. **Always check before commenting on
-            returns.** `xirr` is annualised: a position opened days ago
-            legitimately shows near-zero XIRR/change, and one opened within
-            the last ~6 months carries an XIRR that is annualisation noise —
-            exaggerated in both directions. For those say "recently opened
+            returns.** A position opened days ago legitimately shows
+            near-zero XIRR/change, and one held under a year shows what it
+            returned since, which does not compare with a yearly rate.
+            For one opened within the last ~6 months say "recently opened
             (date), too early to judge" rather than flagging out- or
             under-performance, and never attribute a young position's XIRR
             to a single recent macro move. Mention holding age when it

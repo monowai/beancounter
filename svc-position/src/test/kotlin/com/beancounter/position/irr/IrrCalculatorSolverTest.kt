@@ -85,11 +85,11 @@ class IrrCalculatorSolverTest {
     }
 
     @Test
-    fun `should handle rapid oscillating cash flows that may confuse solver`() {
+    fun `should have no return for oscillating cash flows no rate fits`() {
         val irrCalculator = IrrCalculator(minHoldingDays = 500, dateUtils = DateUtils()) // Force XIRR calculation
 
         // Scenario: Rapid alternating positive/negative cash flows
-        // This can cause numerical instability and convergence issues
+        // Their present value is negative at every rate, so there is no return to report
         val periodicCashFlows =
             PeriodicCashFlows().apply {
                 var sign = -1
@@ -108,12 +108,7 @@ class IrrCalculatorSolverTest {
                 }
             }
 
-        // This should either converge to a reasonable result or handle the complexity gracefully
-        val result = irrCalculator.calculate(periodicCashFlows)
-
-        // With current solver configuration, this may produce unstable results
-        assertThat(result).isNotNull
-        assertThat(result.isFinite()).isTrue // Should not be infinite or NaN
+        assertThat(irrCalculator.calculate(periodicCashFlows)).isNull()
     }
 
     @Test
@@ -186,7 +181,7 @@ class IrrCalculatorSolverTest {
         // 10% return in 1 day annualized is extremely high
         // This tests numerical stability with very short time periods
         assertThat(result).isGreaterThan(0.0) // Should be positive
-        assertThat(result.isFinite()).isTrue // Should not be infinite or NaN
+        assertThat(result).isFinite // Should not be infinite or NaN
     }
 
     @Test
@@ -223,7 +218,7 @@ class IrrCalculatorSolverTest {
 
         // Complex cash flow patterns may benefit from better initial guess
         assertThat(result).isNotNull
-        assertThat(result.isFinite()).isTrue
+        assertThat(result).isFinite
         // A more sophisticated initial guess might improve convergence
     }
 }

@@ -238,8 +238,9 @@ internal class TestPositions {
         val json = objectMapper.writeValueAsString(totals)
         val fromJson = objectMapper.readValue<Totals>(json)
         assertThat(fromJson)
-            .hasNoNullFieldsOrProperties()
+            .hasNoNullFieldsOrPropertiesExcept("irr") // Unknown until there are cash flows
             .usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(totals)
     }
 }

@@ -5,6 +5,9 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Totals
+import java.math.BigDecimal
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.utils.TestHelpers
@@ -82,6 +85,19 @@ class MarketValueUpdateProducerTest {
             ArgumentMatchers.argThat<Message<Portfolio>> { message ->
                 message.payload == differentPortfolio
             }
+        )
+    }
+
+    @Test
+    fun `should send a return bc-data has no room for as unknown, not lose the update`() {
+        val positions = Positions(testPortfolio)
+        positions.setTotal(Position.In.BASE, Totals(testPortfolio.base, irr = BigDecimal("2.1E+12")))
+
+        marketValueUpdateProducer.publish(positions)
+
+        verify(streamBridge).send(
+            eq("portfolioMarketValue-out-0"),
+            ArgumentMatchers.argThat<Message<Portfolio>> { it.payload.irr == null }
         )
     }
 

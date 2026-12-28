@@ -204,13 +204,13 @@ class DomainSystemPromptsTest {
     }
 
     @Test
-    fun `wealth prompt treats xirr on young positions as annualisation noise`() {
+    fun `wealth prompt never reads the return of a young position as a yearly rate`() {
         // A five-ETF bond sleeve opened 1-11 weeks earlier was narrated as
         // "XIRR -1.45% explained by a 28bp front-end move": the annualised
-        // figure was ~-0.3% cumulative. The existing "opened days ago" rule
-        // did not cover positions weeks old.
+        // figure was ~-0.3% cumulative. A holding under a year old now reports
+        // that cumulative return, so the prompt must not call it annualised.
         assertThat(DomainSystemPrompts.WEALTH)
-            .contains("annualisation noise")
+            .contains("does not compare with a yearly rate")
             .contains("6 months")
     }
 

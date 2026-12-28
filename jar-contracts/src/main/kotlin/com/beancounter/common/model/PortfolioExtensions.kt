@@ -5,7 +5,7 @@ import java.time.LocalDate
 
 fun Portfolio.setMarketValue(
     marketValue: BigDecimal,
-    irr: BigDecimal,
+    irr: BigDecimal?,
     gainOnDay: BigDecimal = BigDecimal.ZERO,
     assetClassification: Map<String, BigDecimal> = emptyMap(),
     valuedAt: LocalDate? = null

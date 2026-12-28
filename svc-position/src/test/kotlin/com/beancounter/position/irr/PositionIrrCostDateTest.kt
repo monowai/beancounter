@@ -58,9 +58,9 @@ class PositionIrrCostDateTest {
 
     @Test
     fun `should annualise a holding recorded today with a cost date ten years ago`() {
-        val irr = positionIrr.ofPosition(valued(heldSince), today, roi)
+        val irr = positionIrr.ofPosition(valued(heldSince))
 
-        assertThat(irr.toDouble()).isCloseTo(0.176, within(0.005))
+        assertThat(irr?.toDouble()).isCloseTo(0.176, within(0.005))
     }
 
     @Test
@@ -68,19 +68,19 @@ class PositionIrrCostDateTest {
         val portfolio = Positions()
         portfolio.periodicCashFlows.addAll(valued(heldSince).periodicCashFlows.cashFlows)
 
-        assertThat(positionIrr.of(portfolio.periodicCashFlows).toDouble()).isCloseTo(0.176, within(0.005))
+        assertThat(positionIrr.of(portfolio.periodicCashFlows)?.toDouble()).isCloseTo(0.176, within(0.005))
     }
 
     @Test
     fun `should report the simple return of a holding recorded today with no cost date`() {
-        val irr = positionIrr.ofPosition(valued(null), today, roi)
+        val irr = positionIrr.ofPosition(valued(null))
 
         assertThat(irr).isCloseTo(BigDecimal("4.071"), within(BigDecimal("0.0001")))
     }
 
     @Test
     fun `should report the simple return of a buy recorded today, whatever cost date it carries`() {
-        val irr = positionIrr.ofPosition(valued(heldSince, TrnType.BUY), today, roi)
+        val irr = positionIrr.ofPosition(valued(heldSince, TrnType.BUY))
 
         assertThat(irr).isCloseTo(roi, within(BigDecimal("0.0001")))
     }

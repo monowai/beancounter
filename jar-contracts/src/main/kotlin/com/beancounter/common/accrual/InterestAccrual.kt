@@ -106,7 +106,7 @@ class InterestAccrual {
         require(days >= 0) { "end must be on/after start" }
         val daysBd = BigDecimal(days)
         return when (convention) {
-            DayCountConvention.ACT_365_FIXED -> daysBd.divide(YEAR_OF_365_DAYS, SCALE, RoundingMode.HALF_UP)
+            DayCountConvention.ACT_365_FIXED -> daysBd.divide(YEAR_OF_365_DAYS, MC)
             DayCountConvention.ACT_360 -> daysBd.divide(YEAR_OF_360_DAYS, SCALE, RoundingMode.HALF_UP)
             DayCountConvention.ACT_ACT -> actActYearFraction(start, end)
             DayCountConvention.THIRTY_360 -> thirty360YearFraction(start, end)

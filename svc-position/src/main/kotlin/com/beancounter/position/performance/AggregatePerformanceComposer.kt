@@ -221,8 +221,8 @@ class AggregatePerformanceComposer(
      *   - At series[last] (window end): +marketValue (capital realised).
      *
      * Inputs are already FX-converted to the display currency, so all flows
-     * land in a single denomination. `IrrCalculator` itself handles short-
-     * window fallback to simple ROI and bails to 0.0 when the solver fails.
+     * land in a single denomination. `IrrCalculator` does not annualise a window
+     * under a year, and gives null when the flows have no return.
      */
     private fun xirr(perPortfolioFx: List<List<DisplaySnapshot>>): BigDecimal? {
         val flows = mutableListOf<CashFlow>()
@@ -242,10 +242,9 @@ class AggregatePerformanceComposer(
                 flows.add(CashFlow(amount = last.mv.toDouble(), date = last.date))
             }
         }
-        if (flows.size < 2) return null
         val periodic = PeriodicCashFlows()
         periodic.addAll(flows)
-        return BigDecimal.valueOf(irrCalculator.calculate(periodic)).setScale(XIRR_SCALE, RoundingMode.HALF_UP)
+        return irrCalculator.calculate(periodic)?.let { BigDecimal.valueOf(it).setScale(XIRR_SCALE, RoundingMode.HALF_UP) }
     }
 
     private data class DisplaySnapshot(

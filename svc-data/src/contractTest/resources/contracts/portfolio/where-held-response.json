@@ -6,7 +6,7 @@
       "name": "NZD Portfolio",
       "active": true,
       "marketValue": 0,
-      "irr": 0,
+      "irr": null,
       "currency": {
         "code": "NZD",
         "name": "Dollar",

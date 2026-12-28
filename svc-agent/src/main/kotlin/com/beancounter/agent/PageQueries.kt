@@ -95,7 +95,7 @@ object PageQueries {
         Inputs available to you:
         $TAB• Portfolio holdings with weights — equities, ETFs, bond funds, cash. Infer each holding's asset class from its name; the category field is coarse (every ETF is just "MUTUAL FUND") and cannot tell a bond fund from an equity fund.
         $TAB• Day's return per holding.
-        $TAB• XIRR (portfolio and per-holding). It is annualised, so it exaggerates in both directions for holdings under ~6 months old.
+        $TAB• XIRR (portfolio and per-holding). A yearly rate for holdings a year old or more; for younger ones the return since they were opened, not annualised.
         $TAB• Macro backdrop over a lookback window (treasury yield changes in bps, oil), rate-decision odds, the US economic calendar (latest payrolls, unemployment and CPI against the prior month; next release dates with the market's expected figure), and a news feed for holdings and broader markets.
         $TAB• You have NO duration, yield-to-maturity, credit-quality, or sector data. Where you infer these from fund names, say it is an inference and give a range, never a point figure.
 

@@ -95,8 +95,8 @@ class ImportedHoldingDividendsTest {
             valued(build(dividend(LocalDate.of(2018, 6, 1)), dividend(LocalDate.of(2020, 6, 1)), add()))
         val without = valued(build(add()))
 
-        val irrWith = positionIrr.ofPosition(withDividends, tradeDate, BigDecimal.ZERO)
-        val irrWithout = positionIrr.ofPosition(without, tradeDate, BigDecimal.ZERO)
+        val irrWith = positionIrr.ofPosition(withDividends)
+        val irrWithout = positionIrr.ofPosition(without)
 
         assertThat(irrWith).isGreaterThan(irrWithout)
     }

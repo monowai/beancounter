@@ -5,221 +5,136 @@ import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.utils.DateUtils
 import org.apache.commons.math3.analysis.UnivariateFunction
 import org.apache.commons.math3.analysis.solvers.BrentSolver
-import org.apache.commons.math3.analysis.solvers.UnivariateSolver
-import org.apache.commons.math3.exception.NoBracketingException
-import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.absoluteValue
-import kotlin.math.pow
+import kotlin.math.exp
+import kotlin.math.expm1
 
 /**
- * Service class for calculating the Internal Rate of Return (IRR).
+ * Money-weighted return of a series of dated cash flows, by the GIPS handbook: the rate at which
+ * what came back repays what went in.
+ *
+ * Flows spanning [minHoldingDays] or more give a yearly rate, the XIRR. Shorter ones give the
+ * return of the period itself, not annualised (provision 2.A.12), because a yearly rate turns a
+ * short holding into an extreme figure. Both solve the same equation, with time measured as a
+ * share of the span, so no span is too short to solve.
  */
 @Service
 class IrrCalculator(
-    /**
-     * Days a cash-flow series must span before XIRR replaces simple ROI, read once
-     * from `beancounter.irr` (default 365). [PositionIrr] applies the same threshold
-     * to a position's current holding; its KDoc sets out how the two checks differ.
-     */
+    /** Days the cash flows must span to be annualised, read from `beancounter.irr` (default 365). */
     @param:Value("\${beancounter.irr:365}") val minHoldingDays: Int = 365,
     private val dateUtils: DateUtils
 ) {
-    private val solver: UnivariateSolver = BrentSolver()
-    private val log = LoggerFactory.getLogger(IrrCalculator::class.java)
+    private val solver = BrentSolver(ACCURACY)
 
-    companion object {
-        // IRR solver configuration constants
-        private const val MIN_RATE_BOUND = -0.8 // -80% annual loss (conservative lower bound)
-        private const val MAX_RATE_BOUND = 5.0 // 500% annual gain (aggressive upper bound)
-        private const val CONSERVATIVE_LOWER_BOUND = -0.95 // -95% for conservative scenarios
-        private const val EXTREME_LOWER_BOUND = -0.999999 // Near-complete loss scenarios
-        private const val EXTREME_UPPER_BOUND = 10.0 // 1000% annual return upper bound
-        private const val RATE_ADJUSTMENT_FACTOR = 1.0 // For bound adjustments around initial guess
-        private const val WIDE_BOUND_ADJUSTMENT = 2.0 // Wider adjustment for better initial guesses
+    /**
+     * The return of [periodicCashFlows], negative amounts being money put in. Null when there is
+     * none: no money went in, or no rate makes what came back repay it. A total loss is -1.
+     */
+    fun calculate(periodicCashFlows: PeriodicCashFlows): Double? {
+        val cashFlows = periodicCashFlows.cashFlows
+        val first = cashFlows.filter { it.amount != 0.0 }.minOfOrNull { it.date }
+        if (first == null || cashFlows.none { it.amount < 0 }) return null
+        if (cashFlows.none { it.amount > 0 }) return TOTAL_LOSS
 
-        // Solver iteration limits based on complexity
-        private const val SIMPLE_MAX_ITERATIONS = 100 // For <= 5 cash flows
-        private const val MEDIUM_MAX_ITERATIONS = 500 // For 6-20 cash flows
-        private const val COMPLEX_MAX_ITERATIONS = 1000 // For 20+ cash flows
+        val last = cashFlows.maxOf { it.date }
+        if (last == first) return calculateSimpleRoi(periodicCashFlows)
+        val growth = logGrowth(cashFlows, first, ChronoUnit.DAYS.between(first, last)) ?: return null
+        val years = if (ChronoUnit.DAYS.between(first, last) < minHoldingDays) 1.0 else yearsBetween(first, last)
+        return expm1(growth / years).takeIf { it.isFinite() }
+    }
 
-        // Cash flow complexity thresholds
-        private const val SIMPLE_CASH_FLOW_THRESHOLD = 5
-        private const val MEDIUM_CASH_FLOW_THRESHOLD = 20
+    /** Gain over money put in, whenever each moved: the return when every flow is on one day. */
+    fun calculateSimpleRoi(periodicCashFlows: PeriodicCashFlows): Double {
+        val invested = -periodicCashFlows.cashFlows.filter { it.amount < 0 }.sumOf { it.amount }
+        val returned = periodicCashFlows.cashFlows.filter { it.amount > 0 }.sumOf { it.amount }
+        return if (invested == 0.0) 0.0 else (returned - invested) / invested
+    }
 
-        // NPV calculation constants
-        private const val UNITY_BASE = 1.0 // Base value for (1 + rate) calculations
+    private fun yearsBetween(
+        first: LocalDate,
+        last: LocalDate
+    ) = dateUtils.calculateYearFraction(first, last)
+
+    /**
+     * The log of the growth, over the [span] days from [first], that makes [cashFlows] worth
+     * nothing at the start. Each day's flows are netted. Null when no growth does.
+     */
+    private fun logGrowth(
+        cashFlows: List<CashFlow>,
+        first: LocalDate,
+        span: Long
+    ): Double? {
+        val byDay = cashFlows.groupBy { it.date }.mapValues { (_, flows) -> flows.sumOf { it.amount } }.toSortedMap()
+        // Flows that net to nothing leave floating-point dust, which is not a flow.
+        val dust = cashFlows.sumOf { it.amount.absoluteValue } * DUST
+        val flows = byDay.filterValues { it.absoluteValue > dust }
+        val amounts = flows.values.toDoubleArray()
+        val times = flows.keys.map { ChronoUnit.DAYS.between(first, it).toDouble() / span }.toDoubleArray()
+        val signChanges = amounts.asSequence().zipWithNext().count { (one, next) -> one * next < 0 }
+        val gain = amounts.sum()
+        return when {
+            signChanges == 0 -> null
+            gain.absoluteValue <= dust -> 0.0
+            else -> solve(amounts, times, side = if (gain > 0) 1 else -1, step = if (signChanges == 1) COARSE else FINE)
+        }
     }
 
     /**
-     * Calculates the IRR for a set of periodic cash flows.
-     *
-     * @param periodicCashFlows the periodic cash flows.
-     * @return the calculated IRR or simpleRoi if the holding period is less than minHoldingDays.
+     * The root nearest zero growth on the gain's [side], as several rates can fit flows that change
+     * sign more than once, and on the other side only when there is none.
      */
-    fun calculate(periodicCashFlows: PeriodicCashFlows): Double {
-        // Early returns for edge cases
-        if (periodicCashFlows.cashFlows.isEmpty()) {
-            log.debug("No cash flows to calculate IRR")
-            return 0.0
-        }
-
-        if (periodicCashFlows.cashFlows.size == 1) {
-            // Single cash flow cannot have an IRR
-            return 0.0
-        }
-
-        // Quick check for clearly invalid cash flow patterns (only catching extreme cases)
-        if (periodicCashFlows.cashFlows.all { it.amount == 0.0 }) {
-            log.debug("IRR calculation requires non-zero cash flows")
-            return 0.0
-        }
-
-        // No sign change → no NPV root → IRR undefined (not an error).
-        if (isStrictlySameSign(periodicCashFlows.cashFlows)) {
-            log.debug("IRR calculation requires both positive and negative cash flows")
-            return 0.0
-        }
-
-        // Single pass to find min/max dates and corresponding amounts
-        val sortedCashFlows = periodicCashFlows.cashFlows.sortedBy { it.date }
-        val firstCashFlow = sortedCashFlows.first()
-        val lastCashFlow = sortedCashFlows.last()
-
-        if (firstCashFlow.amount == 0.0) {
-            log.debug(
-                "No cost basis — assuming market value equals cost (IRR = 0%). Last cash flow: {}",
-                lastCashFlow.amount
-            )
-            return 0.0
-        }
-        log.trace("First cash flow: ${firstCashFlow.amount}, last cash flow: ${lastCashFlow.amount}")
-
-        val firstDate = firstCashFlow.date
-        val lastDate = lastCashFlow.date
-
-        return if (ChronoUnit.DAYS.between(
-                firstDate,
-                lastDate
-            ) < minHoldingDays
-        ) {
-            calculateSimpleRoi(periodicCashFlows)
-        } else {
-            calculateXIRR(
-                periodicCashFlows,
-                firstDate,
-                sortedCashFlows
-            )
-        }
+    private fun solve(
+        amounts: DoubleArray,
+        times: DoubleArray,
+        side: Int,
+        step: Double
+    ): Double? {
+        // Discounted to the first flow for a gain and to the last for a loss: the same sign and roots, and
+        // the largest term never leaves the range of a Double.
+        val presentValue =
+            UnivariateFunction { growth ->
+                val from = if (growth < 0) times.last() else 0.0
+                amounts.indices.sumOf { amounts[it] * exp(growth * (from - times[it])) }
+            }
+        return bracket(presentValue, side, step) ?: bracket(presentValue, -side, step)
     }
 
-    /** All positive or all negative, with no zeros. */
-    private fun isStrictlySameSign(cashFlows: List<CashFlow>): Boolean {
-        val allSameSign = cashFlows.all { it.amount >= 0.0 } || cashFlows.all { it.amount <= 0.0 }
-        return allSameSign && !cashFlows.any { it.amount == 0.0 }
-    }
-
-    fun calculateSimpleRoi(periodicCashFlows: PeriodicCashFlows): Double {
-        // Separate negative cash flows (investments/outflows) from positive (returns/inflows)
-        val totalInvestment =
-            periodicCashFlows.cashFlows
-                .filter { it.amount < 0 }
-                .sumOf { it.amount.absoluteValue }
-
-        val totalReturns =
-            periodicCashFlows.cashFlows
-                .filter { it.amount > 0 }
-                .sumOf { it.amount }
-
-        if (totalInvestment == 0.0) {
-            return 0.0
+    /** Walks away from zero in widening steps until [presentValue] changes sign, and solves there. */
+    private fun bracket(
+        presentValue: UnivariateFunction,
+        side: Int,
+        firstStep: Double
+    ): Double? {
+        var near = 0.0
+        var step = firstStep
+        val atZero = presentValue.value(near)
+        while (near < WIDEST) {
+            val far = near + step
+            if (presentValue.value(side * far) * atZero <= 0) {
+                return solver.solve(MAX_EVALUATIONS, presentValue, minOf(side * near, side * far), maxOf(side * near, side * far))
+            }
+            near = far
+            step *= WIDEN
         }
-
-        // ROI = (Returns - Investment) / Investment
-        return (totalReturns - totalInvestment) / totalInvestment
+        return null
     }
 
-    private fun calculateXIRR(
-        periodicCashFlows: PeriodicCashFlows,
-        firstDate: LocalDate,
-        sortedCashFlows: List<com.beancounter.common.model.CashFlow>? = null
-    ): Double {
-        val npvFunction =
-            NPVFunction(
-                periodicCashFlows,
-                firstDate,
-                dateUtils,
-                sortedCashFlows
-            )
+    companion object {
+        private const val TOTAL_LOSS = -1.0
+        private const val ACCURACY = 1e-14
+        private const val DUST = 1e-12
+        private const val MAX_EVALUATIONS = 1000
 
-        // Calculate precise holding period in years for annualizing the Simple ROI guess
-        val lastDate =
-            sortedCashFlows?.lastOrNull()?.date ?: periodicCashFlows.cashFlows.maxByOrNull { it.date }?.date
-                ?: firstDate
-        val holdingPeriodYears = dateUtils.calculateYearFraction(firstDate, lastDate)
+        // Log growth: a first step that cannot straddle two roots worth telling apart, and one for a single root.
+        private const val FINE = 0.005
+        private const val COARSE = 0.5
+        private const val WIDEN = 1.05
 
-        // Annualize the Simple ROI to get a better initial guess for the solver
-        val simpleRoi = calculateSimpleRoi(periodicCashFlows)
-        val initialGuess =
-            if (holdingPeriodYears > 0.0) {
-                // Convert total return to annualized rate: (1 + totalReturn)^(1/years) - 1
-                (UNITY_BASE + simpleRoi).pow(UNITY_BASE / holdingPeriodYears) - UNITY_BASE
-            } else {
-                simpleRoi
-            }.coerceIn(MIN_RATE_BOUND, MAX_RATE_BOUND)
-
-        // Optimize max iterations based on cash flow complexity
-        val maxIterations =
-            when {
-                periodicCashFlows.cashFlows.size <= SIMPLE_CASH_FLOW_THRESHOLD -> SIMPLE_MAX_ITERATIONS
-                periodicCashFlows.cashFlows.size <= MEDIUM_CASH_FLOW_THRESHOLD -> MEDIUM_MAX_ITERATIONS
-                else -> COMPLEX_MAX_ITERATIONS
-            }
-
-        // Use tighter bounds for better convergence when initial guess is reasonable
-        val (lowerBound, upperBound) =
-            if (initialGuess.isFinite() && initialGuess > MIN_RATE_BOUND && initialGuess < MAX_RATE_BOUND) {
-                // Good initial guess - use tighter bounds for faster convergence
-                Pair(
-                    maxOf(CONSERVATIVE_LOWER_BOUND, initialGuess - RATE_ADJUSTMENT_FACTOR),
-                    minOf(MAX_RATE_BOUND, initialGuess + WIDE_BOUND_ADJUSTMENT)
-                )
-            } else {
-                // Poor initial guess - use wider bounds
-                Pair(EXTREME_LOWER_BOUND, EXTREME_UPPER_BOUND)
-            }
-
-        try {
-            val result = solver.solve(maxIterations, npvFunction, lowerBound, upperBound, initialGuess)
-            return result
-        } catch (e: NoBracketingException) {
-            log.warn("XIRR solver failed with bounds [$lowerBound, $upperBound] and guess $initialGuess", e)
-            // Fallback to simple ROI if solver fails
-            return calculateSimpleRoi(periodicCashFlows)
-        }
-    }
-
-    private class NPVFunction(
-        private val periodicCashFlows: PeriodicCashFlows,
-        private val startDate: LocalDate,
-        private val dateUtils: DateUtils,
-        sortedCashFlows: List<com.beancounter.common.model.CashFlow>? = null
-    ) : UnivariateFunction {
-        private val cashFlowsWithYearFractions: List<Pair<Double, Double>> =
-            run {
-                val flows = sortedCashFlows ?: periodicCashFlows.cashFlows.sortedBy { it.date }
-                flows.map { cashFlow ->
-                    val yearFraction = dateUtils.calculateYearFraction(startDate, cashFlow.date)
-                    Pair(cashFlow.amount, yearFraction)
-                }
-            }
-
-        override fun value(rate: Double): Double =
-            cashFlowsWithYearFractions.sumOf { (amount, yearFraction) ->
-                amount / (UNITY_BASE + rate).pow(yearFraction)
-            }
+        // Far enough for a holding bought and resold within days, years ago.
+        private const val WIDEST = 10_000.0
     }
 }

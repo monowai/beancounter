@@ -34,10 +34,9 @@ data class AggregatedPerformanceData(
     val series: List<AggregatedPerformanceDataPoint> = emptyList(),
     /**
      * Aggregate money-weighted return (XIRR) for the requested window, as an
-     * annualised decimal (0.10 = +10% p.a.). Null when the solver could not
-     * converge or there were insufficient flows. For windows shorter than
-     * ~1 year, IrrCalculator falls back to simple ROI on the pooled flows;
-     * consumers should label sub-year results as "cumulative", not "p.a."
+     * annualised decimal (0.10 = +10% p.a.). Null when the flows have no
+     * return. For windows under a year it is the window's own return, not
+     * annualised (GIPS); label it "cumulative", not "p.a."
      */
     val xirr: BigDecimal? = null,
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")

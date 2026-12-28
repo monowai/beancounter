@@ -41,11 +41,13 @@ data class MoneyValues(
     @get:Money
     var earmarked: BigDecimal = BigDecimal.ZERO
     var weight: BigDecimal = BigDecimal.ZERO
-    var irr: BigDecimal = BigDecimal.ZERO
+    var irr: BigDecimal? = null
 
     /** IRR over every cycle the asset has been held; [irr] covers only the current holding. */
-    var lifetimeIrr: BigDecimal = BigDecimal.ZERO
-    var roi: BigDecimal = BigDecimal.ZERO
+    var lifetimeIrr: BigDecimal? = null
+
+    /** Total gain over everything paid in, as a ratio. Null when nothing was paid in. */
+    var roi: BigDecimal? = null
     var priceData: PriceData = PriceData()
     var averageCost: BigDecimal = BigDecimal.ZERO
 

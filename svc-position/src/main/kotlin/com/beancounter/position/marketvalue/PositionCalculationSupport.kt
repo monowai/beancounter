@@ -96,12 +96,12 @@ class PositionCalculationSupport {
     /**
      * Calculates ROI for a given money values object.
      */
-    fun calculateRoi(moneyValues: MoneyValues): BigDecimal = roiCalculator.calculateROI(moneyValues)
+    fun calculateRoi(moneyValues: MoneyValues): BigDecimal? = roiCalculator.calculateROI(moneyValues)
 
     /**
      * Calculates ROI for portfolio totals by creating a MoneyValues object from the totals.
      */
-    fun calculatePortfolioRoi(totals: Totals): BigDecimal {
+    fun calculatePortfolioRoi(totals: Totals): BigDecimal? {
         // Create a MoneyValues object from totals for ROI calculation
         val moneyValues =
             MoneyValues(currency = totals.currency).apply {
@@ -119,8 +119,8 @@ class PositionCalculationSupport {
     fun updateTotals(
         totals: Totals,
         moneyValues: MoneyValues,
-        roi: BigDecimal,
-        irr: BigDecimal
+        roi: BigDecimal?,
+        irr: BigDecimal?
     ) {
         moneyValues.roi = roi
         moneyValues.irr = irr

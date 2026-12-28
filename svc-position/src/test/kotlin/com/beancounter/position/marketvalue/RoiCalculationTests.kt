@@ -27,7 +27,7 @@ class RoiCalculationTests {
         val result =
             RoiCalculator()
                 .calculateROI(moneyValues)
-                .setScale(
+                ?.setScale(
                     2,
                     RoundingMode.HALF_UP
                 )
@@ -74,7 +74,7 @@ class RoiCalculationTests {
         val result =
             RoiCalculator()
                 .calculateROI(moneyValues)
-                .setScale(4, RoundingMode.HALF_UP)
+                ?.setScale(4, RoundingMode.HALF_UP)
 
         // 1400 / 6000 = 0.2333 (total return on capital deployed).
         // The residual-cost basis would wrongly yield 1400 / 1200 = 1.1667.
@@ -89,11 +89,18 @@ class RoiCalculationTests {
         val result =
             RoiCalculator()
                 .calculateROI(moneyValues)
-                .setScale(
+                ?.setScale(
                     2,
                     RoundingMode.HALF_UP
                 )
         assertThat(result).isEqualTo(expectedROI)
+    }
+
+    @Test
+    fun `ROI should be unknown when nothing was paid in`() {
+        val moneyValues = getSoldOut().apply { purchases = BigDecimal.ZERO }
+
+        assertThat(RoiCalculator().calculateROI(moneyValues)).isNull()
     }
 
     private fun getSoldOut(): MoneyValues {

@@ -124,7 +124,7 @@ class ReturnCurrencyTest {
     private fun Positions.irr(
         asset: Asset,
         bucket: Position.In
-    ) = getOrThrow(asset).getMoneyValues(bucket).irr.toDouble()
+    ) = getOrThrow(asset).getMoneyValues(bucket).irr?.toDouble()
 
     @Test
     fun `should not mix the settlement currency into the return of a trade`() {
@@ -140,7 +140,7 @@ class ReturnCurrencyTest {
 
         // 10,000 grew to 11,000 in two years.
         assertThat(positions.irr(usAsset, Position.In.TRADE)).isCloseTo(sqrt(1.1) - 1, within(0.0005))
-        assertThat(positions.totals.getValue(Position.In.BASE).irr.toDouble())
+        assertThat(positions.totals.getValue(Position.In.BASE).irr?.toDouble())
             .isCloseTo(sqrt(1.1) - 1, within(0.0005))
     }
 
@@ -170,7 +170,7 @@ class ReturnCurrencyTest {
         listOf(USD, NZD).forEach { base ->
             val totals = mixed(Portfolio("P", currency = base, base = base)).totals
 
-            assertThat(totals.values.map { it.irr.toDouble() })
+            assertThat(totals.values.map { it.irr?.toDouble() })
                 .describedAs(base.code)
                 .hasSize(3)
                 .allSatisfy { assertThat(it).isCloseTo(mixedReturn, within(0.0005)) }
@@ -191,10 +191,10 @@ class ReturnCurrencyTest {
         assertThat(positions.irr(usAsset, Position.In.BASE)).isCloseTo(0.0, within(0.0005))
         assertThat(positions.irr(usAsset, Position.In.PORTFOLIO)).isCloseTo(inNzd, within(0.0005))
         val portfolioView = positions.getOrThrow(usAsset).getMoneyValues(Position.In.PORTFOLIO)
-        assertThat(portfolioView.lifetimeIrr.toDouble()).isCloseTo(inNzd, within(0.0005))
+        assertThat(portfolioView.lifetimeIrr?.toDouble()).isCloseTo(inNzd, within(0.0005))
         assertThat(portfolioView.roi).isEqualByComparingTo("0.2")
-        assertThat(positions.totals.getValue(Position.In.PORTFOLIO).irr.toDouble()).isCloseTo(inNzd, within(0.0005))
-        assertThat(positions.totals.getValue(Position.In.TRADE).irr.toDouble()).isCloseTo(0.0, within(0.0005))
+        assertThat(positions.totals.getValue(Position.In.PORTFOLIO).irr?.toDouble()).isCloseTo(inNzd, within(0.0005))
+        assertThat(positions.totals.getValue(Position.In.TRADE).irr?.toDouble()).isCloseTo(0.0, within(0.0005))
     }
 
     @Test
@@ -238,7 +238,7 @@ class ReturnCurrencyTest {
 
         val holding = positions.getOrThrow(usAsset).getMoneyValues(Position.In.TRADE)
         assertThat(holding.totalGain).isEqualByComparingTo("0")
-        assertThat(holding.irr.toDouble()).isCloseTo(0.0, within(0.0005))
+        assertThat(holding.irr?.toDouble()).isCloseTo(0.0, within(0.0005))
     }
 
     @Test
@@ -254,6 +254,22 @@ class ReturnCurrencyTest {
 
         val inUsd = positions.getOrThrow(jpAsset).getMoneyValues(Position.In.BASE)
         assertThat(inUsd.roi).isEqualByComparingTo("0.385809")
-        assertThat(inUsd.irr.toDouble()).isCloseTo(sqrt(6.25 / 4.51) - 1, within(0.0005))
+        assertThat(inUsd.irr?.toDouble()).isCloseTo(sqrt(6.25 / 4.51) - 1, within(0.0005))
+    }
+
+    @Test
+    fun `should count every time a holding was held in the portfolio's return`() {
+        // 10,000 doubled and sold after a year, then bought again for 10,000 and still worth that.
+        val portfolio = Portfolio("P", currency = USD, base = USD)
+        val bought = buy(portfolio, usAsset, USD, "10000")
+        val sold = bought.copy(trnType = TrnType.SELL, tradeDate = today.minusYears(1), tradeAmount = BigDecimal("20000"))
+        val boughtBack = bought.copy(tradeDate = today.minusYears(1).plusDays(10))
+
+        val positions = valued(portfolio, listOf(bought, sold, boughtBack), mapOf(usAsset to "10"))
+
+        val holding = positions.getOrThrow(usAsset).getMoneyValues(Position.In.BASE)
+        assertThat(holding.irr?.toDouble()).isCloseTo(0.0, within(1e-9))
+        assertThat(holding.lifetimeIrr?.toDouble()).isGreaterThan(0.5)
+        assertThat(positions.totals.getValue(Position.In.BASE).irr).isEqualByComparingTo(holding.lifetimeIrr)
     }
 }

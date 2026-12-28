@@ -13,6 +13,9 @@ import org.springframework.messaging.support.MessageBuilder
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
+/** Whole digits bc-data has room for. A longer return, of a trade resold within days, is stored as unknown. */
+private const val STORED_IRR_DIGITS = 9
+
 /**
  * Publishes a portfolio's market value to bc-data after a valuation, which stores
  * it on the portfolio.
@@ -45,7 +48,8 @@ class MarketValueUpdateProducer(
         val portfolio = valued.portfolio
         val baseTotals = valued.totals[Position.In.BASE]
         val marketValue = toMoney(baseTotals?.marketValue ?: BigDecimal.ZERO)
-        val irr = baseTotals?.irr ?: BigDecimal.ZERO
+        val irr =
+            baseTotals?.irr?.takeIf { it.precision() - it.scale() <= STORED_IRR_DIGITS }
         val gainOnDay = toMoney(valued.gainOnDay(Position.In.BASE))
         val valuedAt = dateUtils.getDate(valued.asAt)
 

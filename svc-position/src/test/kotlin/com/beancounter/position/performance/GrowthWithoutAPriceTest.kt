@@ -19,6 +19,7 @@ import com.beancounter.position.Constants.Companion.usdCashBalance
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
+import com.beancounter.position.accumulation.CostAdjustBehaviour
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
@@ -78,25 +79,48 @@ class GrowthWithoutAPriceTest {
         assertThat(series.map { it.growthOf1000 }).containsOnlyNulls()
     }
 
-    private fun service(unpricedOn: (LocalDate) -> Boolean) =
-        performanceService(
-            trnService = mock<TrnService> { on { query(any<Portfolio>(), any()) } doReturn TrnResponse(trns) },
-            accumulator =
-                Accumulator(
-                    CashAccumulator(CurrencyResolver()).let {
-                        TrnBehaviourFactory(listOf(BuyBehaviour(), DepositBehaviour(it), WithdrawalBehaviour(it)))
-                    }
-                ),
-            priceService =
-                mock<PriceService> {
-                    on { getBulkPrices(any(), any()) } doAnswer { asked ->
-                        val dates = asked.getArgument<BulkPriceRequest>(0).dates.map(LocalDate::parse)
-                        BulkPriceResponse(dates.associate { "$it" to closesOn(it, unpricedOn(it)) })
-                    }
-                },
-            fxRateService = mock(),
-            tokenService = mock<TokenService> { on { bearerToken } doReturn "token" }
-        )
+    @Test
+    fun `should not move growth when the cost of a holding without a price is adjusted`() {
+        val adjusted = trns + trn(TrnType.COST_ADJUST, still, paidIn, "-400").copy(quantity = BigDecimal.ZERO)
+
+        val growth =
+            listOf(trns, adjusted).map { entries ->
+                service(unpricedOn = { it == paidIn }, entries).calculate(portfolio, 12).data.series.map {
+                    it.date to it.growthOf1000
+                }
+            }
+
+        assertThat(growth.last()).isEqualTo(growth.first())
+    }
+
+    private fun service(
+        unpricedOn: (LocalDate) -> Boolean,
+        entries: List<Trn> = trns
+    ) = performanceService(
+        trnService = mock<TrnService> { on { query(any<Portfolio>(), any()) } doReturn TrnResponse(entries) },
+        accumulator =
+            Accumulator(
+                CashAccumulator(CurrencyResolver()).let {
+                    TrnBehaviourFactory(
+                        listOf(
+                            BuyBehaviour(),
+                            CostAdjustBehaviour(),
+                            DepositBehaviour(it),
+                            WithdrawalBehaviour(it)
+                        )
+                    )
+                }
+            ),
+        priceService =
+            mock<PriceService> {
+                on { getBulkPrices(any(), any()) } doAnswer { asked ->
+                    val dates = asked.getArgument<BulkPriceRequest>(0).dates.map(LocalDate::parse)
+                    BulkPriceResponse(dates.associate { "$it" to closesOn(it, unpricedOn(it)) })
+                }
+            },
+        fxRateService = mock(),
+        tokenService = mock<TokenService> { on { bearerToken } doReturn "token" }
+    )
 
     private fun closesOn(
         date: LocalDate,

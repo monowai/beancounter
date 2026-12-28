@@ -18,7 +18,8 @@ import java.math.BigDecimal
  * - Cost basis corrections
  * - Wash sale adjustments
  *
- * A positive tradeAmount increases cost basis, negative decreases it.
+ * A positive tradeAmount increases cost basis, negative decreases it. With nothing held there is
+ * no cost to carry the change, so all of it is realised: a loss when positive, a gain when negative.
  */
 @Service
 class CostAdjustBehaviour(
@@ -48,7 +49,12 @@ class CostAdjustBehaviour(
         rate: BigDecimal,
         position: Position
     ) {
-        moneyValues.costBasis = moneyValues.costBasis.add(convert(tradeAmount, rate))
+        val amount = convert(tradeAmount, rate)
+        if (position.quantityValues.hasPosition()) {
+            moneyValues.costBasis = moneyValues.costBasis.add(amount)
+        } else {
+            moneyValues.realisedGain = moneyValues.realisedGain.subtract(amount)
+        }
         averageCost.restate(position, moneyValues)
     }
 }

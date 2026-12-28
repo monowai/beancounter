@@ -16,6 +16,7 @@ import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.FxBuyBehaviour
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
@@ -215,7 +216,7 @@ class PortfoliosEngine {
             ),
             PortfolioPositions(
                 served.trns,
-                PositionService(accumulator),
+                PositionService(accumulator, HoldingRates(served.fx, tokenService)),
                 EarmarkService(served.trns),
                 tokenService,
                 FlowsOnDay(today)

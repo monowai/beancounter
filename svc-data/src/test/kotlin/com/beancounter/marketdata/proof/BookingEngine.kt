@@ -30,9 +30,13 @@ import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.broker.BrokerService
 import com.beancounter.marketdata.cash.CashAutoSettleService
+import com.beancounter.marketdata.cash.TradeCashLegs
 import com.beancounter.marketdata.currency.CurrencyService
+import com.beancounter.marketdata.portfolio.FundingPortfolios
 import com.beancounter.marketdata.portfolio.PortfolioAccessControl
+import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.BalanceContributionStamper
 import com.beancounter.marketdata.trn.CashTrnServices
@@ -108,25 +112,37 @@ class BookingEngine {
             KeyGenUtils(),
             brokerRepository
         )
+    private val accessControl = PortfolioAccessControl(systemUserService, mock(stubOnly = true))
+    private val portfolioRepository =
+        mock<PortfolioRepository>(stubOnly = true) {
+            on { findById(any()) } doAnswer { Optional.ofNullable(books.portfolios[it.getArgument<String>(0)]) }
+        }
+    private val tradeCashLegs = TradeCashLegs(database.trns)
     private val postProcessor =
         TrnPostProcessor(
             TrnMigrator(),
             database.trns,
             BalanceContributionStamper(mock(stubOnly = true)),
             systemUserService,
-            PortfolioAccessControl(systemUserService, mock(stubOnly = true))
+            accessControl
         )
     private val finder = TrnFinder(database.trns, portfolioService, DateUtils(), postProcessor)
     private val trnService =
         TrnService(
             database.trns,
             mapper,
-            portfolioService,
-            mock(stubOnly = true),
+            WritablePortfolios(portfolioService, accessControl),
             TrnChangeEffects(
-                CashAutoSettleService(portfolioService, mapper, database.trns, KeyGenUtils()),
+                CashAutoSettleService(
+                    FundingPortfolios(portfolioRepository, accessControl),
+                    mapper,
+                    database.trns,
+                    KeyGenUtils(),
+                    tradeCashLegs
+                ),
+                tradeCashLegs,
                 mock(stubOnly = true),
-                mock(stubOnly = true)
+                accessControl
             ),
             finder
         )

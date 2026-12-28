@@ -20,8 +20,10 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * A trn has a trade date and no time of day. Trns of one trade date accumulate buys and adds
- * first, then the split, then the rest, and a balance last, however they were stored.
+ * A trn has a trade date and no time of day. However they were stored, trns of one trade date
+ * accumulate in the order the market applies them. A split takes effect before the open of its
+ * ex-date, so that day's trades are already in new shares, and a dividend is owed to whoever held
+ * the shares before that day's purchases.
  */
 @SpringBootTest(classes = [Accumulator::class, PositionService::class])
 class SameDayOrderTest {
@@ -73,29 +75,53 @@ class SameDayOrderTest {
     }
 
     @Test
-    fun `should split the day's purchases before the day's sales`() {
-        val sell = trn(TrnType.SELL, "20")
+    fun `should not split shares bought on the split's own day`() {
+        val held = trn(TrnType.BUY, "10", day.minusDays(1))
+        val buy = trn(TrnType.BUY, "10")
+        val split = trn(TrnType.SPLIT, "10")
+
+        val positions = positionService.build(portfolio, PositionRequest(portfolio.id, listOf(held, buy, split))).data
+
+        assertThat(positions.getOrCreate(asset).quantityValues.getTotal()).isEqualByComparingTo("110")
+    }
+
+    @Test
+    fun `should sell on the split's own day in new shares`() {
+        val sell = trn(TrnType.SELL, "30")
         val split = trn(TrnType.SPLIT, "2")
         val buy = trn(TrnType.BUY, "10")
+        val held = trn(TrnType.BUY, "10", day.minusDays(1))
 
-        val positions = positionService.build(portfolio, PositionRequest(portfolio.id, listOf(sell, split, buy))).data
+        val positions =
+            positionService.build(portfolio, PositionRequest(portfolio.id, listOf(held, sell, split, buy))).data
 
         assertThat(positions.getOrCreate(asset).quantityValues.getTotal()).isEqualByComparingTo("0")
     }
 
     @Test
-    fun `should order one day as buys and adds, split, the rest, then balance`() {
+    fun `should order one day as split, dividends, purchases, cost, disposals, the rest, then balance`() {
         val stored =
-            listOf(TrnType.BALANCE, TrnType.SELL, TrnType.DIVI, TrnType.SPLIT, TrnType.ADD, TrnType.REDUCE, TrnType.BUY)
-                .map { trn(it, "1") }
+            listOf(
+                TrnType.BALANCE,
+                TrnType.INCOME,
+                TrnType.SELL,
+                TrnType.COST_ADJUST,
+                TrnType.ADD,
+                TrnType.REDUCE,
+                TrnType.DIVI,
+                TrnType.BUY,
+                TrnType.SPLIT
+            ).map { trn(it, "1") }
 
         assertThat(AccumulationOrder.of(stored).map { it.trnType }).containsExactly(
+            TrnType.SPLIT,
+            TrnType.DIVI,
             TrnType.ADD,
             TrnType.BUY,
-            TrnType.SPLIT,
+            TrnType.COST_ADJUST,
             TrnType.SELL,
-            TrnType.DIVI,
             TrnType.REDUCE,
+            TrnType.INCOME,
             TrnType.BALANCE
         )
     }

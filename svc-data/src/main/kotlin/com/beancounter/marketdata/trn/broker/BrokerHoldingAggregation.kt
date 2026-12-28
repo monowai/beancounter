@@ -34,9 +34,8 @@ internal object BrokerHoldingAggregation {
         val assetMap = mutableMapOf<String, AssetAggregation>()
         // Chronological order matters: a SPLIT multiplies whatever quantity is held at
         // that point, so earlier buys scale up and later sells draw down the scaled total.
-        // Same-day events have no intra-day timestamp, so apply a deterministic order:
-        // buys/adds first, then the split, then sells/reduces — matching a broker ex-date
-        // where same-day trades settle against post-split share counts.
+        // Same-day events have no intra-day timestamp, so TrnType orders them: the split
+        // first, because that day's trades are already in new shares.
         for (trn in transactions.sortedWith(TrnType.inTradeOrder)) {
             val asset = trn.asset
             val agg =

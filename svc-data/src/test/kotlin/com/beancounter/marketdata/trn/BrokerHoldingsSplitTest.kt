@@ -156,7 +156,7 @@ class BrokerHoldingsSplitTest {
                 .data["BSPLSD"]!!
 
         val sameDay = LocalDate.of(2026, 4, 21)
-        // BUY, 4:1 SPLIT, and SELL all on the same date — split must apply before the sell.
+        // Bought the day before; 4:1 SPLIT and SELL on the same date — the sale is in new shares.
         trnRepository.save(
             Trn(
                 trnType = TrnType.BUY,
@@ -164,7 +164,7 @@ class BrokerHoldingsSplitTest {
                 quantity = BigDecimal("12"),
                 portfolio = portfolio,
                 broker = broker,
-                tradeDate = sameDay
+                tradeDate = sameDay.minusDays(1)
             )
         )
         trnRepository.save(

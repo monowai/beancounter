@@ -26,20 +26,25 @@ enum class TrnType {
 
     /**
      * A trn has a trade date and no time of day. Trns of one trade date apply in this order:
-     * buys and adds, then the split, then the rest, and last a balance, which states the
-     * position the day closed on.
+     * the split, which takes effect before the open, so that day's trades are already in new
+     * shares; dividends, owed on what was held before that day's purchases; buys and adds; cost
+     * adjustments; sells and reduces; the rest; and last a balance, which states the position
+     * the day closed on.
      */
     val sameDayOrder: Int
         get() =
             when (this) {
-                BUY, ADD -> 0
-                SPLIT -> 1
+                SPLIT -> 0
+                DIVI -> 1
+                BUY, ADD -> 2
+                COST_ADJUST -> 3
+                SELL, REDUCE -> 4
                 BALANCE -> AFTER_THE_REST
-                else -> 2
+                else -> 5
             }
 
     companion object {
-        private const val AFTER_THE_REST = 3
+        private const val AFTER_THE_REST = 6
 
         /** Trade date order, and [sameDayOrder] within a trade date. The sort is stable. */
         val inTradeOrder: Comparator<Trn> = compareBy({ it.tradeDate }, { it.trnType.sameDayOrder })

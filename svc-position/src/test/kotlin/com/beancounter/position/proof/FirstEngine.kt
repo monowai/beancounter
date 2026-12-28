@@ -187,7 +187,7 @@ class FirstEngine {
                 mapOf(
                     "date" to snapshot.valuationDate.toString(),
                     "growthOf1000" to growth?.money(),
-                    "marketValue" to snapshot.marketValue.money(),
+                    "marketValue" to snapshot.marketValue?.money(),
                     "externalFlow" to snapshot.externalCashFlow.money()
                 )
             }

@@ -1,0 +1,86 @@
+package com.beancounter.position.irr
+
+import java.math.BigDecimal
+import java.math.MathContext
+
+/**
+ * One valued day as [GrowthChain] links it.
+ *
+ * @param value what is held is worth after the day's [flow]; null when it is not known
+ * @param flow money in (positive) or out (negative) on the day
+ * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
+ *   have cost nothing: it is then the value less the flow.
+ * @param isMeasurable false when the value is no stake growth can be measured from
+ * @param carriedOn what the next day grows from: [value], and anything only counted from here on
+ */
+internal class GrowthDay(
+    val value: BigDecimal?,
+    val flow: BigDecimal,
+    val valueBeforeFlow: BigDecimal?,
+    val isMeasurable: Boolean,
+    val carriedOn: BigDecimal? = value
+)
+
+/**
+ * Links the growth of one valued day to the next, starting at 1 on the first day whose value is known.
+ *
+ * A day whose value is not known has no growth to show, and growth runs from the known day before it to
+ * the known day after. Money that came in or left between the two counts from the start of the gap: what
+ * it met on its own day is not known.
+ */
+internal class GrowthChain {
+    /** Null once growth could not be measured: nothing later can be linked to the start. */
+    private var factor: BigDecimal? = BigDecimal.ONE
+    private var lastKnown: BigDecimal? = null
+    private var flowsSince = BigDecimal.ZERO
+
+    /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
+    fun next(day: GrowthDay): BigDecimal? {
+        if (!day.isMeasurable) factor = null
+        lastKnown?.let { from ->
+            beforeFlow(day, from)?.let(::growTo)
+            flowsSince = flowsSince.add(day.flow)
+            day.value?.let(::growTo)
+        }
+        day.carriedOn?.let(::startFrom)
+        return factor.takeIf { day.value != null }
+    }
+
+    /** What was held before the day's flow; null when there was none, or it is not known. */
+    private fun beforeFlow(
+        day: GrowthDay,
+        from: BigDecimal
+    ): BigDecimal? =
+        when {
+            day.flow.signum() == 0 -> null
+            day.valueBeforeFlow != null -> day.valueBeforeFlow
+            from.signum() == 0 && flowsSince.signum() == 0 -> BigDecimal.ZERO
+            else -> day.value?.subtract(day.flow)
+        }
+
+    /**
+     * Money in is there from the start of a step, money out leaves at its end. A step that starts from
+     * nothing has nothing to grow, so growth carries over. Less than nothing is no stake to grow.
+     */
+    private fun growTo(value: BigDecimal) {
+        val from = lastKnown ?: return
+        val growth =
+            when {
+                value.signum() < 0 -> null
+                from.signum() == 0 -> BigDecimal.ONE
+                flowsSince.signum() < 0 -> value.subtract(flowsSince).divide(from, MC)
+                else -> value.divide(from.add(flowsSince), MC)
+            }
+        factor = growth?.let { factor?.multiply(it, MC) }
+        startFrom(value)
+    }
+
+    private fun startFrom(value: BigDecimal) {
+        lastKnown = value
+        flowsSince = BigDecimal.ZERO
+    }
+
+    private companion object {
+        val MC: MathContext = MathContext.DECIMAL128
+    }
+}

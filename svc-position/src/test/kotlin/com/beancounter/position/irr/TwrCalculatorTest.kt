@@ -303,4 +303,51 @@ class TwrCalculatorTest {
         assertThat(growth(*days)).containsExactly(1000.0, 0.0, 0.0, 0.0)
         assertThat(calculator.calculate(snapshots(*days))).isEqualByComparingTo("-1")
     }
+
+    /** One snapshot a day; a null value is not known. */
+    private fun growthWithGaps(vararg days: Pair<String?, String>) =
+        growth(
+            days.mapIndexed { day, (value, flow) ->
+                ValuationSnapshot(
+                    LocalDate.of(2024, 1, 1).plusDays(day.toLong()),
+                    value?.let(::BigDecimal),
+                    BigDecimal(flow)
+                )
+            }
+        )
+
+    @Test
+    fun `should show no growth on a day whose value is not known and pick it up on the next`() {
+        assertThat(growthWithGaps("1000" to "0", null to "0", "1200" to "0")).containsExactly(1000.0, null, 1200.0)
+    }
+
+    @Test
+    fun `should start growth on the first day whose value is known`() {
+        assertThat(growthWithGaps(null to "500", null to "0", "900" to "0", "990" to "0"))
+            .containsExactly(null, null, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should count money that moved on a day whose value is not known from the day before it`() {
+        // 1,000 comes in beside 1,000, and the two are worth 2,200 when next known.
+        assertThat(growthWithGaps("1000" to "0", null to "1000", "2200" to "0")).containsExactly(1000.0, null, 1100.0)
+        // 500 leaves, and what stays is worth 600.
+        assertThat(growthWithGaps("1000" to "0", null to "-500", "600" to "0")).containsExactly(1000.0, null, 1100.0)
+        // The first money of all: there was nothing for it to grow from.
+        assertThat(growthWithGaps("0" to "0", null to "1000", "1100" to "0", "1210" to "0"))
+            .containsExactly(1000.0, null, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should link growth to the value before a flow when only the value after it is not known`() {
+        // The 1,000 held is worth 1,100 when 900 comes in; together they are worth 2,200 when next known.
+        val days =
+            listOf(
+                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("1000")),
+                ValuationSnapshot(LocalDate.of(2024, 1, 2), null, BigDecimal("900"), true, BigDecimal("1100")),
+                ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("2200"))
+            )
+
+        assertThat(growth(days)).containsExactly(1000.0, null, 1210.0)
+    }
 }

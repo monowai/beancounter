@@ -305,7 +305,7 @@ class PerformanceServiceTest {
     }
 
     @Test
-    fun `uses average cost as price when no market price available`() {
+    fun `should not know the value of a holding with no price, whatever it cost`() {
         val buyDate = LocalDate.now().minusMonths(6)
         val buyTrn =
             Trn(
@@ -342,10 +342,9 @@ class PerformanceServiceTest {
         val result = performanceService.calculate(portfolio, 12)
 
         assertThat(result.data.series).isNotEmpty
-        // With fallback to cost, market value should be 100 * 150 = 15000
-        val lastPoint = result.data.series.last()
-        assertThat(lastPoint.marketValue.toDouble())
-            .isCloseTo(15000.0, Offset.offset(0.01))
+        val held = result.data.series.filter { !it.date.isBefore(buyDate) }
+        assertThat(held.map { it.marketValue }).containsOnlyNulls()
+        assertThat(held.map { it.growthOf1000 }).containsOnlyNulls()
     }
 
     @Test
@@ -409,7 +408,7 @@ class PerformanceServiceTest {
 
         assertThat(result.data.series).isNotEmpty
         val earlierPoint = result.data.series.first { it.date.isBefore(today) }
-        assertThat(earlierPoint.marketValue.toDouble())
+        assertThat(earlierPoint.marketValue!!.toDouble())
             .isCloseTo(750000.0, Offset.offset(0.01))
     }
 

@@ -6,7 +6,8 @@ import java.time.LocalDate
 
 data class CachedSnapshot(
     val valuationDate: LocalDate,
-    val marketValue: BigDecimal,
+    /** Null when the price of something held that day is not known. */
+    val marketValue: BigDecimal?,
     val externalCashFlow: BigDecimal,
     val netContributions: BigDecimal,
     val cumulativeDividends: BigDecimal,

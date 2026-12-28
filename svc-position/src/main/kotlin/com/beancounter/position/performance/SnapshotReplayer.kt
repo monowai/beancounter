@@ -4,6 +4,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.bothKnown
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.slf4j.LoggerFactory
@@ -84,15 +85,18 @@ private class SnapshotReplay(
     private var netContributions = BigDecimal.ZERO
     private var cumulativeDividends = BigDecimal.ZERO
 
-    /** What BALANCE trns added beyond their contributions: earned before the day's money came in, not by it. */
-    private var restatedReturn = BigDecimal.ZERO
+    /**
+     * What the BALANCE trns of the day being valued added beyond their contributions: earned before the
+     * day's money came in, not by it. Null when it needs a price that is not known.
+     */
+    private var restatedReturn: BigDecimal? = BigDecimal.ZERO
 
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
         val contributedBefore = netContributions
         val hasFlow = remaining().takeWhile { it.tradeDate == valDate }.any { boundary.isFlowEvent(it) }
         val valueBeforeFlow = if (hasFlow) marketValueOn(valDate) else null
-        val restatedBefore = restatedReturn
+        restatedReturn = BigDecimal.ZERO
         advanceWhile { it.tradeDate == valDate }
         return CachedSnapshot(
             valuationDate = valDate,
@@ -101,7 +105,7 @@ private class SnapshotReplay(
             netContributions = netContributions,
             cumulativeDividends = cumulativeDividends,
             holdsUnits = boundary.held(positions).isNotEmpty(),
-            valueBeforeFlow = valueBeforeFlow?.add(restatedReturn.subtract(restatedBefore))
+            valueBeforeFlow = bothKnown(valueBeforeFlow, restatedReturn, BigDecimal::add)
         )
     }
 
@@ -141,8 +145,8 @@ private class SnapshotReplay(
      * - The cash leg of a trade in an excluded asset moves money between cash
      *   inside TWR and an asset outside it, so it is a flow too.
      * - ADD and REDUCE move units in or out without cash (an in-specie transfer). The
-     *   flow is the units' market value on the trade date, priced as the snapshot
-     *   prices them, so the transfer itself is neither return nor loss. The trn's own
+     *   flow is the units' market value on the trade date, or the cost they are carried at
+     *   when there is no price, so the transfer itself is neither return nor loss. The trn's own
      *   price is often the original cost carried over and is not used.
      * - A trade, dividend, income or cost with no cash asset settles outside the portfolio: a buy
      *   or a cost is funded from outside and sale proceeds, a dividend or income leave at once. The trade
@@ -164,13 +168,17 @@ private class SnapshotReplay(
     }
 
     /**
-     * What the holding [trn] is in is worth on its trade date, in portfolio currency; nothing without
-     * a price or cost.
+     * What the holding [trn] is in is worth on its trade date, in portfolio currency. Null when it holds
+     * something and there is no price.
      */
-    private fun holdingValue(trn: Trn): BigDecimal {
+    private fun holdingValue(trn: Trn): BigDecimal? {
         val position = positions.getOrCreate(trn)
-        val unitValue = prices.on(trn.tradeDate).unitValue(position, portfolio.currency) ?: BigDecimal.ZERO
-        return position.quantityValues.getTotal().multiply(unitValue)
+        val units = position.quantityValues.getTotal()
+        return if (units.signum() == 0) {
+            BigDecimal.ZERO
+        } else {
+            prices.on(trn.tradeDate).unitValue(position, portfolio.currency)?.multiply(units)
+        }
     }
 
     /** The contribution a BALANCE states. The rest of the rise in the holding's value goes to [restatedReturn]. */
@@ -180,8 +188,8 @@ private class SnapshotReplay(
         valueBefore: BigDecimal?
     ): BigDecimal? {
         val flow = boundary.balanceBasis(trn, positions, portfolio)?.subtract(basisBefore) ?: return null
-        val rise = holdingValue(trn).subtract(valueBefore ?: BigDecimal.ZERO)
-        restatedReturn = restatedReturn.add(rise.subtract(flow))
+        val rise = bothKnown(holdingValue(trn), valueBefore, BigDecimal::subtract)
+        restatedReturn = bothKnown(restatedReturn, rise?.subtract(flow), BigDecimal::add)
         return flow
     }
 
@@ -191,7 +199,7 @@ private class SnapshotReplay(
         val position = positions.getOrCreate(trn)
         return InKindState(
             position.quantityValues.getTotal(),
-            prices.on(trn.tradeDate).unitValue(position, portfolio.currency)
+            prices.on(trn.tradeDate).transferValue(position, portfolio.currency)
         )
     }
 

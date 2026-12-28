@@ -1,5 +1,6 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.contracts.AggregatedPerformanceData
 import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.model.Portfolio
@@ -16,16 +17,19 @@ import java.time.LocalDate
 class AggregatePerformanceComposerTest {
     private val composer = AggregatePerformanceComposer(IrrCalculator(dateUtils = DateUtils()))
 
-    /** One day of a portfolio: what 1000 grew to, its value, and what had been paid in. */
+    /** One day of a portfolio: what 1000 grew to, its value if known, and what had been paid in. */
     private data class Day(
         val growth: String?,
-        val value: String,
+        val value: String?,
         val contributed: String,
         val beforeFlow: String? = null,
         val holdsUnits: Boolean = false
     )
 
-    private fun composite(vararg portfolios: List<Day>): List<Double?> {
+    private fun composite(vararg portfolios: List<Day>): List<Double?> =
+        composed(*portfolios).series.map { it.growthOf1000?.toDouble() }
+
+    private fun composed(vararg portfolios: List<Day>): AggregatedPerformanceData {
         val perPortfolio =
             portfolios.mapIndexed { index, days ->
                 Portfolio("P$index", currency = USD, base = USD) to
@@ -35,7 +39,7 @@ class AggregatePerformanceComposerTest {
                             PerformanceDataPoint(
                                 date = LocalDate.of(2024, 1, 1).plusDays(offset.toLong()),
                                 growthOf1000 = day.growth?.let(::BigDecimal),
-                                marketValue = BigDecimal(day.value),
+                                marketValue = day.value?.let(::BigDecimal),
                                 netContributions = BigDecimal(day.contributed),
                                 cumulativeReturn = BigDecimal.ZERO,
                                 cumulativeDividends = BigDecimal.ZERO,
@@ -47,8 +51,7 @@ class AggregatePerformanceComposerTest {
             }
         return composer
             .compose(perPortfolio, USD, mapOf("USD" to BigDecimal.ONE))
-            .data.series
-            .map { it.growthOf1000?.toDouble() }
+            .data
     }
 
     private val emptyForADay =
@@ -134,5 +137,31 @@ class AggregatePerformanceComposerTest {
     @Test
     fun `should have no composite while everything held adds up to nothing`() {
         assertThat(composite(List(2) { Day(null, "0", "0", holdsUnits = true) })).containsExactly(null, null)
+    }
+
+    @Test
+    fun `should not know the total on a day one of the portfolios is not known`() {
+        val steady = listOf(Day("1000", "1000", "1000"), Day("1000", "1000", "1000"), Day("1200", "1200", "1000"))
+        val unpriced = listOf(Day("1000", "1000", "1000"), Day(null, null, "1000"), Day("1200", "1200", "1000"))
+
+        val series = composed(steady, unpriced).series
+
+        assertThat(series.map { it.growthOf1000?.toDouble() }).containsExactly(1000.0, null, 1200.0)
+        assertThat(series[1].marketValue).isNull()
+        assertThat(series[1].investmentGain).isNull()
+        assertThat(series[1].netContributions).isEqualByComparingTo("0")
+        assertThat(series[2].investmentGain).isEqualByComparingTo("400")
+    }
+
+    @Test
+    fun `should measure gain and growth from the first day the total is known`() {
+        val unpriced = listOf(Day(null, null, "1000"), Day("1000", "2000", "1500"), Day("1100", "2200", "1500"))
+
+        val composed = composed(unpriced)
+
+        assertThat(composed.series.map { it.growthOf1000?.toDouble() }).containsExactly(null, 1000.0, 1100.0)
+        assertThat(composed.series.map { it.investmentGain?.toDouble() }).containsExactly(null, 0.0, 200.0)
+        // What was held when the window opened is not known, so neither is the yearly return on it.
+        assertThat(composed.xirr).isNull()
     }
 }

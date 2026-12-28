@@ -70,6 +70,23 @@ class JpaPerformanceCacheServiceTest {
     }
 
     @Test
+    fun `should keep a day whose value is not known as not known`() {
+        val unknown =
+            CachedSnapshot(
+                valuationDate = date1,
+                marketValue = null,
+                externalCashFlow = BigDecimal.ZERO,
+                netContributions = BigDecimal.ZERO,
+                cumulativeDividends = BigDecimal.ZERO,
+                holdsUnits = true
+            )
+
+        cacheService.storeSnapshots(portfolioId, listOf(unknown))
+
+        assertThat(cacheService.findAllSnapshots(portfolioId).single().marketValue).isNull()
+    }
+
+    @Test
     fun `find returns empty for missing dates`() {
         val result = cacheService.findSnapshots(portfolioId, listOf(date1))
         assertThat(result).isEmpty()

@@ -10,6 +10,7 @@ import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
@@ -22,7 +23,7 @@ import java.time.LocalDate
 
 /**
  * How one performance pass prices a position on a valuation date: the close on the
- * date, else a PRIVATE asset's latest price, else average cost.
+ * date, else a PRIVATE asset's latest price.
  */
 class HistoricalPricesTest {
     private val valuationDate = LocalDate.of(2024, 6, 3)
@@ -31,7 +32,7 @@ class HistoricalPricesTest {
     private val listed = Asset(code = "LISTED", id = "LISTED-id", name = "Listed", market = Market("US", USD.code))
 
     @Test
-    fun `should fall back to average cost when the close on the date is zero`() {
+    fun `should not know the value when the close on the date is zero`() {
         val prices =
             HistoricalPrices(
                 pricesOf(MarketData(listed, valuationDate, close = BigDecimal.ZERO)),
@@ -39,9 +40,10 @@ class HistoricalPricesTest {
                 TwrBoundary()
             )
 
-        val unitValue = prices.on(valuationDate).unitValue(position(listed, averageCost = "20"), USD)
+        val held = position(listed, averageCost = "20")
 
-        assertThat(unitValue).isEqualByComparingTo("20")
+        assertThat(prices.on(valuationDate).unitValue(held, USD)).isNull()
+        assertThat(prices.on(valuationDate).transferValue(held, USD)).isEqualByComparingTo("20")
     }
 
     @Test
@@ -114,7 +116,7 @@ class HistoricalPricesTest {
     fun `should skip a date that holds no rate for the pair`() {
         val prices =
             HistoricalPrices(
-                BulkPriceResponse(),
+                pricesOf(MarketData(sgdListed, valuationDate, close = BigDecimal("20"))),
                 mapOf(
                     valuationDate.minusDays(2).toString() to sgdToUsd("0.70"),
                     valuationDate.minusDays(1).toString() to FxPairResults(emptyMap())
@@ -136,7 +138,7 @@ class HistoricalPricesTest {
 
     private fun sgdPrices(vararg rates: Pair<LocalDate, String>) =
         HistoricalPrices(
-            BulkPriceResponse(),
+            pricesOf(MarketData(sgdListed, valuationDate, close = BigDecimal("20"))),
             rates.associate { (date, rate) -> date.toString() to sgdToUsd(rate) },
             TwrBoundary()
         )
@@ -152,4 +154,20 @@ class HistoricalPricesTest {
 
     private fun pricesOf(vararg closes: MarketData) =
         BulkPriceResponse(closes.associate { it.priceDate.toString() to listOf(it) })
+
+    @Test
+    fun `should not know what the holdings are worth when one of them has no price`() {
+        val prices =
+            HistoricalPrices(
+                pricesOf(MarketData(listed, valuationDate, close = BigDecimal("30"))),
+                emptyMap(),
+                TwrBoundary()
+            )
+        val unpriced = Asset(code = "OTHER", id = "OTHER-id", name = "Other", market = Market("US", USD.code))
+        val positions = Positions(portfolio).apply { add(position(listed, averageCost = "20")) }
+
+        assertThat(prices.on(valuationDate).marketValue(positions, USD)).isEqualByComparingTo("300")
+        positions.add(position(unpriced, averageCost = "20"))
+        assertThat(prices.on(valuationDate).marketValue(positions, USD)).isNull()
+    }
 }

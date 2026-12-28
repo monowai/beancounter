@@ -11,13 +11,14 @@ data class PerformanceDataPoint(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val date: LocalDate,
     /**
-     * Null from the first day growth cannot be measured: the portfolio is worth less than nothing,
+     * Null on a day [marketValue] is, and from the first day growth cannot be measured: the portfolio is worth less than nothing,
      * or holds units that add up to nothing. So is [cumulativeReturn].
      */
     @get:Money
     val growthOf1000: BigDecimal? = null,
+    /** Null when the price of something held that day is not known. */
     @get:Money
-    val marketValue: BigDecimal = BigDecimal.ZERO,
+    val marketValue: BigDecimal? = BigDecimal.ZERO,
     @get:Money
     val netContributions: BigDecimal = BigDecimal.ZERO,
     val cumulativeReturn: BigDecimal? = null,

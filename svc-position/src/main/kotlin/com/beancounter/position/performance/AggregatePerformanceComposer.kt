@@ -10,11 +10,15 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.sumKnown
+import com.beancounter.position.irr.GrowthChain
+import com.beancounter.position.irr.GrowthDay
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.TwrCalculator
+import com.beancounter.position.irr.isStake
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
-import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 
@@ -58,7 +62,9 @@ class AggregatePerformanceComposer(
         val totals = sortedDates.indices.map { i -> totalAt(aligned, i) }
         val cumFactor = chainedFactors(aligned, totals)
 
-        val points = sortedDates.indices.map { i -> toPoint(sortedDates[i], totals[i], totals[0], cumFactor[i]) }
+        val firstKnown = totals.firstOrNull { it.mv != null }
+        val points =
+            sortedDates.indices.map { i -> toPoint(sortedDates[i], totals[i], totals[0], firstKnown, cumFactor[i]) }
         return AggregatedPerformanceResponse(
             AggregatedPerformanceData(currency = displayCurrency, series = points, xirr = xirr(perPortfolioFx))
         )
@@ -86,7 +92,7 @@ class AggregatePerformanceComposer(
                     .map { p ->
                         DisplaySnapshot(
                             date = p.date,
-                            mv = p.marketValue.multiply(rate),
+                            mv = p.marketValue?.multiply(rate),
                             contrib = p.netContributions.multiply(rate),
                             divs = p.cumulativeDividends.multiply(rate),
                             beforeFlow = p.valueBeforeFlow?.multiply(rate),
@@ -119,74 +125,76 @@ class AggregatePerformanceComposer(
     ): AggregateRow {
         val active = aligned.mapNotNull { it[i] }
         return AggregateRow(
-            mv = active.fold(BigDecimal.ZERO) { sum, s -> sum.add(s.mv) },
+            mv = active.map { it.mv }.sumKnown(),
             contrib = active.fold(BigDecimal.ZERO) { sum, s -> sum.add(s.contrib) },
-            divs = active.fold(BigDecimal.ZERO) { sum, s -> sum.add(s.divs) }
+            divs = active.fold(BigDecimal.ZERO) { sum, s -> sum.add(s.divs) },
+            holdsUnits = active.any { it.holdsUnits }
         )
     }
 
     /**
-     * Chained sub-period composite TWR factor per union date, starting at 1. Null from the first
-     * date the portfolios together are worth less than nothing, or hold units worth nothing.
+     * Chained sub-period composite TWR factor per union date, starting at 1 on the first whose value is
+     * known; see [GrowthChain]. Null on a date whose value is not known, and from the first date the
+     * portfolios together are worth less than nothing, or hold units worth nothing.
      */
     private fun chainedFactors(
         aligned: List<List<DisplaySnapshot?>>,
         totals: List<AggregateRow>
     ): List<BigDecimal?> {
-        val opening = if (isMeasurable(aligned, totals, 0)) BigDecimal.ONE else null
-        return totals.indices.drop(1).runningFold(opening) { factor, i ->
-            val growth = if (isMeasurable(aligned, totals, i)) subPeriodGrowth(aligned, i) else null
-            growth?.let { factor?.multiply(it, MC) }
-        }
+        val chain = GrowthChain()
+        return totals.indices.map { i -> chain.next(dayOf(aligned, totals[i], i)) }
     }
 
-    private fun isMeasurable(
+    /** All the portfolios' money on union date [i]: the flows and growth of those valued before it too. */
+    private fun dayOf(
         aligned: List<List<DisplaySnapshot?>>,
-        totals: List<AggregateRow>,
+        total: AggregateRow,
         i: Int
-    ): Boolean {
-        val value = totals[i].mv.signum()
-        return value > 0 || (value == 0 && aligned.none { it[i]?.holdsUnits == true })
+    ): GrowthDay {
+        val steps =
+            aligned.mapNotNull { p -> bothKnown(p.getOrNull(i - 1), p[i]) { prev, curr -> Step(prev, curr) } }
+        val flow = steps.fold(BigDecimal.ZERO) { sum, step -> sum.add(step.flow) }
+        return GrowthDay(
+            value = if (steps.isEmpty()) total.mv else steps.map { it.curr.mv }.sumKnown(),
+            flow = flow,
+            valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
+            isMeasurable = total.mv == null || isStake(total.mv, total.holdsUnits),
+            carriedOn = total.mv
+        )
     }
 
-    /** Growth of all the portfolios' money across the sub-period ending at union date [i]. */
-    private fun subPeriodGrowth(
-        aligned: List<List<DisplaySnapshot?>>,
-        i: Int
-    ): BigDecimal? {
-        var opening = BigDecimal.ZERO
-        var closing = BigDecimal.ZERO
-        var flow = BigDecimal.ZERO
-        var beforeFlow = BigDecimal.ZERO
-        for (p in aligned) {
-            val prev = p[i - 1]
-            val curr = p[i]
-            if (prev != null && curr != null) {
-                val ownFlow = curr.contrib.subtract(prev.contrib)
-                opening = opening.add(prev.mv)
-                closing = closing.add(curr.mv)
-                flow = flow.add(ownFlow)
-                // A snapshot carried forward from an earlier date has no flow today.
-                val measured = if (curr === prev) null else curr.beforeFlow
-                beforeFlow =
-                    beforeFlow.add(measured ?: TwrCalculator.costlessValueBeforeFlow(prev.mv, curr.mv, ownFlow))
+    /** One portfolio's move from its last snapshot to this one. */
+    private class Step(
+        prev: DisplaySnapshot,
+        val curr: DisplaySnapshot
+    ) {
+        val flow: BigDecimal = curr.contrib.subtract(prev.contrib)
+
+        /** What it held before the flow. A snapshot carried forward from an earlier date has no flow today. */
+        val beforeFlow: BigDecimal? =
+            when {
+                curr === prev -> curr.mv
+                curr.beforeFlow != null -> curr.beforeFlow
+                prev.mv?.signum() == 0 -> BigDecimal.ZERO
+                else -> curr.mv?.subtract(flow)
             }
-        }
-        return TwrCalculator.subPeriodFactor(opening, closing, flow, beforeFlow)
     }
 
     private fun toPoint(
         date: LocalDate,
         row: AggregateRow,
         baseline: AggregateRow,
+        firstKnown: AggregateRow?,
         cumFactor: BigDecimal?
     ): AggregatedPerformanceDataPoint {
         val periodContrib = row.contrib.subtract(baseline.contrib)
         val periodDivs = row.divs.subtract(baseline.divs)
         val investmentGain =
-            row.mv
-                .subtract(baseline.mv)
-                .subtract(periodContrib)
+            firstKnown?.mv?.let { opening ->
+                row.mv
+                    ?.subtract(opening)
+                    ?.subtract(row.contrib.subtract(firstKnown.contrib))
+            }
         return AggregatedPerformanceDataPoint(
             date = date,
             growthOf1000 =
@@ -197,11 +205,11 @@ class AggregatePerformanceComposer(
                 cumFactor
                     ?.subtract(BigDecimal.ONE)
                     ?.setScale(AGGREGATE_RETURN_SCALE, RoundingMode.HALF_UP),
-            marketValue = row.mv.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+            marketValue = row.mv?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             netContributions = periodContrib.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             lifetimeContributions = row.contrib.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             cumulativeDividends = periodDivs.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-            investmentGain = investmentGain.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+            investmentGain = investmentGain?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
         )
     }
 
@@ -217,13 +225,15 @@ class AggregatePerformanceComposer(
      * Inputs are already FX-converted to the display currency, so all flows
      * land in a single denomination. `IrrCalculator` does not annualise a window
      * under a year, and gives null when the flows have no return.
+     * Null too when what was held at either end is not known.
      */
     private fun xirr(perPortfolioFx: List<List<DisplaySnapshot>>): BigDecimal? {
         val flows = mutableListOf<CashFlow>()
         for (snaps in perPortfolioFx) {
             val first = snaps.first()
-            if (first.mv.signum() > 0) {
-                flows.add(CashFlow(amount = first.mv.negate().toDouble(), date = first.date))
+            val opening = first.mv ?: return null
+            if (opening.signum() > 0) {
+                flows.add(CashFlow(amount = opening.negate().toDouble(), date = first.date))
             }
             for (i in 1 until snaps.size) {
                 val delta = snaps[i].contrib.subtract(snaps[i - 1].contrib)
@@ -232,8 +242,9 @@ class AggregatePerformanceComposer(
                 }
             }
             val last = snaps.last()
-            if (last.mv.signum() > 0) {
-                flows.add(CashFlow(amount = last.mv.toDouble(), date = last.date))
+            val closing = last.mv ?: return null
+            if (closing.signum() > 0) {
+                flows.add(CashFlow(amount = closing.toDouble(), date = last.date))
             }
         }
         val periodic = PeriodicCashFlows()
@@ -246,7 +257,7 @@ class AggregatePerformanceComposer(
 
     private data class DisplaySnapshot(
         val date: LocalDate,
-        val mv: BigDecimal,
+        val mv: BigDecimal?,
         val contrib: BigDecimal,
         val divs: BigDecimal,
         val beforeFlow: BigDecimal?,
@@ -254,13 +265,13 @@ class AggregatePerformanceComposer(
     )
 
     private data class AggregateRow(
-        val mv: BigDecimal,
+        val mv: BigDecimal?,
         val contrib: BigDecimal,
-        val divs: BigDecimal
+        val divs: BigDecimal,
+        val holdsUnits: Boolean
     )
 
     private companion object {
-        val MC: MathContext = MathContext.DECIMAL128
         const val GROWTH_OF_1000_SCALE = 4
         const val AGGREGATE_RETURN_SCALE = 8
         const val XIRR_SCALE = 6

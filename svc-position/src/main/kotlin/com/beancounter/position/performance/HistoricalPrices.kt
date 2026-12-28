@@ -9,6 +9,7 @@ import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.sumKnown
 import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -37,7 +38,7 @@ class HistoricalPrices(
      * PRIVATE-market assets (off-market property, etc.) are stamped by
      * PrivateMarketDataProvider with a single latest-price row and no daily
      * history, so the per-date lookup only ever finds a row on that one date;
-     * every other valuation date needs this fallback instead of purchase cost.
+     * every other valuation date needs this one.
      * A row whose close is not positive is no price, so it never hides an earlier one.
      * Computed once per pass, not per date.
      */
@@ -128,31 +129,49 @@ class PricesOnDate internal constructor(
 
     /**
      * Total market value of [positions] in [currency]. For each position with
-     * non-zero quantity: quantity * [unitValue]. Assets outside the TWR boundary are
-     * left out; see [TwrBoundary.isExcluded].
+     * non-zero quantity: quantity * [unitValue]. Null when one of them has no price: what the rest
+     * come to is not the portfolio's value. Assets outside the TWR boundary are left out; see
+     * [TwrBoundary.isExcluded].
      */
     fun marketValue(
         positions: Positions,
         currency: Currency
-    ): BigDecimal =
+    ): BigDecimal? =
         boundary
             .held(positions)
-            .mapNotNull { pos -> unitValue(pos, currency)?.let { pos to it } }
-            .fold(BigDecimal.ZERO) { total, (pos, unitValue) ->
-                total.add(pos.quantityValues.getTotal().multiply(unitValue))
-            }
+            .map { unitValue(it, currency)?.multiply(it.quantityValues.getTotal()) }
+            .sumKnown()
 
     /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).
      * A cash unit is worth one of its currency, so needs no price. Null when a non-cash asset
-     * has neither a price nor a cost basis to fall back on.
+     * has no price.
      */
     fun unitValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? {
-        val isCash = cashUtils.isCash(pos.asset)
-        val price = if (isCash) BigDecimal.ONE else unitPrice(pos) ?: return null
+    ): BigDecimal? = unitPriceOf(pos)?.let { inCurrency(pos, it, currency) }
+
+    /**
+     * What one unit of [pos] moved in or out at: its value, or, with no price that day, the average
+     * cost it is carried at. Null when it has neither.
+     */
+    fun transferValue(
+        pos: Position,
+        currency: Currency
+    ): BigDecimal? = (unitPriceOf(pos) ?: averageCost(pos))?.let { inCurrency(pos, it, currency) }
+
+    private fun unitPriceOf(pos: Position): BigDecimal? =
+        if (cashUtils.isCash(pos.asset)) BigDecimal.ONE else unitPrice(pos)
+
+    private fun averageCost(pos: Position): BigDecimal? =
+        pos.moneyValues[Position.In.TRADE]?.averageCost?.takeIf { it.signum() != 0 }
+
+    private fun inCurrency(
+        pos: Position,
+        price: BigDecimal,
+        currency: Currency
+    ): BigDecimal {
         val tradeCcy = pos.moneyValues[Position.In.TRADE]?.currency ?: pos.asset.market.currency
         return if (tradeCcy.code == currency.code) {
             price
@@ -175,48 +194,14 @@ class PricesOnDate internal constructor(
     }
 
     /**
-     * Close on the date, else a PRIVATE asset's latest known price, else average cost.
-     * A row whose close is not positive is no price, so it falls back the same way.
+     * Close on the date, else a PRIVATE asset's latest known price: it only ever gets one row, stamped
+     * today by PrivateMarketDataProvider, and is worth what it was last stated to be. Null when
+     * neither is known. A row whose close is not positive is no price.
      */
     private fun unitPrice(pos: Position): BigDecimal? {
         val key = pos.key()
         val onDate = priceMap[key]?.takeIf { it.close.signum() > 0 }
-        val latest = latestPriceIndex[key]
-        return when {
-            onDate != null -> {
-                onDate.close
-            }
-            pos.asset.market.code == TwrBoundary.PRIVATE_MARKET && latest != null -> {
-                // PRIVATE assets only ever get one price row (stamped today by
-                // PrivateMarketDataProvider) — use it in preference to purchase
-                // cost for every other valuation date.
-                log.debug(
-                    "No price for PRIVATE asset {} on {}, using latest known price {} from {}",
-                    key,
-                    dateStr,
-                    latest.close,
-                    latest.priceDate
-                )
-                latest.close
-            }
-            else -> {
-                costPrice(pos, key)
-            }
-        }
-    }
-
-    /** Average cost when no market price is available; null when there is no cost basis either. */
-    private fun costPrice(
-        pos: Position,
-        key: String
-    ): BigDecimal? {
-        val avgCost = pos.moneyValues[Position.In.TRADE]?.averageCost ?: BigDecimal.ZERO
-        return if (avgCost.signum() == 0) {
-            log.warn("No price or cost basis for {} on {}, skipping", key, dateStr)
-            null
-        } else {
-            log.debug("No market price for {} on {}, using cost price {}", key, dateStr, avgCost)
-            avgCost
-        }
+        val latest = latestPriceIndex[key]?.takeIf { pos.asset.market.code == TwrBoundary.PRIVATE_MARKET }
+        return (onDate ?: latest)?.close
     }
 }

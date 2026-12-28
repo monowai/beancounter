@@ -6,11 +6,17 @@ import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 
+/** Whether [value] is a stake growth can be measured from: see [ValuationSnapshot.isMeasurable]. */
+internal fun isStake(
+    value: BigDecimal,
+    holdsUnits: Boolean
+): Boolean = value.signum() > 0 || (value.signum() == 0 && !holdsUnits)
+
 /**
  * A valuation snapshot at a point in time, optionally with an external cash flow.
  *
  * @param date the valuation date
- * @param marketValue total portfolio market value on this date (after any cash flow)
+ * @param marketValue total portfolio market value on this date (after any cash flow), null when it is not known
  * @param externalCashFlow net external cash flow since the previous snapshot (positive=deposit, negative=withdrawal)
  * @param holdsUnits whether anything is held, cash included, whatever it adds up to
  * @param valueBeforeFlow on a day with a cash flow, the value at this date's prices of what was held
@@ -18,7 +24,7 @@ import java.time.LocalDate
  */
 data class ValuationSnapshot(
     val date: LocalDate,
-    val marketValue: BigDecimal,
+    val marketValue: BigDecimal?,
     val externalCashFlow: BigDecimal = BigDecimal.ZERO,
     val holdsUnits: Boolean = false,
     val valueBeforeFlow: BigDecimal? = null
@@ -28,7 +34,7 @@ data class ValuationSnapshot(
      * holdings that add up to nothing: shares bought from a cash account no deposit was recorded in.
      */
     val isMeasurable: Boolean
-        get() = marketValue.signum() > 0 || (marketValue.signum() == 0 && !holdsUnits)
+        get() = marketValue == null || isStake(marketValue, holdsUnits)
 }
 
 /**
@@ -62,30 +68,20 @@ class TwrCalculator {
      * Calculate a Growth of $1,000 series from valuation snapshots.
      *
      * @param snapshots ordered by date
-     * @return list of growth values, one per snapshot (starts at 1000). Null from the first
-     *   snapshot growth cannot be measured at: whatever follows would have no start to compare with.
+     * @return list of growth values, one per snapshot (starts at 1000). Null on a day
+     *   whose value is not known, and from the first snapshot growth cannot be measured at: whatever
+     *   follows would have no start to compare with.
      */
     fun calculateSeries(snapshots: List<ValuationSnapshot>): List<BigDecimal?> =
         factors(snapshots).map { it?.multiply(GROWTH_BASE, MC) }
 
     /** The chain-linked growth factor at each snapshot, starting at 1. */
     private fun factors(snapshots: List<ValuationSnapshot>): List<BigDecimal?> {
-        if (snapshots.isEmpty()) return emptyList()
-        val opening = if (snapshots.first().isMeasurable) BigDecimal.ONE else null
-        return snapshots.zipWithNext().runningFold(opening) { factor, (start, end) ->
-            subPeriodFactor(start, end)?.let { factor?.multiply(it, MC) }
+        val chain = GrowthChain()
+        return snapshots.map {
+            chain.next(GrowthDay(it.marketValue, it.externalCashFlow, it.valueBeforeFlow, it.isMeasurable))
         }
     }
-
-    private fun subPeriodFactor(
-        start: ValuationSnapshot,
-        end: ValuationSnapshot
-    ): BigDecimal? =
-        if (end.isMeasurable) {
-            subPeriodFactor(start.marketValue, end.marketValue, end.externalCashFlow, end.valueBeforeFlow)
-        } else {
-            null
-        }
 
     companion object {
         private const val RESULT_SCALE = 6
@@ -93,42 +89,5 @@ class TwrCalculator {
 
         /** What every growth-of-1000 series starts at: the value of 1000 invested on the first date. */
         val GROWTH_BASE: BigDecimal = BigDecimal("1000")
-
-        /**
-         * Growth from [opening] to [closing] across a day with [flow], as [TwrCalculator] describes.
-         * With no [valueBeforeFlow] the flow is taken to have cost nothing. A step that starts from
-         * nothing has nothing to grow, so growth carries over: money coming in is then measured from
-         * the close of the day it arrives. Null when the value before the flow is less than nothing.
-         */
-        fun subPeriodFactor(
-            opening: BigDecimal,
-            closing: BigDecimal,
-            flow: BigDecimal,
-            valueBeforeFlow: BigDecimal? = null
-        ): BigDecimal? {
-            val before = valueBeforeFlow ?: costlessValueBeforeFlow(opening, closing, flow)
-            return when {
-                flow.signum() == 0 -> growth(opening, closing)
-                before.signum() < 0 -> null
-                before.signum() == 0 -> growth(opening, before)
-                flow.signum() > 0 -> growth(opening, before).multiply(growth(before.add(flow), closing), MC)
-                else -> growth(opening, before).multiply(growth(before, closing.subtract(flow)), MC)
-            }
-        }
-
-        /**
-         * The value before [flow] when nothing was lost in investing it: [closing] less the flow, or
-         * nothing if nothing was held.
-         */
-        fun costlessValueBeforeFlow(
-            opening: BigDecimal,
-            closing: BigDecimal,
-            flow: BigDecimal
-        ): BigDecimal = if (opening.signum() == 0) BigDecimal.ZERO else closing.subtract(flow)
-
-        private fun growth(
-            from: BigDecimal,
-            to: BigDecimal
-        ): BigDecimal = if (from.signum() == 0) BigDecimal.ONE else to.divide(from, MC)
     }
 }

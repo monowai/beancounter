@@ -47,4 +47,17 @@ class PerformanceSnapshotMigrationTest {
 
         assertThat(values().single()).isEqualByComparingTo("0.03006817")
     }
+
+    @Test
+    fun `should make room for a day whose value is not known, and drop what the old rules made of it`() {
+        migrateTo("5")
+        store("100")
+
+        migrateTo("6")
+
+        assertThat(values()).isEmpty()
+        store("NULL")
+        assertThat(jdbc.queryForList("SELECT market_value FROM performance_snapshot").single().values)
+            .containsOnlyNulls()
+    }
 }

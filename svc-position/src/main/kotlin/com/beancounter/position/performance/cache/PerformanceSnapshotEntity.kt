@@ -31,8 +31,8 @@ data class PerformanceSnapshotEntity(
     val portfolioId: String,
     @Column(name = "valuation_date", nullable = false)
     val valuationDate: LocalDate,
-    @Column(name = "market_value", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
-    val marketValue: BigDecimal,
+    @Column(name = "market_value", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val marketValue: BigDecimal?,
     @Column(name = "external_cash_flow", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val externalCashFlow: BigDecimal = BigDecimal.ZERO,
     @Column(name = "net_contributions", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)

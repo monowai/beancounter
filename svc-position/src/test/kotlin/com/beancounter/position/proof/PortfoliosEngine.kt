@@ -90,7 +90,7 @@ class PortfoliosEngine {
     private val boundary = TwrBoundary()
     private val irrCalculator = IrrCalculator(dateUtils = today)
     private val valuationService = valuationService()
-    private val allocationService = AllocationService(tokenService, served.fx, served.accounts)
+    private val allocationService = AllocationService(tokenService, served.accounts)
     private val sectorExposureService = SectorExposureService(served.marketData)
     private val netWorthService =
         NetWorthService(

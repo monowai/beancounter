@@ -117,7 +117,8 @@ class BookingEngine {
         mock<PortfolioRepository>(stubOnly = true) {
             on { findById(any()) } doAnswer { Optional.ofNullable(books.portfolios[it.getArgument<String>(0)]) }
         }
-    private val tradeCashLegs = TradeCashLegs(database.trns)
+    private val fundingPortfolios = FundingPortfolios(portfolioRepository, accessControl)
+    private val tradeCashLegs = TradeCashLegs(database.trns, fundingPortfolios)
     private val postProcessor =
         TrnPostProcessor(
             TrnMigrator(),
@@ -134,7 +135,7 @@ class BookingEngine {
             WritablePortfolios(portfolioService, accessControl),
             TrnChangeEffects(
                 CashAutoSettleService(
-                    FundingPortfolios(portfolioRepository, accessControl),
+                    fundingPortfolios,
                     mapper,
                     database.trns,
                     KeyGenUtils(),

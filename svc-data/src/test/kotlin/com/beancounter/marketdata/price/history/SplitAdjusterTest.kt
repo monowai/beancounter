@@ -349,6 +349,24 @@ class SplitAdjusterTest {
     }
 
     @Test
+    fun `should tell by its open whether the last row before a split has had it`() {
+        // On the ex-date before that day's price is in, no later close can tell.
+        val events = listOf(SplitEvent(date20260406, BigDecimal("25")))
+
+        fun lastClose(stored: Double) =
+            SplitAdjuster
+                .adjust(
+                    listOf(point(date20260403, close = stored, source = "EODHD", open = 4900.0)),
+                    events,
+                    adjustedSources = setOf("EODHD")
+                ).single()
+                .close
+
+        assertThat(lastClose(5000.0)).isEqualByComparingTo("200")
+        assertThat(lastClose(200.0)).isEqualByComparingTo("200")
+    }
+
+    @Test
     fun `should rebase a row stored between two splits for the later one only`() {
         val first = date20260403.minusDays(10)
         val prices =

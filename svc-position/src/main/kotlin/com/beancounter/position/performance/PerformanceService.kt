@@ -118,7 +118,8 @@ class PerformanceService(
                             ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
                             ?.subtract(BigDecimal.ONE),
                     cumulativeDividends = snapshot.cumulativeDividends,
-                    valueBeforeFlow = snapshot.valueBeforeFlow
+                    valueBeforeFlow = snapshot.valueBeforeFlow,
+                    holdsUnits = snapshot.holdsUnits
                 )
             }
         return PerformanceResponse(PerformanceData(portfolio.currency, dataPoints, firstTradeDate))

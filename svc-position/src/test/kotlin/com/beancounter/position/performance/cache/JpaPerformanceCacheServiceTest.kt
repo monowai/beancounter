@@ -177,7 +177,9 @@ class JpaPerformanceCacheServiceTest {
                 marketValue = BigDecimal("250.00"),
                 externalCashFlow = BigDecimal("10.00"),
                 netContributions = BigDecimal("5.00"),
-                cumulativeDividends = BigDecimal("1.00")
+                cumulativeDividends = BigDecimal("1.00"),
+                holdsUnits = true,
+                valueBeforeFlow = BigDecimal("240.00")
             )
         cacheService.storeSnapshots(portfolioId, listOf(updated))
 
@@ -186,6 +188,8 @@ class JpaPerformanceCacheServiceTest {
         assertThat(result[0].marketValue).isEqualByComparingTo(BigDecimal("250.00"))
         assertThat(result[0].externalCashFlow).isEqualByComparingTo(BigDecimal("10.00"))
         assertThat(result[0].cumulativeDividends).isEqualByComparingTo(BigDecimal("1.00"))
+        assertThat(result[0].holdsUnits).isTrue()
+        assertThat(result[0].valueBeforeFlow).isEqualByComparingTo(BigDecimal("240.00"))
     }
 
     @Test

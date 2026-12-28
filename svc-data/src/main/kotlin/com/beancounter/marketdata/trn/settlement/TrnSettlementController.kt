@@ -61,8 +61,8 @@ class TrnSettlementController(
             sibling transactions (the WITHDRAWAL + DEPOSIT cash legs). They are
             reverted to PROPOSED with the transaction. For a transaction whose
             type does not auto-settle they are deleted instead, and the ids say
-            only what to refresh. Both need write access to the portfolios the legs
-            are in (403 otherwise, and nothing changes).
+            only what to refresh. Legs that do not follow the transaction need write
+            access to the portfolios they are in (403 otherwise, and nothing changes).
         """
     )
     fun updateStatus(
@@ -294,9 +294,9 @@ class TrnSettlementController(
         description = """
             Reverts SETTLED transactions to PROPOSED, and each one's auto-emitted cash
             legs with it (same per-trn core as single Unsettle). Non-SETTLED or missing
-            ids are skipped, never aborting the batch. A transaction whose cash legs must
-            be deleted by a caller without write access is refused (403) and the whole
-            batch is rolled back.
+            ids are skipped, never aborting the batch. When cash legs that do not follow
+            their transaction are in a portfolio the caller cannot change, the whole batch
+            is refused (403) and nothing changes.
         """
     )
     @ApiResponses(

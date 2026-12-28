@@ -28,7 +28,10 @@ data class PerformanceDataPoint(
      * day's prices. Kept from clients; it lets portfolios be combined. Null when there was no flow.
      */
     @JsonIgnore
-    val valueBeforeFlow: BigDecimal? = null
+    val valueBeforeFlow: BigDecimal? = null,
+    /** Whether anything was held, cash included, whatever it added up to. Kept from clients like [valueBeforeFlow]. */
+    @JsonIgnore
+    val holdsUnits: Boolean = false
 )
 
 data class PerformanceData(

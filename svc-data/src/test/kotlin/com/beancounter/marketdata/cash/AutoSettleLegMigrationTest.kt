@@ -46,8 +46,12 @@ class AutoSettleLegMigrationTest {
         db.execute(
             "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, trn_type VARCHAR(255), provider VARCHAR(255), " +
                 "batch VARCHAR(255), caller_id VARCHAR(255), portfolio_id VARCHAR(255), " +
-                "trade_date DATE, settle_date DATE, " +
+                "trade_date DATE, settle_date DATE, asset_id VARCHAR(255), trade_amount DECIMAL(19, 4), " +
                 "CONSTRAINT uk_trn_caller UNIQUE (provider, batch, caller_id))"
+        )
+        db.execute(
+            "CREATE TABLE portfolio_share (portfolio_id VARCHAR(255), shared_with_id VARCHAR(255), " +
+                "access_level VARCHAR(20), status VARCHAR(32))"
         )
         listOf("ann", "bob").forEach { owner ->
             listOf(owner, "$owner-other", "$owner-cash").forEach {
@@ -71,11 +75,18 @@ class AutoSettleLegMigrationTest {
         callerId: String,
         own: String = "ann",
         cash: String = "ann-cash",
-        date: LocalDate = settled
+        date: LocalDate = settled,
+        withdrawn: String = "100"
     ) {
         insert("$id-own", "BC-AUTO", callerId, "$id-own", own, date, null, "DEPOSIT")
-        insert("$id-cash", "BC-AUTO", callerId, "$id-cash", cash, date, null, "WITHDRAWAL")
+        insert("$id-cash", "BC-AUTO", callerId, "$id-cash", cash, date, null, "WITHDRAWAL", withdrawn)
     }
+
+    /** Lets ann use bob's funding portfolio. */
+    private fun JdbcTemplate.share(
+        access: String = "FULL",
+        status: String = "ACTIVE"
+    ) = update("INSERT INTO portfolio_share VALUES ('bob-cash', 'ann', ?, ?)", access, status)
 
     private fun JdbcTemplate.insert(
         id: String,
@@ -85,10 +96,11 @@ class AutoSettleLegMigrationTest {
         portfolio: String,
         date: LocalDate,
         settles: LocalDate?,
-        type: String = "BUY"
+        type: String = "BUY",
+        amount: String = "100"
     ) = update(
-        "INSERT INTO trn (id, trn_type, provider, batch, caller_id, portfolio_id, trade_date, settle_date) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO trn (id, trn_type, provider, batch, caller_id, portfolio_id, trade_date, settle_date, " +
+            "trade_amount, asset_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'usd')",
         id,
         type,
         provider,
@@ -96,7 +108,8 @@ class AutoSettleLegMigrationTest {
         callerId,
         portfolio,
         Date.valueOf(date),
-        settles?.let(Date::valueOf)
+        settles?.let(Date::valueOf),
+        amount.toBigDecimal()
     )
 
     private fun JdbcTemplate.migrateTwice() {
@@ -187,6 +200,7 @@ class AutoSettleLegMigrationTest {
         val db = database(mode)
         db.trade("moved", "elsewhere", "ann-other")
         db.pair("moved", "elsewhere")
+        db.share()
         db.trade("two-owners", "split")
         db.pair("two-owners", "split", cash = "bob-cash")
         db.trade("half", "half")
@@ -197,6 +211,54 @@ class AutoSettleLegMigrationTest {
         val legs = listOf("moved-own", "moved-cash", "two-owners-own", "two-owners-cash", "half-own")
         assertThat(db.links()).isEqualTo(legs.associateWith { it.substringBeforeLast("-") })
         assertThat(db.rows().filterKeys { it in legs }.values).containsOnly(traded to settled)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should leave another owner's pair when its trade is gone`(mode: String) {
+        val db = database(mode)
+        db.trade("ann-buy", "shared")
+        db.pair("ann-buy", "shared")
+        db.pair("gone", "shared", "bob", "bob-cash")
+
+        db.migrateTwice()
+
+        assertThat(db.links()).isEqualTo(mapOf("ann-buy-own" to "ann-buy", "ann-buy-cash" to "ann-buy"))
+        assertThat(db.rows().filterKeys { it.startsWith("gone") }.values).containsOnly(settled to null)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should link no leg when the other half of its pair is in doubt`(mode: String) {
+        fun assertUntouched(arrange: JdbcTemplate.() -> Unit) {
+            val db = database(mode)
+            db.trade("ann-buy", "shared")
+            db.arrange()
+            val before = db.rows()
+
+            db.migrateTwice()
+
+            assertThat(db.rows()).isEqualTo(before)
+            assertThat(db.links()).isEmpty()
+        }
+        assertUntouched {
+            share()
+            pair("ann-buy", "shared", cash = "bob-cash")
+            pair("gone", "shared", "bob", "bob-cash")
+        }
+        assertUntouched {
+            share()
+            pair("ann-buy", "shared", cash = "bob-cash", withdrawn = "101")
+        }
+        assertUntouched { pair("ann-buy", "shared", cash = "bob-cash") }
+        assertUntouched {
+            share(access = "VIEW")
+            pair("ann-buy", "shared", cash = "bob-cash")
+        }
+        assertUntouched {
+            share(status = "REVOKED")
+            pair("ann-buy", "shared", cash = "bob-cash")
+        }
     }
 
     @ParameterizedTest

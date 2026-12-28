@@ -21,7 +21,8 @@ class AggregatePerformanceComposerTest {
         val growth: String?,
         val value: String,
         val contributed: String,
-        val beforeFlow: String? = null
+        val beforeFlow: String? = null,
+        val holdsUnits: Boolean = false
     )
 
     private fun composite(vararg portfolios: List<Day>): List<Double?> {
@@ -38,7 +39,8 @@ class AggregatePerformanceComposerTest {
                                 netContributions = BigDecimal(day.contributed),
                                 cumulativeReturn = BigDecimal.ZERO,
                                 cumulativeDividends = BigDecimal.ZERO,
-                                valueBeforeFlow = day.beforeFlow?.let(::BigDecimal)
+                                valueBeforeFlow = day.beforeFlow?.let(::BigDecimal),
+                                holdsUnits = day.holdsUnits
                             )
                         }
                     )
@@ -121,7 +123,16 @@ class AggregatePerformanceComposerTest {
     }
 
     @Test
+    fun `should keep the composite when all are emptied after one of them was overdrawn`() {
+        // 1,100 falls to 950, then the owner clears the debt of 50 and takes the 1,000 out.
+        val invested = listOf(Day("1000", "1000", "1000"), Day("1000", "1000", "1000"), Day("1000", "0", "0"))
+        val overdrawn = listOf(Day("1000", "100", "100"), Day(null, "-50", "100"), Day(null, "0", "150"))
+
+        assertThat(composite(invested, overdrawn)).containsExactly(1000.0, 863.6364, 863.6364)
+    }
+
+    @Test
     fun `should have no composite while everything held adds up to nothing`() {
-        assertThat(composite(List(2) { Day(null, "0", "0") })).containsExactly(null, null)
+        assertThat(composite(List(2) { Day(null, "0", "0", holdsUnits = true) })).containsExactly(null, null)
     }
 }

@@ -154,7 +154,8 @@ object SplitAdjuster {
      * A provider adjusts for the splits it knew of when the row was stored, and a stored row is
      * never rewritten: one stored on its own day is as traded, one back-filled after a split is
      * already past it. The close tells which: the splits still to apply are those that bring it
-     * nearest [nextClose], the rebased close after it. A split too small to tell from a day's
+     * nearest [nextClose], the rebased close after it. The last row has none, so its own open stands
+     * in: that is stored as traded, whatever the close is. A split too small to tell from a day's
      * trading ([CLEAR_SPLIT]) is taken as already applied.
      */
     private fun adjustedSourceFactor(
@@ -162,12 +163,13 @@ object SplitAdjuster {
         events: Map<LocalDate, BigDecimal>,
         nextClose: BigDecimal?
     ): BigDecimal {
-        if (nextClose == null || p.close.signum() <= 0) return BigDecimal.ONE
+        val rebased = nextClose ?: divideIfPositive(p.open, factorAfter(events, p.priceDate))
+        if (rebased.signum() <= 0 || p.close.signum() <= 0) return BigDecimal.ONE
         val stillToApply = events.filterKeys { it.isAfter(p.priceDate) }.toSortedMap(reverseOrder()).values
         return stillToApply
             .runningFold(BigDecimal.ONE, BigDecimal::multiply)
             .filter { it.compareTo(BigDecimal.ONE) == 0 || distance(it, BigDecimal.ONE) >= CLEAR_SPLIT }
-            .minBy { distance(p.close, nextClose.multiply(it)) }
+            .minBy { distance(p.close, rebased.multiply(it)) }
     }
 
     /**

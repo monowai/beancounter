@@ -46,7 +46,8 @@ class PortfolioTools(
         const val LIST_DESC =
             "List every portfolio the current user owns. " +
                 "Returns each portfolio's code, name, trading currency, base currency, " +
-                "and XIRR (annualised return as a decimal ratio, e.g. 0.12 = 12% p.a.). " +
+                "and XIRR (decimal ratio: a yearly rate once held a year, 0.12 = 12% p.a., and before " +
+                "that the return since opened, not annualised). " +
                 "Absolute monetary amounts are intentionally not included."
         const val BY_CODE_DESC =
             "Look up a single portfolio by its short user-facing code (e.g. 'TYLER', 'NZD'). " +

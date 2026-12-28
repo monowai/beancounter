@@ -86,13 +86,11 @@ class AggregatePerformanceComposer(
                     .map { p ->
                         DisplaySnapshot(
                             date = p.date,
-                            growthFactor =
-                                p.growthOf1000
-                                    ?.divide(TwrCalculator.GROWTH_BASE, MC),
                             mv = p.marketValue.multiply(rate),
                             contrib = p.netContributions.multiply(rate),
                             divs = p.cumulativeDividends.multiply(rate),
-                            beforeFlow = p.valueBeforeFlow?.multiply(rate)
+                            beforeFlow = p.valueBeforeFlow?.multiply(rate),
+                            holdsUnits = p.holdsUnits
                         )
                     }
             }
@@ -148,7 +146,7 @@ class AggregatePerformanceComposer(
         i: Int
     ): Boolean {
         val value = totals[i].mv.signum()
-        return value > 0 || (value == 0 && aligned.none { p -> p[i]?.let { it.growthFactor == null } == true })
+        return value > 0 || (value == 0 && aligned.none { it[i]?.holdsUnits == true })
     }
 
     /** Growth of all the portfolios' money across the sub-period ending at union date [i]. */
@@ -248,11 +246,11 @@ class AggregatePerformanceComposer(
 
     private data class DisplaySnapshot(
         val date: LocalDate,
-        val growthFactor: BigDecimal?,
         val mv: BigDecimal,
         val contrib: BigDecimal,
         val divs: BigDecimal,
-        val beforeFlow: BigDecimal?
+        val beforeFlow: BigDecimal?,
+        val holdsUnits: Boolean
     )
 
     private data class AggregateRow(

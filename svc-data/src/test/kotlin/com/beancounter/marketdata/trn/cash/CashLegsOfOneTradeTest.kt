@@ -15,6 +15,8 @@ import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
@@ -29,7 +31,10 @@ import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.AutoSettleBackfill
 import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.fx.FxRateService
+import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.TrnRepository
+import com.beancounter.marketdata.trn.settlement.TrnSettlementService
 import com.beancounter.marketdata.utils.BcMvcHelper
 import com.beancounter.marketdata.utils.TRNS_ROOT
 import org.assertj.core.api.Assertions.assertThat
@@ -87,6 +92,15 @@ class CashLegsOfOneTradeTest {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
+
+    @Autowired
+    private lateinit var trnSettlementService: TrnSettlementService
 
     private lateinit var usdCashAsset: Asset
     private lateinit var aapl: Asset
@@ -306,6 +320,92 @@ class CashLegsOfOneTradeTest {
 
         assertThat(ann.legs("100")).isEmpty()
         assertPair(ann, "120")
+        assertPair(bob, "500")
+    }
+
+    /** Bob's trade is gone, but not the older cash legs it had. */
+    private fun bobLeavesLegs() {
+        val gone = bob.buy("500", "bob-file")
+        unlink(bob.legs("500"))
+        trnRepository.deleteById(gone.id)
+    }
+
+    /** Ann's trades are paid for from bob's funding portfolio, which is shared with her. */
+    private fun bobFundsAnn() {
+        portfolioShareRepository.save(
+            PortfolioShare(
+                portfolio = bob.funding,
+                sharedWith = ann.invest.owner,
+                createdBy = bob.funding.owner,
+                status = ShareStatus.ACTIVE
+            )
+        )
+        portfolioRepository.save(ann.invest.copy(cashPortfolioId = bob.funding.id))
+    }
+
+    @Test
+    fun `should leave another owner's older cash legs when their trade is gone`() {
+        bobLeavesLegs()
+        val trade = ann.buy("100", "ann-file")
+        unlink(ann.legs("100"))
+
+        ann.edit(trade, "120")
+
+        assertThat(ann.legs("100")).isEmpty()
+        assertPair(ann, "120")
+        assertPair(bob, "500")
+    }
+
+    @Test
+    fun `should leave another owner's older cash legs when a due trade settles by itself`() {
+        bobLeavesLegs()
+        val trade = ann.buy("100", "ann-file", TrnStatus.PROPOSED)
+        unlink(ann.legs("100"))
+
+        trnSettlementService.settle(trade.portfolio, trade)
+
+        assertPair(ann, "100")
+        assertPair(bob, "500")
+    }
+
+    @Test
+    fun `should replace an older pair with a half in another owner's funding portfolio`() {
+        bobFundsAnn()
+        val trade = ann.buy("100", "ann-file")
+        unlink(ann.legs("100") + bob.legs("100"))
+
+        ann.edit(trade, "120")
+
+        assertThat(ann.legs("100") + bob.legs("100")).isEmpty()
+        assertThat(
+            ann
+                .legs("120")
+                .single()
+                .portfolio.id
+        ).isEqualTo(ann.invest.id)
+        assertThat(
+            bob
+                .legs("120")
+                .single()
+                .portfolio.id
+        ).isEqualTo(bob.funding.id)
+    }
+
+    @Test
+    fun `should change no cash and say so when half a pair stands beside another owner's older cash legs`() {
+        bobLeavesLegs()
+        bobFundsAnn()
+        val trade = ann.buy("100", "ann-file", TrnStatus.PROPOSED)
+        unlink(ann.legs("100") + bob.legs("100"))
+
+        trnSettlementService.settle(trade.portfolio, trade)
+        assertThat(ann.edit(trade, "120")).singleElement().asString().contains(trade.id)
+
+        assertThat((ann.legs("100") + bob.legs("100")).map { it.status }).containsExactly(
+            TrnStatus.PROPOSED,
+            TrnStatus.PROPOSED
+        )
+        assertThat(ann.legs("120") + bob.legs("120")).isEmpty()
         assertPair(bob, "500")
     }
 

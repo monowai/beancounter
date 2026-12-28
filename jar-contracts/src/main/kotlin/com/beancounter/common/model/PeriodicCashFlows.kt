@@ -51,7 +51,6 @@ class PeriodicCashFlows {
 
     /** Cash flows of the cycles that ended in a sell-out, kept for the lifetime IRR. */
     val closedCycles: MutableList<CashFlow> = mutableListOf()
-    private var firstTransactionDate: LocalDate? = null
 
     /** [trn]'s cash flow, taken from trade currency at [rate] as its cost is. */
     fun add(
@@ -59,9 +58,6 @@ class PeriodicCashFlows {
         rate: BigDecimal = BigDecimal.ONE
     ) {
         trn.takeIf { it.asset.market.code != "CASH" }?.let {
-            if (firstTransactionDate == null) {
-                firstTransactionDate = it.tradeDate
-            }
             val amount = MathUtils.convert(it.returned, rate).toDouble()
             if (amount != 0.0) {
                 // Dated when the cost was paid: an ADD's cost date can precede its trade date.

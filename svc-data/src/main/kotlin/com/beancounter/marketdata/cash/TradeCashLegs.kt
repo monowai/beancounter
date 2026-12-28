@@ -3,6 +3,7 @@ package com.beancounter.marketdata.cash
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.marketdata.portfolio.FundingPortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -13,11 +14,13 @@ import java.time.LocalDate
  *
  * Each leg names its trade in [Trn.settlesTrnId]. Older ones carry only the trade's caller id, which
  * is unique per provider and batch, so that several trades can share it. Such legs are the trade's
- * when no other trade can have them, or when it is the only one whose terms they have.
+ * when no other trade can have them, or when it is the only one whose terms they have. Another
+ * owner's leg is one only when it is certainly the other half of the trade's single leg.
  */
 @Component
 class TradeCashLegs(
-    private val trnRepository: TrnRepository
+    private val trnRepository: TrnRepository,
+    private val fundingPortfolios: FundingPortfolios
 ) {
     /**
      * The legs of [trade], which was there before this write. [before] is the trade as it was when
@@ -92,11 +95,21 @@ class TradeCashLegs(
         val owned = legs.filter { sameOwner(it, trade) }
         val ownRivals = rivals.filter { sameOwner(it, trade) }
         return when {
-            owned.isEmpty() -> CashLegs()
-            rivals.isEmpty() -> CashLegs(legs)
-            ownRivals.isNotEmpty() -> fitting(trade, before, ownRivals, owned)
-            isPair(owned) -> CashLegs(owned)
-            else -> doubtful(trade)
+            owned.isEmpty() -> {
+                CashLegs()
+            }
+            rivals.isEmpty() && (owned.size > 1 || legs.size == 1 || isSharedPair(legs, trade)) -> {
+                CashLegs(if (owned.size > 1) owned else legs)
+            }
+            ownRivals.isNotEmpty() -> {
+                fitting(trade, before, ownRivals, owned)
+            }
+            isPair(owned) -> {
+                CashLegs(owned)
+            }
+            else -> {
+                doubtful(trade)
+            }
         }
     }
 
@@ -122,8 +135,14 @@ class TradeCashLegs(
         }
     }
 
-    private fun isPair(legs: List<Trn>): Boolean =
-        legs.map { it.trnType }.sorted() == listOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL)
+    /** Whether [legs] are one pair with a half in another owner's portfolio that can fund [trade]. */
+    private fun isSharedPair(
+        legs: List<Trn>,
+        trade: Trn
+    ): Boolean =
+        isPair(legs) &&
+            legs.distinctBy(::LegTerms).size == 1 &&
+            legs.all { fundingPortfolios.find(it.portfolio.id, trade.portfolio.owner) != null }
 
     /** Whether [pair] moved [trade]'s cash. A trade can have moved, so its portfolio only rules a pair out by side. */
     private fun fits(
@@ -158,6 +177,9 @@ class TradeCashLegs(
         constructor(leg: Trn) : this(leg.asset.id, leg.tradeAmount.abs().stripTrailingZeros(), leg.tradeDate)
     }
 }
+
+private fun isPair(legs: List<Trn>): Boolean =
+    legs.map { it.trnType }.sorted() == listOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL)
 
 /** The leg of [trade]'s pair that is in the trade's own portfolio; the other is in the funding one. */
 private fun ownSide(trade: Trn): TrnType =

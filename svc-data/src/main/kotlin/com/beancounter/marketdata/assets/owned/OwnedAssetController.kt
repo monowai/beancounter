@@ -114,6 +114,10 @@ class OwnedAssetController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Asset deleted successfully"),
+            ApiResponse(
+                responseCode = "400",
+                description = "Asset still used by transactions the caller cannot change"
+            ),
             ApiResponse(responseCode = "403", description = "Asset not owned by current user"),
             ApiResponse(responseCode = "404", description = "Asset not found")
         ]

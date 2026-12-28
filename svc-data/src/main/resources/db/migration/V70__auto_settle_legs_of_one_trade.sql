@@ -9,7 +9,10 @@
 --
 -- A stored leg is linked and moved only when it is sure whose it is, a trade being any transaction
 -- that is not itself 'BC-AUTO':
---   * one trade alone has that caller_id, and one of the legs is its owner's: every such leg is its own
+--   * one trade alone has that caller_id: the legs of its owner are its own, when they are two or
+--     more, or there is no other leg
+--   * or it has one leg of its owner's and one other, and they are the two halves of one pair, the
+--     other half in a portfolio that is shared in full with the trade's owner
 --   * or one trade alone of the legs' owner has it, and that owner's legs are one pair
 -- The trade may have moved to another portfolio since. Left exactly as they are: legs with no
 -- trade, and legs with more than one possible trade.
@@ -23,7 +26,9 @@ ALTER TABLE trn ADD COLUMN IF NOT EXISTS settles_trn_id VARCHAR(255);
 CREATE INDEX IF NOT EXISTS idx_trn_settles_trn_id ON trn (settles_trn_id);
 
 CREATE TABLE tmp_auto_settle_open AS
-SELECT leg.id AS id, leg.batch AS caller_id, leg.trn_type AS trn_type, p.owner_id AS owner_id
+SELECT leg.id AS id, leg.batch AS caller_id, leg.trn_type AS trn_type, p.owner_id AS owner_id,
+       leg.portfolio_id AS portfolio_id, leg.asset_id AS asset_id, leg.trade_date AS trade_date,
+       ABS(leg.trade_amount) AS amount
 FROM trn leg
          JOIN portfolio p ON p.id = leg.portfolio_id
 WHERE leg.provider = 'BC-AUTO'
@@ -49,8 +54,30 @@ WHERE NOT EXISTS (SELECT 1
                   FROM tmp_auto_settle_trade rival
                   WHERE rival.caller_id = leg.caller_id
                     AND rival.owner_id <> only_trade.owner_id)
+  AND leg.owner_id = only_trade.owner_id
+  AND ((SELECT COUNT(*)
+        FROM tmp_auto_settle_open own
+        WHERE own.caller_id = leg.caller_id
+          AND own.owner_id = only_trade.owner_id) > 1
+    OR (SELECT COUNT(*) FROM tmp_auto_settle_open one WHERE one.caller_id = leg.caller_id) = 1)
+UNION
+SELECT leg.id AS id, only_trade.trn_id AS trn_id
+FROM tmp_auto_settle_open leg
+         JOIN tmp_auto_settle_trade only_trade ON only_trade.caller_id = leg.caller_id AND only_trade.trades = 1
+WHERE NOT EXISTS (SELECT 1
+                  FROM tmp_auto_settle_trade rival
+                  WHERE rival.caller_id = leg.caller_id
+                    AND rival.owner_id <> only_trade.owner_id)
+  AND (SELECT COUNT(*) FROM tmp_auto_settle_open two WHERE two.caller_id = leg.caller_id) = 2
   AND EXISTS (SELECT 1
               FROM tmp_auto_settle_open own
+                       JOIN tmp_auto_settle_open half
+                            ON half.caller_id = own.caller_id AND half.owner_id <> own.owner_id
+                                AND half.trn_type <> own.trn_type AND half.asset_id = own.asset_id
+                                AND half.amount = own.amount AND half.trade_date = own.trade_date
+                       JOIN portfolio_share share
+                            ON share.portfolio_id = half.portfolio_id AND share.shared_with_id = own.owner_id
+                                AND share.status = 'ACTIVE' AND share.access_level = 'FULL'
               WHERE own.caller_id = leg.caller_id
                 AND own.owner_id = only_trade.owner_id)
 UNION

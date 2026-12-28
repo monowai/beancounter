@@ -23,14 +23,47 @@ class PeriodicCashFlows {
         private set
     private var closedCyclesKnown = true
 
-    /** [trn]'s cash flow, taken from trade currency at [rate] as its cost is. */
+    /** What trns of the current cycle moved: an entry and its reversal must find each other, in either order. */
+    private val recorded = mutableListOf<Recorded>()
+
+    private class Recorded(
+        val type: TrnType,
+        val isReversal: Boolean,
+        val flow: CashFlow
+    ) {
+        fun isTakenBackBy(other: Recorded) =
+            type == other.type &&
+                isReversal != other.isReversal &&
+                flow == other.flow.copy(amount = -other.flow.amount)
+    }
+
+    /**
+     * [trn]'s cash flow, taken from trade currency at [rate] as its cost is. An entry and its reversal of
+     * the same day moved no money: a trace of them would lengthen the period and add to what was paid in.
+     */
     fun add(
         trn: Trn,
         rate: BigDecimal? = BigDecimal.ONE
     ) {
         trn.takeIf { it.asset.market.code != "CASH" }?.let {
             // Dated when the cost was paid: an ADD's cost date can precede its trade date.
-            add(it.returned convertedAt rate, it.costPaidOn)
+            val amount = it.returned convertedAt rate
+            if (amount == null || amount.signum() == 0) {
+                add(amount, it.costPaidOn)
+            } else {
+                record(Recorded(it.trnType, it.isReversal, CashFlow(amount.toDouble(), it.costPaidOn)))
+            }
+        }
+    }
+
+    private fun record(entry: Recorded) {
+        val counterpart = recorded.firstOrNull { it.isTakenBackBy(entry) }
+        if (counterpart == null) {
+            recorded.add(entry)
+            cashFlows.add(entry.flow)
+        } else {
+            recorded.remove(counterpart)
+            cashFlows.remove(counterpart.flow)
         }
     }
 
@@ -114,6 +147,7 @@ class PeriodicCashFlows {
         closedCycles.addAll(cashFlows)
         cycleEnds.add(closedCycles.size)
         cashFlows.clear()
+        recorded.clear()
         closedCyclesKnown = closedCyclesKnown && isKnown
         isKnown = true
     }

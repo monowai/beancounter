@@ -32,7 +32,7 @@ class UnbilledCsv private constructor(
         private val COLUMN_NAME =
             Regex(
                 """\b(?:date|description|details|narrative|particulars|merchant|payee|memo|reference|""" +
-                    """amount|debit|credit|dr|cr|balance|currency|type|status|category)\b""",
+                    """amount|debit|credit|balance|currency|type|status|category)\b""",
                 RegexOption.IGNORE_CASE
             )
         private val HUMP = Regex("""(?<=[a-z])(?=[A-Z])""")

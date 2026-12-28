@@ -27,7 +27,6 @@ import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.SettleTransactionsRequest
 import com.beancounter.marketdata.trn.TrnRepository
@@ -278,7 +277,7 @@ class PayslipSettleTest {
      */
     private fun sweep(payDate: LocalDate): List<Trn> =
         trnRepository.findByCallerRefProviderAndCallerRefBatch(
-            AUTO_PROVIDER,
+            CallerRef.AUTO_SETTLE,
             PayslipLegs.callerId(payDate, PayslipLegs.SALARY)
         )
 
@@ -302,7 +301,7 @@ class PayslipSettleTest {
                 listOf(
                     payee.leg(
                         CallerRef(
-                            AUTO_PROVIDER,
+                            CallerRef.AUTO_SETTLE,
                             PayslipLegs.callerId(payDate, PayslipLegs.SALARY),
                             "${portfolio.id}-$type"
                         ),

@@ -1,10 +1,10 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.trn.analysis.TrnAnalysisRepository
 import com.beancounter.marketdata.trn.broker.TrnBrokerRepository
 import org.springframework.data.jpa.repository.Modifying
@@ -263,7 +263,7 @@ interface TrnRepository :
             "where t.status = ?1 " +
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate <= ?3 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "' " +
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "' " +
             "order by t.tradeDate desc, t.createdAt desc"
     )
     fun findByStatusAndPortfolioOwner(
@@ -301,7 +301,7 @@ interface TrnRepository :
             "where t.status = ?1 " +
             "and t.portfolio.id in ?2 " +
             "and t.tradeDate <= ?3 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "' " +
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "' " +
             "order by t.tradeDate desc, t.createdAt desc"
     )
     fun findByStatusAndPortfolioIdIn(
@@ -343,7 +343,7 @@ interface TrnRepository :
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate >= ?3 " +
             "and t.tradeDate <= ?4 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "' " +
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "' " +
             "order by t.portfolio.code, t.asset.code, t.createdAt"
     )
     fun findByStatusAndPortfolioOwnerAndTradeDateBetween(
@@ -540,7 +540,7 @@ interface TrnRepository :
             "left join fetch t.cashAsset " +
             "left join fetch t.cashCurrency " +
             "where t.callerRef.callerId = :callerId " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "'"
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "'"
     )
     fun findByTradeCallerId(
         @Param("callerId") callerId: String
@@ -567,7 +567,7 @@ interface TrnRepository :
             "select 1 from Trn l " +
             "where l.settlesTrnId = t.id " +
             "or (l.settlesTrnId is null " +
-            "and l.callerRef.provider = '" + AUTO_PROVIDER + "' " +
+            "and l.callerRef.provider = '" + CallerRef.AUTO_SETTLE + "' " +
             "and l.callerRef.batch = t.callerRef.callerId " +
             "and l.portfolio.owner = t.portfolio.owner)" +
             ")"

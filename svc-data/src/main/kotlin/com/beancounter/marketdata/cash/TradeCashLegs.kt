@@ -60,11 +60,6 @@ class TradeCashLegs(
             .findByTradeCallerId(callerId)
             .filter { it.id != trade.id && !trnRepository.existsBySettlesTrnId(it.id) }
 
-    private fun sameOwner(
-        one: Trn,
-        other: Trn
-    ) = one.portfolio.owner.id == other.portfolio.owner.id
-
     private fun unlinked(
         trade: Trn,
         before: Trn
@@ -142,6 +137,11 @@ class TradeCashLegs(
         constructor(leg: Trn) : this(leg.asset.id, leg.tradeAmount.abs().stripTrailingZeros(), leg.tradeDate)
     }
 }
+
+internal fun sameOwner(
+    one: Trn,
+    other: Trn
+) = one.portfolio.owner.id == other.portfolio.owner.id
 
 /** A trade's [legs], or [warnings] in place of legs that could be its own or another trade's. */
 data class CashLegs(

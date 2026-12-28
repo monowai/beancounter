@@ -28,7 +28,8 @@ class DeductionBehaviour(
         positions: Positions,
         position: Position
     ): Position {
-        if (!isCashLike(position)) return expenseBehaviour.accumulate(trn, positions, position)
+        val isCash = cashUtils.isCashOrOnCashMarket(position.asset)
+        if (!isCash) return expenseBehaviour.accumulate(trn, positions, position)
         val cashPosition =
             getCashPosition(
                 trn,
@@ -43,7 +44,4 @@ class DeductionBehaviour(
             trn
         )
     }
-
-    private fun isCashLike(position: Position): Boolean =
-        cashUtils.isCash(position.asset) || position.asset.market.code == "CASH"
 }

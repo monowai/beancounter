@@ -3,7 +3,6 @@ package com.beancounter.position.networth
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
-import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.performance.externalFlowIn
 import org.springframework.stereotype.Component
@@ -35,16 +34,11 @@ class FlowsOnDay(
         var inflow = BigDecimal.ZERO
         var outflow = BigDecimal.ZERO
         trns
-            .filter { it.tradeDate == day && it.trnType in flowTypes }
+            .filter { it.tradeDate == day && it.trnType.movesMoneyAlone }
             .map { it.externalFlowIn(portfolio) }
             .forEach { amount ->
                 if (amount.signum() > 0) inflow = inflow.add(amount) else outflow = outflow.add(amount)
             }
         return DayFlows(inflow, outflow)
-    }
-
-    companion object {
-        private val flowTypes =
-            setOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL, TrnType.INCOME, TrnType.DEDUCTION, TrnType.EXPENSE)
     }
 }

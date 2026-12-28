@@ -181,8 +181,7 @@ class PriceHistoryReader(
         splits: Map<LocalDate, BigDecimal>?
     ): List<MarketData> {
         if (splits == null) return series
-        val events = splits.map { (date, factor) -> SplitEvent(date, factor) }
-        val adjusted = SplitAdjuster.adjust(series.map(PricePoint::from), events, adjustedSources)
+        val adjusted = SplitAdjuster.adjust(series.map(PricePoint::from), splits, adjustedSources)
         return series.zip(adjusted).map { (md, point) ->
             val unchanged =
                 listOf(

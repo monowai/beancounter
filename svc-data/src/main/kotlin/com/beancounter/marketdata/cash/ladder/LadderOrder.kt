@@ -1,8 +1,8 @@
 package com.beancounter.marketdata.cash.ladder
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import java.time.LocalDate
 
 /** The order a cash ladder lists its entries in. */
@@ -31,7 +31,7 @@ object LadderOrder {
         return trns.flatMap { if (tradeOf(it) != null) emptyList() else legs[it.id].orEmpty() + it }
     }
 
-    private fun isLeg(trn: Trn) = trn.callerRef?.provider == AUTO_PROVIDER
+    private fun isLeg(trn: Trn) = trn.callerRef?.provider == CallerRef.AUTO_SETTLE
 
     /**
      * How an older leg, which does not name its trade, refers to [trn], when it is a trade a leg

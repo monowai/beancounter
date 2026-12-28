@@ -244,7 +244,7 @@ class CashAutoSettleService(
 
     private fun autoCallerRef(batch: String) =
         CallerRef(
-            provider = AUTO_PROVIDER,
+            provider = CallerRef.AUTO_SETTLE,
             batch = batch,
             callerId = keyGenUtils.id
         )
@@ -269,9 +269,7 @@ class CashAutoSettleService(
             ).isNotEmpty()
 
     companion object {
-        const val AUTO_PROVIDER = CallerRef.AUTO_SETTLE
-
-        private val triggerTypes =
+        internal val triggerTypes =
             setOf(
                 TrnType.BUY,
                 TrnType.SELL,

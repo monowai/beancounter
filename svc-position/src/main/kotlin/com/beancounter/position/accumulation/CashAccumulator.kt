@@ -60,9 +60,7 @@ class CashAccumulator(
         // a CASH market code (some test fixtures construct Assets without
         // setting category, so isCash alone is not enough).
         val isCashSide = cashPosition !== position
-        val isCashAsset =
-            cashUtils.isCash(cashPosition.asset) ||
-                cashPosition.asset.market.code == "CASH"
+        val isCashAsset = cashUtils.isCashOrOnCashMarket(cashPosition.asset)
         val needsSnapshot = !isCashSide && !isCashAsset
         val movement = CashMovement(effectiveCashCurrency, trn, position, cashPosition, signedQuantity, needsSnapshot)
         Position.In.entries.forEach { applyPool(it, movement) }

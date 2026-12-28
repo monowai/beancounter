@@ -4,7 +4,6 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
-import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.payslip.PayslipKey
 import com.beancounter.marketdata.payslip.PayslipResponse
 import com.beancounter.marketdata.payslip.PayslipService
@@ -78,9 +77,10 @@ class StatementSettlement(
         if (ids.distinct().size != ids.size) {
             throw BusinessException("Two statement lines cannot settle one transaction")
         }
-        // A trade or a dividend keeps its own date, which its position is worked out from.
+        // The bank's date is the date of money that moved alone. A trade or a dividend keeps its own,
+        // which its position is worked out from.
         waiting
-            .filter { (_, trn) -> trn.trnType in DATED_BY_BANK }
+            .filter { (_, trn) -> trn.trnType.movesMoneyAlone }
             .forEach { (line, trn) -> trn.tradeDate = line.date }
         // One that cannot settle yet is left out of the answer, not refused.
         val settled = trnSettlementService.settleTransactions(portfolio.id, ids)
@@ -108,12 +108,6 @@ class StatementSettlement(
 
     private fun refused(line: ConfirmedLine) =
         BusinessException("Statement line ${line.id} no longer matches what it was to settle")
-
-    companion object {
-        /** Money in or out alone, so the bank's date is its date. */
-        private val DATED_BY_BANK =
-            setOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL, TrnType.DEDUCTION, TrnType.INCOME, TrnType.EXPENSE)
-    }
 }
 
 /** The [ids] of the transactions settled, and what their owner should know of the cash that moved. */

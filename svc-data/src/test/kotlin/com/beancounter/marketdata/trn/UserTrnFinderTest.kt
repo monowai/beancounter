@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioShare
 import com.beancounter.common.model.ShareStatus
@@ -9,7 +10,6 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.registration.SystemUserService
 import org.assertj.core.api.Assertions.assertThat
@@ -94,14 +94,14 @@ class UserTrnFinderTest {
     @Test
     fun `ALL scope count adds owned and managed counts`() {
         whenever(
-            trnRepository.countByStatusAndPortfolioOwner(TrnStatus.PROPOSED, user, asAt, listOf(AUTO_PROVIDER))
+            trnRepository.countByStatusAndPortfolioOwner(TrnStatus.PROPOSED, user, asAt, listOf(CallerRef.AUTO_SETTLE))
         ).thenReturn(2L)
         whenever(
             trnRepository.countByStatusAndPortfolioIdIn(
                 TrnStatus.PROPOSED,
                 setOf("managed"),
                 asAt,
-                listOf(AUTO_PROVIDER)
+                listOf(CallerRef.AUTO_SETTLE)
             )
         ).thenReturn(3L)
 

@@ -19,7 +19,7 @@ enum class GroupByPreference {
                 asset.effectiveReportCategory
             }
             SECTOR -> {
-                asset.sector?.ifEmpty { null } ?: UNCLASSIFIED
+                asset.sector?.ifEmpty { null } ?: ClassificationItem.UNCLASSIFIED
             }
             // The trade currency, as a PRIVATE market has none of its own. Cash is its own currency.
             MARKET_CURRENCY -> {
@@ -34,9 +34,5 @@ enum class GroupByPreference {
                 if (asset.cashLike || categoryId == AssetCategory.TRADE) AssetCategory.CASH else asset.market.code
             }
         }
-    }
-
-    companion object {
-        const val UNCLASSIFIED: String = "Unclassified"
     }
 }

@@ -36,7 +36,13 @@ enum class TrnType {
             sameDayGroups.indexOfFirst { this in it }.takeIf { it >= 0 }
                 ?: if (this == BALANCE) sameDayGroups.size + 1 else sameDayGroups.size
 
+    /** Money in or out by itself, neither for a trade nor a dividend. */
+    val movesMoneyAlone: Boolean
+        get() = this in moneyAlone
+
     companion object {
+        private val moneyAlone = setOf(DEPOSIT, WITHDRAWAL, INCOME, DEDUCTION, EXPENSE)
+
         /** The types with a place of their own before the rest of a day, in order. */
         private val sameDayGroups =
             listOf(setOf(SPLIT), setOf(DIVI), setOf(BUY, ADD), setOf(COST_ADJUST), setOf(SELL, REDUCE))

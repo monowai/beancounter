@@ -48,16 +48,20 @@ object SplitAdjuster {
         prices: List<PricePoint>,
         events: List<SplitEvent> = emptyList(),
         adjustedSources: Set<String> = emptySet()
+    ): List<PricePoint> = adjust(prices, splitEvents(prices, events), adjustedSources)
+
+    /** [adjust] by the splits [splitEvents] found for [prices]. */
+    fun adjust(
+        prices: List<PricePoint>,
+        splits: Map<LocalDate, BigDecimal>,
+        adjustedSources: Set<String>
     ): List<PricePoint> {
-        if (prices.isEmpty()) return prices
+        if (splits.isEmpty()) return prices
 
-        val merged = splitEvents(prices, events)
-        if (merged.isEmpty()) return prices
-
-        val closeFactors = closeFactors(prices, merged, adjustedSources)
+        val closeFactors = closeFactors(prices, splits, adjustedSources)
 
         return prices.mapIndexed { index, p ->
-            val factor = factorAfter(merged, p.priceDate)
+            val factor = factorAfter(splits, p.priceDate)
             // `shipsAdjustedClose()` providers (e.g. EODHD post-#875) persist
             // `MarketData.close = adjusted_close` but leave `open/high/low` on
             // the raw basis (the EODHD response carries no adjusted variants
@@ -65,7 +69,7 @@ object SplitAdjuster {
             // adjusted figure isn't divided again; keep dividing `open/high/
             // low/previousClose` so the row lands fully on one basis.
             val closeFactor = closeFactors[index]
-            val canonicalSplit = merged[p.priceDate] ?: BigDecimal.ONE
+            val canonicalSplit = splits[p.priceDate] ?: BigDecimal.ONE
             // previousClose on the ex-date row lives on the previous trading
             // day. Some upstream paths leave it raw pre-split (so it needs
             // dividing by canonicalSplit to land on the rebased basis); others

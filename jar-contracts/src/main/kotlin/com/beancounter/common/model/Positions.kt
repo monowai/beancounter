@@ -45,7 +45,7 @@ class Positions(
          * be in another. Cash is in the currency it was moved in.
          */
         fun holdingCurrency(trn: Trn): Currency =
-            if (trn.asset.market.code == "CASH" || CashUtils().isCash(trn.asset)) {
+            if (CashUtils().isCashOrOnCashMarket(trn.asset)) {
                 trn.tradeCurrency
             } else {
                 getTradeCurrency(trn.asset)

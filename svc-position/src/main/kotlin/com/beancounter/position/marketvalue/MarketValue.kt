@@ -86,11 +86,11 @@ class MarketValue(
                 mktData,
                 rate.rate
             )
+        // From the price as quoted: priceData's converted unit price is rounded for display.
+        val close = mktData.close.multiply(rate.rate)
         if (total.signum() == 0) {
             moneyValues.marketValue = BigDecimal.ZERO
         } else {
-            // From the price as quoted: priceData's converted unit price is rounded for display.
-            val close = mktData.close.multiply(rate.rate)
             moneyValues.marketValue = close.multiply(total)
 
             if (!isCash && moneyValues.priceData.previousClose.signum() != 0) {
@@ -105,7 +105,7 @@ class MarketValue(
             // moneyValues.realisedGain.add(moneyValues.unrealisedGain) // moneyValues.marketValue
             // Signed earmark, priced with the SAME per-bucket close as marketValue so
             // marketValue + earmarked = nominal in the same currency.
-            moneyValues.earmarked = mktData.close.multiply(rate.rate).multiply(position.earmarkedQuantity)
+            moneyValues.earmarked = close.multiply(position.earmarkedQuantity)
         } else if (mktData.asset.assetCategory.id == "POLICY" &&
             moneyValues.costBasis.signum() == 0
         ) {

@@ -1,8 +1,8 @@
 package com.beancounter.marketdata.cash.statement
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
-import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.cash.ladder.CashMovement
 import com.beancounter.marketdata.payslip.PayslipKey
 import com.beancounter.marketdata.payslip.PayslipLegs
@@ -55,7 +55,7 @@ internal data class AccountEntry(
         private fun matchable(trn: Trn): Boolean =
             when (provider(trn)) {
                 SPEND_PROVIDER, StatementEntriesService.PROVIDER -> false
-                CashAutoSettleService.AUTO_PROVIDER -> trn.status == TrnStatus.SETTLED
+                CallerRef.AUTO_SETTLE -> trn.status == TrnStatus.SETTLED
                 else -> true
             }
 

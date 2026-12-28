@@ -24,7 +24,6 @@ import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.payslip.PayslipLegs
 import com.beancounter.marketdata.payslip.PayslipRequest
 import com.beancounter.marketdata.trn.TrnRepository
@@ -418,7 +417,7 @@ class AccountStatementTest {
         val holder = Holder("ast-weekend")
         val friday = closing.minusDays(7).with(TemporalAdjusters.previousOrSame(DayOfWeek.FRIDAY))
         val tuesday = friday.plusDays(4)
-        val leg = { id: String -> CallerRef(CashAutoSettleService.AUTO_PROVIDER, "trade-$id", "leg-$id") }
+        val leg = { id: String -> CallerRef(CallerRef.AUTO_SETTLE, "trade-$id", "leg-$id") }
         holder.entry(TrnType.WITHDRAWAL, "1000", friday, callerRef = leg("1"), settleDate = tuesday)
         // An older leg has no settle date.
         holder.entry(TrnType.WITHDRAWAL, "2000", friday, callerRef = leg("2"))
@@ -432,7 +431,7 @@ class AccountStatementTest {
     @Test
     fun `should leave cash the bank pays after the statement closes out of its balance`() {
         val holder = Holder("ast-unsettled")
-        val leg = CallerRef(CashAutoSettleService.AUTO_PROVIDER, "trade", "leg")
+        val leg = CallerRef(CallerRef.AUTO_SETTLE, "trade", "leg")
         holder.entry(TrnType.WITHDRAWAL, "1000", day(1), callerRef = leg, settleDate = closing.plusDays(1))
         holder.entry(TrnType.WITHDRAWAL, "18.40", day(3))
 
@@ -444,7 +443,7 @@ class AccountStatementTest {
     @Test
     fun `should count a trade's cash in a balance set after the trade and before the bank paid`() {
         val holder = Holder("ast-between")
-        val leg = CallerRef(CashAutoSettleService.AUTO_PROVIDER, "ast-between", "leg")
+        val leg = CallerRef(CallerRef.AUTO_SETTLE, "ast-between", "leg")
         holder.entry(TrnType.DEPOSIT, "6000", day(20))
         holder.entry(TrnType.WITHDRAWAL, "1000", day(6), callerRef = leg, settleDate = day(4))
         holder.entry(TrnType.BALANCE, "5000", day(5))
@@ -757,7 +756,7 @@ class AccountStatementTest {
                 "60",
                 day(3),
                 TrnStatus.PROPOSED,
-                CallerRef(CashAutoSettleService.AUTO_PROVIDER, "ast-trade", "ast-leg")
+                CallerRef(CallerRef.AUTO_SETTLE, "ast-trade", "ast-leg")
             )
         val shown = line("1", "60.00", day(3))
 

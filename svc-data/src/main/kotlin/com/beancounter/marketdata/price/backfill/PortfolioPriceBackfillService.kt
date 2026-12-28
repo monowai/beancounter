@@ -3,7 +3,6 @@ package com.beancounter.marketdata.price.backfill
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Trn
-import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.portfolio.PortfolioService
@@ -93,7 +92,8 @@ class PortfolioPriceBackfillService(
     ): List<LocalDate> {
         val cashFlowDates =
             transactions
-                .filter { isExternalCashFlow(it.trnType) }
+                // Its day may be valued: svc-position decides which of these is a flow.
+                .filter { it.trnType.movesMoneyAlone }
                 .filter { !it.tradeDate.isBefore(startDate) && !it.tradeDate.isAfter(endDate) }
                 .map { it.tradeDate }
 
@@ -121,13 +121,5 @@ class PortfolioPriceBackfillService(
     companion object {
         private const val PORTFOLIO = "portfolio"
         private const val STATUS = "status"
-
-        /** Money that may pass in or out of a portfolio, so its day may be valued; svc-position decides. */
-        fun isExternalCashFlow(trnType: TrnType): Boolean =
-            trnType == TrnType.DEPOSIT ||
-                trnType == TrnType.WITHDRAWAL ||
-                trnType == TrnType.INCOME ||
-                trnType == TrnType.DEDUCTION ||
-                trnType == TrnType.EXPENSE
     }
 }

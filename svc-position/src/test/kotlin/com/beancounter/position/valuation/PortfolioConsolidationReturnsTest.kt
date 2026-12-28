@@ -1,0 +1,102 @@
+package com.beancounter.position.valuation
+
+import com.beancounter.client.FxService
+import com.beancounter.client.services.StaticService
+import com.beancounter.common.contracts.FxPairResults
+import com.beancounter.common.contracts.FxResponse
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.CashFlow
+import com.beancounter.common.model.Currency
+import com.beancounter.common.model.FxRate
+import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.Market
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
+import com.beancounter.position.Constants.Companion.NZD
+import com.beancounter.position.Constants.Companion.SGD
+import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.TrnBehaviourFactory
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/**
+ * Summed portfolios report cost and cash flows in the reporting currency, at the rate of each
+ * trade's day wherever the source portfolio already holds them in it.
+ */
+class PortfolioConsolidationReturnsTest {
+    private val bought = LocalDate.of(2024, 1, 2)
+    private val asset = Asset("US-1", id = "US-1", market = Market("US", currencyId = "USD"))
+    private val spot =
+        mapOf(
+            IsoCurrencyPair("SGD", "USD") to FxRate(SGD, USD, BigDecimal("0.80"), bought),
+            IsoCurrencyPair("SGD", "NZD") to FxRate(SGD, NZD, BigDecimal("1.30"), bought),
+            IsoCurrencyPair("SGD", "GBP") to FxRate(SGD, Currency("GBP"), BigDecimal("0.60"), bought)
+        )
+
+    // USD 1,000 bought when it cost SGD 1,400 and, in the owner's base, NZD 1,500.
+    private val source = Portfolio("P", currency = SGD, base = NZD)
+
+    private fun consolidated(target: Currency): Position {
+        val trn =
+            Trn(
+                trnType = TrnType.BUY,
+                asset = asset,
+                quantity = BigDecimal.TEN,
+                tradeDate = bought,
+                tradeAmount = BigDecimal("1000"),
+                tradePortfolioRate = BigDecimal("1.40"),
+                tradeBaseRate = BigDecimal("1.50"),
+                portfolio = source
+            )
+        val positions = Positions(source)
+        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour()))).accumulate(trn, positions)
+        val consolidation =
+            PortfolioConsolidation(
+                mock<FxService> { on { getRates(any(), any()) } doReturn FxResponse(FxPairResults(spot)) },
+                mock { on { bearerToken } doReturn "token" },
+                mock<StaticService> { on { getCurrency(target.code) } doReturn target }
+            )
+        return consolidation
+            .consolidate(
+                AggregateValuationRequest(listOf(source), value = false, targetCurrencyCode = target.code),
+                listOf(source to positions)
+            ).getOrThrow(asset)
+    }
+
+    private fun Position.portfolioView() =
+        getMoneyValues(Position.In.PORTFOLIO).costBasis to cashFlowsIn(Position.In.PORTFOLIO).cashFlows.single()
+
+    @Test
+    fun `should report in the base currency at the rate of the trade's day`() {
+        val (cost, flow) = consolidated(NZD).portfolioView()
+
+        assertThat(cost).isEqualByComparingTo("1500")
+        assertThat(flow).isEqualTo(CashFlow(-1500.0, bought))
+    }
+
+    @Test
+    fun `should report in the trade currency as traded`() {
+        val (cost, flow) = consolidated(USD).portfolioView()
+
+        assertThat(cost).isEqualByComparingTo("1000")
+        assertThat(flow).isEqualTo(CashFlow(-1000.0, bought))
+    }
+
+    @Test
+    fun `should convert cost and cash flow alike when no view is in the reporting currency`() {
+        val (cost, flow) = consolidated(Currency("GBP")).portfolioView()
+
+        assertThat(cost).isEqualByComparingTo("840")
+        assertThat(flow).isEqualTo(CashFlow(-840.0, bought))
+    }
+}

@@ -41,6 +41,7 @@ class Positions(
         fun getTradeCurrency(asset: Asset): Currency = asset.accountingType?.currency ?: asset.market.currency
     }
 
+    /** Every holding's cash flows in the portfolio's base currency, set by valuation. */
     @JsonIgnore
     val periodicCashFlows = PeriodicCashFlows()
 
@@ -175,7 +176,7 @@ class Positions(
         // IRR covers only the new cycle; the closed cycles are kept for the lifetime IRR.
         // Note: firstTransaction is NOT reset - it tracks the very first transaction ever for this asset
         if (isReopening) {
-            position.periodicCashFlows.startNewCycle()
+            position.startNewCycle()
         }
 
         return position

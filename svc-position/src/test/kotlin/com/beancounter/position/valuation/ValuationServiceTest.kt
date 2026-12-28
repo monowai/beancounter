@@ -15,6 +15,7 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -833,7 +834,7 @@ class ValuationServiceTest {
             )
         val portfolios = listOf(nzdPortfolio)
 
-        val asset = TestHelpers.createTestAsset("HOUSE", "PRIVATE")
+        val asset = nzdHouse()
         val trn =
             TestHelpers.createTestTransaction(
                 asset = asset,
@@ -962,6 +963,12 @@ class ValuationServiceTest {
         assertThat(thrown).isInstanceOf(BusinessException::class.java).hasMessageContaining("NZD:USD")
     }
 
+    // Traded, held and reported in NZD, so no view of it is already in USD.
+    private fun nzdHouse() =
+        TestHelpers
+            .createTestAsset("HOUSE", "PRIVATE")
+            .copy(market = Market("PRIVATE", currencyId = "NZD"))
+
     private fun cashTrn(
         owner: Portfolio,
         type: TrnType,
@@ -980,7 +987,7 @@ class ValuationServiceTest {
     @Test
     fun `getAggregatedPositions fails naming the pair when a cost conversion rate is missing`() {
         val nzdPortfolio = TestHelpers.createTestPortfolio("nzd-pf", currencyCode = "NZD", baseCurrency = "NZD")
-        val asset = TestHelpers.createTestAsset("HOUSE", "PRIVATE")
+        val asset = nzdHouse()
         whenever(trnService.query(any<Portfolio>(), any<String>())).thenReturn(
             TrnResponse(
                 listOf(

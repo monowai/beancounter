@@ -41,20 +41,24 @@ class PositionIrr(
      * shortfall as an opening investment cash flow at the holding's open date.
      * For ordinary traded positions the cash flows already equal cost basis, so
      * the shortfall is ~0 and this is a no-op.
+     *
+     * [moneyValues] and the cash flows are both [bucket]'s, so in one currency.
      */
     fun anchorOpeningCostBasis(
         position: Position,
-        tradeMoneyValues: MoneyValues
+        moneyValues: MoneyValues,
+        bucket: Position.In = Position.In.TRADE
     ) {
-        val costBasis = tradeMoneyValues.costValue.toDouble()
+        val cashFlows = position.cashFlowsIn(bucket).cashFlows
+        val costBasis = moneyValues.costValue.toDouble()
         if (costBasis <= 0.0) return
         val recordedInvestment =
-            position.periodicCashFlows.cashFlows
+            cashFlows
                 .filter { it.amount < 0.0 }
                 .sumOf { -it.amount }
         val shortfall = costBasis - recordedInvestment
         if (shortfall > COST_BASIS_SHORTFALL_TOLERANCE) {
-            position.periodicCashFlows.cashFlows.add(
+            cashFlows.add(
                 0,
                 CashFlow(
                     -shortfall,
@@ -65,7 +69,7 @@ class PositionIrr(
     }
 
     /**
-     * IRR of the current holding of [position] as at [asAtDate]. While the holding is
+     * IRR of the current holding of [position] as at [asAtDate], in [bucket]'s currency. While the holding is
      * younger than the threshold it is the simple return of the holding's own cash flows,
      * which a re-entry after a sell-out has reset; XIRR over those cash flows otherwise.
      * [roi] answers only when the holding has no cash flows.
@@ -73,9 +77,10 @@ class PositionIrr(
     fun ofPosition(
         position: Position,
         asAtDate: LocalDate,
-        roi: BigDecimal
+        roi: BigDecimal,
+        bucket: Position.In = Position.In.TRADE
     ): BigDecimal {
-        val cashFlows = position.periodicCashFlows
+        val cashFlows = position.cashFlowsIn(bucket)
         if (cashFlows.cashFlows.isEmpty()) return roi
         val opened = position.dateValues.opened
         val holdingDays = if (opened == null) 0L else ChronoUnit.DAYS.between(opened, asAtDate)
@@ -94,12 +99,13 @@ class PositionIrr(
     fun lifetime(
         position: Position,
         asAtDate: LocalDate,
-        roi: BigDecimal
+        roi: BigDecimal,
+        bucket: Position.In = Position.In.TRADE
     ): BigDecimal =
-        if (position.periodicCashFlows.closedCycles.isEmpty()) {
-            ofPosition(position, asAtDate, roi)
+        if (position.cashFlowsIn(bucket).closedCycles.isEmpty()) {
+            ofPosition(position, asAtDate, roi, bucket)
         } else {
-            of(position.periodicCashFlows.lifetime())
+            of(position.cashFlowsIn(bucket).lifetime())
         }
 
     /**

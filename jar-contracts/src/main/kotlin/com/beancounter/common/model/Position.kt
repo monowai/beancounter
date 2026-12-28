@@ -20,8 +20,9 @@ class Position(
         null
     )
 
+    // By currency code: views that share a currency share their cash flows.
     @JsonIgnore
-    val periodicCashFlows = PeriodicCashFlows()
+    private val cashFlowsByCurrency: MutableMap<String, PeriodicCashFlows> = mutableMapOf()
     var quantityValues: QuantityValues = QuantityValues()
     var dateValues = DateValues()
 
@@ -53,6 +54,28 @@ class Position(
      * this asset.
      */
     var portfolioBreakdown: List<PortfolioBreakdown> = emptyList()
+
+    /** The holding's cash flows in its trade currency. */
+    @get:JsonIgnore
+    val periodicCashFlows: PeriodicCashFlows
+        get() = cashFlowsIn(In.TRADE)
+
+    /** The holding's cash flows in [bucket]'s currency, each at the rate of the day it was paid. */
+    fun cashFlowsIn(bucket: In): PeriodicCashFlows =
+        cashFlowsByCurrency.getOrPut(getMoneyValues(bucket).currency.code) { PeriodicCashFlows() }
+
+    /** One view per currency the holding is tracked in; TRADE speaks for any that share its currency. */
+    fun distinctCurrencies(): List<In> =
+        moneyValues.entries
+            .sortedBy { it.key }
+            .distinctBy { it.value.currency.code }
+            .map { it.key }
+
+    /** Records what [trn] paid into or returned from the holding, in every currency it is tracked in. */
+    fun recordCashFlow(trn: Trn) = distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateFor(it)) }
+
+    /** Close the holding's cash flow cycle after a sell-out; the re-entry starts a new one. */
+    fun startNewCycle() = cashFlowsByCurrency.values.forEach { it.startNewCycle() }
 
     /**
      * View currencies that cost is tracked in.

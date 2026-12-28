@@ -1,5 +1,6 @@
 package com.beancounter.common.model
 
+import com.beancounter.common.utils.MathUtils
 import java.math.BigDecimal
 import java.math.MathContext
 import java.time.LocalDate
@@ -39,7 +40,7 @@ private val Trn.cashInTradeCurrency: BigDecimal
         }
 
 /**
- * Manage cash flows from transactions and positions.
+ * Cash flows from transactions and positions, every one in the same currency.
  */
 class PeriodicCashFlows {
     /** The current holding cycle: from the position's open, or its re-entry after a sell-out. */
@@ -49,12 +50,16 @@ class PeriodicCashFlows {
     val closedCycles: MutableList<CashFlow> = mutableListOf()
     private var firstTransactionDate: LocalDate? = null
 
-    fun add(trn: Trn) {
+    /** [trn]'s cash flow, taken from trade currency at [rate] and rounded as its cost is. */
+    fun add(
+        trn: Trn,
+        rate: BigDecimal = BigDecimal.ONE
+    ) {
         trn.takeIf { it.asset.market.code != "CASH" }?.let {
             if (firstTransactionDate == null) {
                 firstTransactionDate = it.tradeDate
             }
-            val amount = it.returned.toDouble()
+            val amount = MathUtils.nullSafe(MathUtils.multiply(it.returned, rate)).toDouble()
             if (amount != 0.0) {
                 // Dated when the cost was paid: an ADD's cost date can precede its trade date.
                 cashFlows.add(
@@ -75,12 +80,13 @@ class PeriodicCashFlows {
      */
     fun add(
         position: Position,
-        date: LocalDate
+        date: LocalDate,
+        bucket: Position.In = Position.In.TRADE
     ) {
         if (position.quantityValues.hasPosition()) {
             cashFlows.add(
                 CashFlow(
-                    position.getMoneyValues(Position.In.TRADE).marketValue.toDouble(),
+                    position.getMoneyValues(bucket).marketValue.toDouble(),
                     date
                 )
             )

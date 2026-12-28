@@ -6,6 +6,8 @@ import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
@@ -16,6 +18,7 @@ import com.beancounter.position.irr.PositionIrr
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.time.LocalDate
 
 private fun Positions.totalsFor(key: Position.In): Totals = requireNotNull(totals[key]) { "Missing totals for $key" }
 
@@ -95,10 +98,7 @@ class PositionValuationService(
         calculateGainsForAllPositions(positions)
 
         weightsAndGains(positions)
-        val irr = positionIrr.of(positions.periodicCashFlows)
-        baseTotals.irr = irr
-        pfTotals.irr = irr
-        tradeTotals.irr = irr
+        totalReturns(positions)
         classify(positions, classifications)
 
         logger.trace(
@@ -126,6 +126,36 @@ class PositionValuationService(
                 }
             }
         }
+    }
+
+    /**
+     * Each total's IRR pools every holding's cash flows in that total's currency. Trade values in
+     * different currencies cannot be added, so a mixed-currency TRADE total is the base total.
+     */
+    private fun totalReturns(positions: Positions) {
+        val totals = positions.totals
+        val irrs = mutableMapOf<String, BigDecimal>()
+        for ((bucket, total) in totals) {
+            if (bucket == Position.In.TRADE && positions.isMixedCurrencies) continue
+            total.irr = irrs.getOrPut(total.currency.code) { positionIrr.of(pooledCashFlows(positions, bucket)) }
+        }
+        if (positions.isMixedCurrencies) {
+            val base = positions.totalsFor(Position.In.BASE)
+            positions.setTotal(Position.In.TRADE, base.copy(gainOnDay = BigDecimal.ZERO))
+        }
+    }
+
+    private fun pooledCashFlows(
+        positions: Positions,
+        bucket: Position.In
+    ): PeriodicCashFlows {
+        val pool = if (bucket == Position.In.BASE) positions.periodicCashFlows else PeriodicCashFlows()
+        pool.addAll(
+            positions.positions.values
+                .filterNot { cashUtils.isCash(it.asset) }
+                .flatMap { it.cashFlowsIn(bucket).cashFlows }
+        )
+        return pool
     }
 
     private fun tradeCurrency(positions: Positions): Currency =
@@ -252,19 +282,41 @@ class PositionValuationService(
         totalsGroup: TotalsGroup,
         moneyValuesGroup: MoneyValuesGroup
     ) {
-        val roi = calculationSupport.calculateRoi(moneyValuesGroup.tradeMoneyValues)
-        positionIrr.anchorOpeningCostBasis(positionContext.position, moneyValuesGroup.tradeMoneyValues)
-        positionContext.position.periodicCashFlows.add(positionContext.position, positionContext.asAtDate)
-        positionContext.positions.periodicCashFlows.addAll(positionContext.position.periodicCashFlows.cashFlows)
-
-        val irr = positionIrr.ofPosition(positionContext.position, positionContext.asAtDate, roi)
-        val lifetimeIrr = positionIrr.lifetime(positionContext.position, positionContext.asAtDate, roi)
-        moneyValuesGroup.tradeMoneyValues.lifetimeIrr = lifetimeIrr
-        moneyValuesGroup.baseMoneyValues.lifetimeIrr = lifetimeIrr
-        moneyValuesGroup.portfolioMoneyValues.lifetimeIrr = lifetimeIrr
-
-        calculationSupport.updateTotals(totalsGroup.tradeTotals, moneyValuesGroup.tradeMoneyValues, roi, irr)
-        calculationSupport.updateTotals(totalsGroup.baseTotals, moneyValuesGroup.baseMoneyValues, roi, irr)
-        calculationSupport.updateTotals(totalsGroup.refTotals, moneyValuesGroup.portfolioMoneyValues, roi, irr)
+        val position = positionContext.position
+        val irrs = mutableMapOf<String, HoldingIrr>()
+        listOf(
+            Triple(Position.In.TRADE, moneyValuesGroup.tradeMoneyValues, totalsGroup.tradeTotals),
+            Triple(Position.In.BASE, moneyValuesGroup.baseMoneyValues, totalsGroup.baseTotals),
+            Triple(Position.In.PORTFOLIO, moneyValuesGroup.portfolioMoneyValues, totalsGroup.refTotals)
+        ).forEach { (bucket, moneyValues, totals) ->
+            val roi = calculationSupport.calculateRoi(moneyValues)
+            val irr =
+                irrs.getOrPut(position.getMoneyValues(bucket).currency.code) {
+                    holdingIrr(position, bucket, moneyValues, positionContext.asAtDate, roi)
+                }
+            moneyValues.lifetimeIrr = irr.lifetime
+            calculationSupport.updateTotals(totals, moneyValues, roi, irr.current)
+        }
     }
+
+    private fun holdingIrr(
+        position: Position,
+        bucket: Position.In,
+        moneyValues: MoneyValues,
+        asAtDate: LocalDate,
+        roi: BigDecimal
+    ): HoldingIrr {
+        positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
+        position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
+        return HoldingIrr(
+            current = positionIrr.ofPosition(position, asAtDate, roi, bucket),
+            lifetime = positionIrr.lifetime(position, asAtDate, roi, bucket)
+        )
+    }
+
+    /** One holding's IRR in one currency: of the current holding, and of every time it was held. */
+    private class HoldingIrr(
+        val current: BigDecimal,
+        val lifetime: BigDecimal
+    )
 }

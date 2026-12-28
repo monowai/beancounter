@@ -3,6 +3,7 @@ package com.beancounter.position.accumulation
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.rateFor
 import java.math.BigDecimal
 
 /**

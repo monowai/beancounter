@@ -142,4 +142,68 @@ class ReturnCurrencyTest {
         assertThat(positions.totals.getValue(Position.In.BASE).irr.toDouble())
             .isCloseTo(sqrt(1.1) - 1, within(0.0005))
     }
+
+    private val nzAsset = Asset("NZ-1", id = "NZ-1", market = Market("NZX", currencyId = "NZD", currency = NZD))
+    private val usdToNzd = "1.666667"
+
+    /** 50,000 USD that grew to 75,000 beside 50,000 NZD that fell to 45,000, the rate never moving. */
+    private fun mixed(portfolio: Portfolio): Positions {
+        val inNzd = portfolio.base.code == "NZD"
+        val toBase = if (inNzd) usdToNzd to "1" else "1" to "0.60"
+        return valued(
+            portfolio,
+            listOf(
+                buy(portfolio, usAsset, USD, "50000", toBase.first),
+                buy(portfolio, nzAsset, NZD, "50000", toBase.second)
+            ),
+            mapOf(usAsset to "75", nzAsset to "45"),
+            mapOf((USD to NZD) to usdToNzd, (NZD to USD) to "0.60")
+        )
+    }
+
+    // (75,000 + 45,000 x 0.6) / (50,000 + 50,000 x 0.6) over two years.
+    private val mixedReturn = sqrt(102000.0 / 80000.0) - 1
+
+    @Test
+    fun `should pool a portfolio's returns in one currency`() {
+        listOf(USD, NZD).forEach { base ->
+            val totals = mixed(Portfolio("P", currency = base, base = base)).totals
+
+            assertThat(totals.values.map { it.irr.toDouble() })
+                .describedAs(base.code)
+                .hasSize(3)
+                .allSatisfy { assertThat(it).isCloseTo(mixedReturn, within(0.0005)) }
+        }
+    }
+
+    @Test
+    fun `should report each view's return in that view's currency when the rate moves`() {
+        // USD 10,000 that is still 10,000 USD: bought at 1.50 NZD, worth 1.80 NZD now.
+        val portfolio = Portfolio("P", currency = NZD, base = USD)
+        val trn = buy(portfolio, usAsset, USD, "10000").copy(tradePortfolioRate = BigDecimal("1.50"))
+
+        val positions =
+            valued(portfolio, listOf(trn), mapOf(usAsset to "10"), mapOf((USD to NZD) to "1.80"))
+
+        val inNzd = sqrt(1.2) - 1
+        assertThat(positions.irr(usAsset, Position.In.TRADE)).isCloseTo(0.0, within(0.0005))
+        assertThat(positions.irr(usAsset, Position.In.BASE)).isCloseTo(0.0, within(0.0005))
+        assertThat(positions.irr(usAsset, Position.In.PORTFOLIO)).isCloseTo(inNzd, within(0.0005))
+        val portfolioView = positions.getOrThrow(usAsset).getMoneyValues(Position.In.PORTFOLIO)
+        assertThat(portfolioView.lifetimeIrr.toDouble()).isCloseTo(inNzd, within(0.0005))
+        assertThat(portfolioView.roi).isEqualByComparingTo("0.2")
+        assertThat(positions.totals.getValue(Position.In.PORTFOLIO).irr.toDouble()).isCloseTo(inNzd, within(0.0005))
+        assertThat(positions.totals.getValue(Position.In.TRADE).irr.toDouble()).isCloseTo(0.0, within(0.0005))
+    }
+
+    @Test
+    fun `should total a mixed-currency trade view in base currency`() {
+        val totals = mixed(Portfolio("P", currency = USD, base = USD)).totals
+
+        val trade = totals.getValue(Position.In.TRADE)
+        assertThat(trade.currency).isEqualTo(USD)
+        assertThat(trade.marketValue).isEqualByComparingTo("102000")
+        assertThat(trade.purchases).isEqualByComparingTo("80000")
+        assertThat(trade.gain).isEqualByComparingTo("22000")
+    }
 }

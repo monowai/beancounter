@@ -74,8 +74,8 @@ internal class GrowthChain {
     ): BigDecimal? =
         when {
             flow.signum() == 0 -> null
-            day.valueBeforeFlow != null -> day.valueBeforeFlow
             from.signum() == 0 && flowsSince.signum() == 0 -> BigDecimal.ZERO
+            day.valueBeforeFlow != null -> day.valueBeforeFlow
             else -> value?.subtract(flow)
         }
 

@@ -10,6 +10,7 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.position.Constants.Companion.CASH
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.TEST
+import com.beancounter.position.Constants.Companion.USD
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
@@ -151,5 +152,24 @@ class CashMovesOnceTest {
             .isEqualByComparingTo(opening.add(amount.multiply(direction(type))))
         // A charge on a property (maintenance, rates) moves only cash, never the property itself.
         assertThat(position.quantityValues.getTotal()).isEqualByComparingTo(BigDecimal.ZERO)
+    }
+
+    @ParameterizedTest(name = "{0} against a property, settling to a separate {1} asset")
+    @MethodSource("chargesAgainstProperty")
+    fun `trn in another currency than its cash asset moves the cash amount`(
+        type: TrnType,
+        cashAsset: Asset
+    ) {
+        val positions = openedWith(cashAsset)
+        val property =
+            Asset.of(
+                AssetInput.toRealEstate(SGD, "SGAPT", "SG Apartment", "test-user"),
+                market = Market("RE")
+            )
+        val paid = BigDecimal("6.70").multiply(direction(type))
+
+        accumulator.accumulate(trn(type, property, cashAsset).copy(tradeCurrency = USD, cashAmount = paid), positions)
+
+        assertThat(positions.getOrCreate(cashAsset).quantityValues.getTotal()).isEqualByComparingTo(opening.add(paid))
     }
 }

@@ -5,9 +5,9 @@ import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.cashMoved
 import com.beancounter.common.model.isReversal
 import com.beancounter.common.model.rateFor
-import com.beancounter.common.model.signed
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
@@ -30,10 +30,9 @@ class CashAccumulator(
     fun accumulate(
         cashPosition: Position,
         position: Position,
-        quantity: BigDecimal,
         trn: Trn
     ): Position {
-        val signedQuantity = trn.signed(quantity)
+        val signedQuantity = trn.cashMoved
         // A reversal comes off the side it was recorded on, so nothing is left of the two.
         when {
             TrnType.isCashCredited(trn.trnType) -> cashPosition.quantityValues.buy(signedQuantity)

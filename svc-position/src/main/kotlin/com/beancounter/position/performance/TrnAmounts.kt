@@ -3,6 +3,7 @@ package com.beancounter.position.performance
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.movesItsOwnAsset
 import com.beancounter.common.model.signed
 import com.beancounter.common.utils.MathUtils
 import java.math.BigDecimal
@@ -39,12 +40,11 @@ internal fun Trn.cashLegIn(portfolio: Portfolio): BigDecimal {
  * money out negative, converted with the trn's stored tradePortfolioRate.
  */
 internal fun Trn.externalFlowIn(portfolio: Portfolio): BigDecimal {
-    // A DEPOSIT, WITHDRAWAL or DEDUCTION moves the cash balance by its quantity
-    // (see DepositBehaviour), so the flow is that quantity too. Taking it from
-    // cashAmount let the two drift apart, and the difference read as return.
+    // What moves its own asset does so by its quantity (see cashMoved), so the flow is that
+    // quantity too. Taken from cashAmount, any difference between the two reads as return.
     val rawAmount =
         when {
-            TrnType.isCash(trnType) && quantity.signum() != 0 -> quantity
+            movesItsOwnAsset && quantity.signum() != 0 -> quantity
             cashAmount.signum() != 0 -> return cashLegIn(portfolio)
             else -> tradeAmount
         }

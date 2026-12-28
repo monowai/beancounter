@@ -1,5 +1,6 @@
 package com.beancounter.common.model
 
+import com.beancounter.common.utils.CashUtils
 import java.math.BigDecimal
 import java.math.MathContext
 
@@ -28,6 +29,25 @@ fun TrnType.signed(
     amount: BigDecimal,
     isReversal: Boolean
 ): BigDecimal = amount.abs().multiply(BigDecimal(if (isReversal) -cashSign else cashSign))
+
+/**
+ * What this trn adds to the cash it moves, in that cash's currency. A deposit or withdrawal, and a
+ * deduction made on cash, move the asset they are recorded on by their quantity. Anything else,
+ * a deduction on a holding included, moves the account it settles in by its cash amount.
+ */
+val Trn.cashMoved: BigDecimal
+    get() = signed(if (movesItsOwnAsset) quantity else cashAmount)
+
+/** See [cashMoved]. */
+val Trn.movesItsOwnAsset: Boolean
+    get() =
+        when (trnType) {
+            TrnType.DEPOSIT, TrnType.WITHDRAWAL -> true
+            TrnType.DEDUCTION -> cashUtils.isCashOrOnCashMarket(asset)
+            else -> false
+        }
+
+private val cashUtils = CashUtils()
 
 /** Whether this trn takes cash out of its account. */
 val Trn.takesCash: Boolean

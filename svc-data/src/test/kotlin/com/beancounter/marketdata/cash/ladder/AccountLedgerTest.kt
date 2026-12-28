@@ -2,6 +2,7 @@ package com.beancounter.marketdata.cash.ladder
 
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils.Companion.getTestAsset
@@ -17,7 +18,7 @@ import java.time.LocalDate
 
 /** What each entry did to an account and what it then held, as svc-position accumulates it. */
 class AccountLedgerTest {
-    private val bank = getTestAsset(NYSE, "BANK")
+    private val bank = getTestAsset(Market("CASH"), "BANK")
     private val other = getTestAsset(NYSE, "OTHER")
     private val today = LocalDate.of(2026, 3, 20)
 
@@ -94,6 +95,13 @@ class AccountLedgerTest {
         assertThat(CashMovement.of(bank.id, trn(TrnType.FX_BUY, "200", "-260"))).isEqualByComparingTo("200")
         assertThat(CashMovement.of(bank.id, trn(TrnType.FX_BUY, "50", "-70", asset = other)))
             .isEqualByComparingTo("-70")
+    }
+
+    @Test
+    fun `should take the cash amount of a deduction on a holding the account pays for`() {
+        val fee = trn(TrnType.DEDUCTION, "600", cashAmount = "-5.72", tradeAmount = "600", asset = other)
+
+        assertThat(CashMovement.of(bank.id, fee)).isEqualByComparingTo("-5.72")
     }
 
     @Test

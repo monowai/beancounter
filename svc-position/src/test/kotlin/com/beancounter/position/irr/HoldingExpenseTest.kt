@@ -115,7 +115,12 @@ class HoldingExpenseTest {
 
     @Test
     fun `should change no holding by a deduction on cash`() {
-        val tax = trn(TrnType.DEDUCTION, "2000", bought.plusYears(1)).copy(asset = usdCashBalance, quantity = BigDecimal("2000"))
+        val tax =
+            trn(
+                TrnType.DEDUCTION,
+                "2000",
+                bought.plusYears(1)
+            ).copy(asset = usdCashBalance, quantity = BigDecimal("2000"))
 
         val after = valued(tax)
 

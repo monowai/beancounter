@@ -32,8 +32,6 @@ import com.beancounter.marketdata.fx.FxRateService
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.utils.BcMvcHelper
 import com.beancounter.marketdata.utils.TRNS_ROOT
-import java.math.BigDecimal
-import java.time.LocalDate
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -48,6 +46,8 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
  * The two cash legs that settle a trade belong to that trade alone. A caller id is unique only
@@ -133,7 +133,13 @@ class CashLegsOfOneTradeTest {
             amount: String,
             portfolio: Portfolio = invest
         ): List<String> {
-            val body = helper.patchTrn(portfolio.id, trade.id, input(amount, "ignored", TrnStatus.SETTLED)).response.contentAsString
+            val body =
+                helper
+                    .patchTrn(
+                        portfolio.id,
+                        trade.id,
+                        input(amount, "ignored", TrnStatus.SETTLED)
+                    ).response.contentAsString
             return objectMapper.readValue(body, TrnResponse::class.java).warnings
         }
 
@@ -143,15 +149,15 @@ class CashLegsOfOneTradeTest {
             action: String
         ): List<String> {
             val body =
-              mockMvc
-                .perform(
-                    post("$TRNS_ROOT/portfolio/${invest.id}/$action")
-                        .with(jwt().jwt(token))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""{"trnIds":["${trade.id}"]}""")
-                ).andExpect(status().isOk)
-                .andReturn()
-                .response.contentAsString
+                mockMvc
+                    .perform(
+                        post("$TRNS_ROOT/portfolio/${invest.id}/$action")
+                            .with(jwt().jwt(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""{"trnIds":["${trade.id}"]}""")
+                    ).andExpect(status().isOk)
+                    .andReturn()
+                    .response.contentAsString
             return objectMapper.readValue(body, TrnResponse::class.java).warnings
         }
 
@@ -384,7 +390,12 @@ class CashLegsOfOneTradeTest {
 
     @Test
     fun `should refuse a cash leg posted as a plain transaction`() {
-        val leg = input("100", callerId, TrnStatus.SETTLED).copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, callerId, "leg"))
+        val leg =
+            input(
+                "100",
+                callerId,
+                TrnStatus.SETTLED
+            ).copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, callerId, "leg"))
         mockMvc
             .perform(
                 post(TRNS_ROOT)

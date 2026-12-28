@@ -1,6 +1,5 @@
 package com.beancounter.position.valuation
 
-import com.beancounter.position.hasAmount
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.model.Portfolio
@@ -14,6 +13,7 @@ import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
 import com.beancounter.position.StubbedTest
+import com.beancounter.position.hasAmount
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

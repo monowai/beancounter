@@ -6,9 +6,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
-import com.beancounter.common.model.Totals
-import java.math.BigDecimal
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.utils.TestHelpers
 import org.assertj.core.api.Assertions.assertThat
@@ -29,6 +28,7 @@ import org.mockito.kotlin.whenever
 import org.slf4j.LoggerFactory
 import org.springframework.cloud.stream.function.StreamBridge
 import org.springframework.messaging.Message
+import java.math.BigDecimal
 
 /**
  * Test suite for MarketValueUpdateProducer to ensure proper message publishing via Spring Cloud Stream.

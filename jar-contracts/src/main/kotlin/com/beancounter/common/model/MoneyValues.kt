@@ -27,12 +27,16 @@ data class MoneyValues(
     // Internal accounting - tracks the basis used for computing cost.
     @get:Money
     var costBasis: BigDecimal = BigDecimal.ZERO
+
     @get:Money
     var fees: BigDecimal = BigDecimal.ZERO
+
     @get:Money
     var purchases: BigDecimal = BigDecimal.ZERO
+
     @get:Money
     var sales: BigDecimal = BigDecimal.ZERO
+
     @get:Money
     var marketValue: BigDecimal = BigDecimal.ZERO
 
@@ -58,12 +62,14 @@ data class MoneyValues(
      */
     @get:Money
     var realisedGain: BigDecimal = BigDecimal.ZERO
+
     @get:Money
     var unrealisedGain: BigDecimal = BigDecimal.ZERO
 
     /** [realisedGain] + [unrealisedGain] + [dividends] - [expenses]. */
     @get:Money
     var totalGain: BigDecimal = BigDecimal.ZERO
+
     @get:Money
     var gainOnDay: BigDecimal = BigDecimal.ZERO
 

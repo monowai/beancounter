@@ -147,7 +147,13 @@ class IrrCalculatorEdgeCaseTest {
     @Test
     fun `should have no return when more went in last and nothing came of it`() {
         val flows =
-            flows(-20.0 to start, 7.0 to daysLater(1), 6.0 to daysLater(31), -70.0 to daysLater(121), 0.0 to daysLater(487))
+            flows(
+                -20.0 to start,
+                7.0 to daysLater(1),
+                6.0 to daysLater(31),
+                -70.0 to daysLater(121),
+                0.0 to daysLater(487)
+            )
 
         assertThat(irrCalculator.calculate(flows)).isNull()
     }

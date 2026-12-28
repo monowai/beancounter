@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.trn
 
 import com.beancounter.auth.MockAuthConfig
+import com.beancounter.auth.model.Registration
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxResponse
@@ -23,7 +24,6 @@ import com.beancounter.marketdata.assets.privateasset.PrivateAssetConfigRequest
 import com.beancounter.marketdata.assets.privateasset.PrivateAssetConfigService
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.fx.FxRateService
-import com.beancounter.auth.model.Registration
 import com.beancounter.marketdata.utils.BcMvcHelper
 import com.beancounter.marketdata.utils.TRNS_ROOT
 import org.assertj.core.api.Assertions.assertThat
@@ -137,6 +137,9 @@ class ActualExpensesTest {
                 .perform(get("$TRNS_ROOT/portfolio/${portfolio.id}?asAt=$today").with(jwt().jwt(token)))
                 .andReturn()
                 .response.contentAsString
-        return objectMapper.readValue(body, TrnResponse::class.java).data.trns.map { it.tradeAmount }
+        return objectMapper
+            .readValue(body, TrnResponse::class.java)
+            .data.trns
+            .map { it.tradeAmount }
     }
 }

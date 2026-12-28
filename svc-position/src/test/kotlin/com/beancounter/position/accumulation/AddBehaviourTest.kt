@@ -1,6 +1,5 @@
 package com.beancounter.position.accumulation
 
-import com.beancounter.position.hasAmount
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
@@ -13,6 +12,7 @@ import com.beancounter.position.Constants
 import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.TEST
 import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.hasAmount
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test

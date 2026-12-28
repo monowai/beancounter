@@ -184,8 +184,11 @@ internal class MathUtilsTest {
         val third = BigDecimal("1.005").divide(BigDecimal(3), MathContext.DECIMAL128)
 
         assertThat(MathUtils.toMoney(third.multiply(BigDecimal(3)))).isEqualByComparingTo("1.01")
-        assertThat(MathUtils.toMoney(BigDecimal(2).divide(BigDecimal(3), MathContext.DECIMAL128).multiply(BigDecimal("0.0075"))))
-            .isEqualByComparingTo("0.01")
+        assertThat(
+            MathUtils.toMoney(
+                BigDecimal(2).divide(BigDecimal(3), MathContext.DECIMAL128).multiply(BigDecimal("0.0075"))
+            )
+        ).isEqualByComparingTo("0.01")
         assertThat(MathUtils.toMoney(BigDecimal("1.004999"))).isEqualByComparingTo("1.00")
     }
 }

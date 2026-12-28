@@ -44,8 +44,8 @@ class AutoSettleLegMigrationTest {
         val db = JdbcTemplate(dataSource)
         db.execute("CREATE TABLE portfolio (id VARCHAR(255) PRIMARY KEY, owner_id VARCHAR(255))")
         db.execute(
-            "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, trn_type VARCHAR(255), provider VARCHAR(255), batch VARCHAR(255), " +
-                "caller_id VARCHAR(255), portfolio_id VARCHAR(255), trade_date DATE, settle_date DATE, " +
+            "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, trn_type VARCHAR(255), provider VARCHAR(255), " +
+                "batch VARCHAR(255), caller_id VARCHAR(255), portfolio_id VARCHAR(255), trade_date DATE, settle_date DATE, " +
                 "CONSTRAINT uk_trn_caller UNIQUE (provider, batch, caller_id))"
         )
         listOf("ann", "bob").forEach { owner ->
@@ -114,7 +114,8 @@ class AutoSettleLegMigrationTest {
     /** Each row's trade date and settle date. */
     private fun JdbcTemplate.rows(): Map<String, Pair<LocalDate, LocalDate?>> =
         queryForList("SELECT id, trade_date, settle_date FROM trn").associate {
-            it["ID"].toString() to ((it["TRADE_DATE"] as Date).toLocalDate() to (it["SETTLE_DATE"] as Date?)?.toLocalDate())
+            it["ID"].toString() to
+                ((it["TRADE_DATE"] as Date).toLocalDate() to (it["SETTLE_DATE"] as Date?)?.toLocalDate())
         }
 
     @ParameterizedTest

@@ -78,7 +78,8 @@ class AggregatePerformanceComposerTest {
 
     @Test
     fun `should measure new money in a portfolio that once lost everything`() {
-        val lost = listOf(Day("1000", "100", "100"), Day("0", "0", "100"), Day("0", "900", "1000"), Day("0", "990", "1000"))
+        val lost =
+            listOf(Day("1000", "100", "100"), Day("0", "0", "100"), Day("0", "900", "1000"), Day("0", "990", "1000"))
         val steady = List(4) { Day("1000", "900", "900") }
 
         // 1,000 falls to 900; the new 900 then gains a tenth beside 900 that does not move.

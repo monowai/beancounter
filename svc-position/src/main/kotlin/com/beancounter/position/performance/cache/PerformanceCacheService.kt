@@ -14,8 +14,7 @@ data class CachedSnapshot(
     val valueBeforeFlow: BigDecimal? = null
 ) {
     /** What growth is worked out from. */
-    fun toValuation() =
-        ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow)
+    fun toValuation() = ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow)
 }
 
 interface PerformanceCacheService {

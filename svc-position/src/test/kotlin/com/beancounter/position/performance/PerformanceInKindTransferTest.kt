@@ -8,9 +8,9 @@ import com.beancounter.common.contracts.BulkFxRequest
 import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
-import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.PerformanceDataPoint
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
@@ -260,7 +260,12 @@ class PerformanceInKindTransferTest {
         // It restates what the units cost. No money or units moved, so growth does not move either.
         givenTrns(
             inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "20"),
-            inKind(TrnType.COST_ADJUST, today.minusMonths(3), quantity = "0", price = "0").copy(tradeAmount = BigDecimal("-50"))
+            inKind(
+                TrnType.COST_ADJUST,
+                today.minusMonths(3),
+                quantity = "0",
+                price = "0"
+            ).copy(tradeAmount = BigDecimal("-50"))
         )
         givenPrices { "20" }
 

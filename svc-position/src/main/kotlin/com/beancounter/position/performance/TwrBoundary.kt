@@ -39,10 +39,15 @@ class TwrBoundary {
      */
     fun isExternalCashFlow(trn: Trn): Boolean =
         when (trn.trnType) {
-            TrnType.DEPOSIT, TrnType.WITHDRAWAL -> true
-            TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION ->
+            TrnType.DEPOSIT, TrnType.WITHDRAWAL -> {
+                true
+            }
+            TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION -> {
                 cashUtils.isCash(trn.asset) || isExcludedCashLeg(trn)
-            else -> false
+            }
+            else -> {
+                false
+            }
         }
 
     /** A trn whose trade date must be a valuation date because it carries a flow. */

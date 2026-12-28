@@ -304,7 +304,12 @@ class PriceHistoryReaderBulkTest {
             )
 
         val before = beforeSplit.toString()
-        assertThat(prices.data.getValue(before).single().close).isEqualByComparingTo("125")
+        assertThat(
+            prices.data
+                .getValue(before)
+                .single()
+                .close
+        ).isEqualByComparingTo("125")
         assertThat(prices.splitFactors.getValue(before).getValue(AAPL.id)).isEqualByComparingTo("4")
     }
 
@@ -325,7 +330,12 @@ class PriceHistoryReaderBulkTest {
             )
 
         val before = beforeSplit.toString()
-        assertThat(prices.data.getValue(before).single().close).isEqualByComparingTo("125")
+        assertThat(
+            prices.data
+                .getValue(before)
+                .single()
+                .close
+        ).isEqualByComparingTo("125")
         assertThat(prices.splitFactors.getValue(before).getValue(AAPL.id)).isEqualByComparingTo("4")
     }
 }

@@ -107,7 +107,10 @@ class FirstEngine {
         val positions = positionService.build(terms.portfolio, PositionRequest(terms.portfolio.id, terms.trns)).data
         positions.asAt = history["asAt"].asString()
         source.terms = terms
-        valuationService.value(positions, positions.positions.values.map { AssetInput(it.asset.market.code, it.asset.code) })
+        valuationService.value(
+            positions,
+            positions.positions.values.map { AssetInput(it.asset.market.code, it.asset.code) }
+        )
         val (cash, held) = positions.positions.values.partition { it.asset.market.code == CASH }
         return mapOf(
             "id" to terms.portfolio.id,
@@ -120,7 +123,11 @@ class FirstEngine {
 
     private fun report(position: Position) =
         mapOf(
-            "quantity" to position.quantityValues.getTotal().stripTrailingZeros().toPlainString(),
+            "quantity" to
+                position.quantityValues
+                    .getTotal()
+                    .stripTrailingZeros()
+                    .toPlainString(),
             "in" to position.moneyValues.entries.associate { (bucket, values) -> bucket.name to report(values) }
         )
 
@@ -171,14 +178,18 @@ class FirstEngine {
             twrCalculator.calculateSeries(
                 snapshots.map { it.toValuation() }
             )
-        return snapshots.zip(series).filter { (snapshot, _) -> snapshot.valuationDate in asked }.map { (snapshot, growth) ->
-            mapOf(
-                "date" to snapshot.valuationDate.toString(),
-                "growthOf1000" to growth?.money(),
-                "marketValue" to snapshot.marketValue.money(),
-                "externalFlow" to snapshot.externalCashFlow.money()
-            )
-        }
+        return snapshots
+            .zip(series)
+            .filter { (snapshot, _) ->
+                snapshot.valuationDate in asked
+            }.map { (snapshot, growth) ->
+                mapOf(
+                    "date" to snapshot.valuationDate.toString(),
+                    "growthOf1000" to growth?.money(),
+                    "marketValue" to snapshot.marketValue.money(),
+                    "externalFlow" to snapshot.externalCashFlow.money()
+                )
+            }
     }
 }
 
@@ -186,7 +197,11 @@ private const val CASH = "CASH"
 
 private fun BigDecimal.money(): String = toMoney(this).toPlainString()
 
-private fun JsonNode.decimal(field: String): BigDecimal? = this[field]?.takeUnless { it.isNull }?.let { BigDecimal(it.asString()) }
+private fun JsonNode.decimal(field: String): BigDecimal? =
+    this[field]
+        ?.takeUnless {
+            it.isNull
+        }?.let { BigDecimal(it.asString()) }
 
 private fun JsonNode.decimals(field: String): Map<String, BigDecimal> =
     this[field]?.properties()?.associate { (key, value) -> key to BigDecimal(value.asString()) }.orEmpty()
@@ -222,7 +237,8 @@ private class Terms(
     fun pricesOn(dates: List<LocalDate>): Map<String, Collection<MarketData>> =
         dates.associate { date ->
             val priced = chartDates.last { it <= date }
-            date.toString() to chartPrices.getValue(priced).map { (code, close) -> marketData(asset(code), date, close) }
+            date.toString() to
+                chartPrices.getValue(priced).map { (code, close) -> marketData(asset(code), date, close) }
         }
 
     val ratesByDate: Map<String, FxPairResults> =
@@ -230,7 +246,8 @@ private class Terms(
             day["date"].asString() to
                 FxPairResults(
                     day.decimals("ratesToPortfolio").entries.associate { (code, rate) ->
-                        IsoCurrencyPair(code, portfolio.currency.code) to FxRate(Currency(code), portfolio.currency, rate)
+                        IsoCurrencyPair(code, portfolio.currency.code) to
+                            FxRate(Currency(code), portfolio.currency, rate)
                     }
                 )
         }

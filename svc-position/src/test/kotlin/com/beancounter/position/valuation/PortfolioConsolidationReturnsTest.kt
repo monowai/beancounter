@@ -59,7 +59,12 @@ class PortfolioConsolidationReturnsTest {
                 tradeBaseRate = BigDecimal("1.50"),
                 portfolio = source
             )
-        val expense = trn.copy(trnType = TrnType.EXPENSE, tradeDate = bought.plusDays(1), tradeAmount = BigDecimal("20"))
+        val expense =
+            trn.copy(
+                trnType = TrnType.EXPENSE,
+                tradeDate = bought.plusDays(1),
+                tradeAmount = BigDecimal("20")
+            )
         val positions = Positions(source)
         val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), ExpenseBehaviour())))
         listOf(trn, expense).forEach { accumulator.accumulate(it, positions) }
@@ -106,6 +111,8 @@ class PortfolioConsolidationReturnsTest {
     @Test
     fun `should add up what holding it cost at the rate of the day it was paid`() {
         assertThat(consolidated(NZD).getMoneyValues(Position.In.PORTFOLIO).expenses).isEqualByComparingTo("30")
-        assertThat(consolidated(Currency("GBP")).getMoneyValues(Position.In.PORTFOLIO).expenses).isEqualByComparingTo("16.8")
+        assertThat(
+            consolidated(Currency("GBP")).getMoneyValues(Position.In.PORTFOLIO).expenses
+        ).isEqualByComparingTo("16.8")
     }
 }

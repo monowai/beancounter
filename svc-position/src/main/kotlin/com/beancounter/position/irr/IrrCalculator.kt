@@ -43,10 +43,20 @@ class IrrCalculator(
         if (first == null || flows.isEmpty()) return null
         val span = ChronoUnit.DAYS.between(first, net.lastKey())
         return when {
-            span == 0L -> calculateSimpleRoi(periodicCashFlows).takeIf { periodicCashFlows.cashFlows.any { it.amount < 0 } }
-            flows.values.all { it.signum() < 0 } -> TOTAL_LOSS
-            flows.values.all { it.signum() > 0 } -> null
-            else -> annualised(logGrowth(flows, first, span), first, net.lastKey())
+            span == 0L -> {
+                calculateSimpleRoi(
+                    periodicCashFlows
+                ).takeIf { periodicCashFlows.cashFlows.any { it.amount < 0 } }
+            }
+            flows.values.all { it.signum() < 0 } -> {
+                TOTAL_LOSS
+            }
+            flows.values.all { it.signum() > 0 } -> {
+                null
+            }
+            else -> {
+                annualised(logGrowth(flows, first, span), first, net.lastKey())
+            }
         }
     }
 
@@ -121,7 +131,15 @@ class IrrCalculator(
         while (near < WIDEST) {
             val far = near + step
             if (presentValue.value(side * far) * atZero <= 0) {
-                return solver.solve(MAX_EVALUATIONS, presentValue, minOf(side * near, side * far), maxOf(side * near, side * far))
+                return solver.solve(
+                    MAX_EVALUATIONS,
+                    presentValue,
+                    minOf(side * near, side * far),
+                    maxOf(
+                        side * near,
+                        side * far
+                    )
+                )
             }
             near = far
             step *= WIDEN

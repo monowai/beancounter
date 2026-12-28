@@ -65,8 +65,12 @@ class ReturnCurrencyTest {
 
         // 10,000 grew to 11,000 in two years.
         assertThat(positions.irr(usAsset, Position.In.TRADE)).isCloseTo(sqrt(1.1) - 1, within(0.0005))
-        assertThat(positions.totals.getValue(Position.In.BASE).irr?.toDouble())
-            .isCloseTo(sqrt(1.1) - 1, within(0.0005))
+        assertThat(
+            positions.totals
+                .getValue(Position.In.BASE)
+                .irr
+                ?.toDouble()
+        ).isCloseTo(sqrt(1.1) - 1, within(0.0005))
     }
 
     private val nzAsset = Asset("NZ-1", id = "NZ-1", market = Market("NZX", currencyId = "NZD", currency = NZD))
@@ -111,7 +115,11 @@ class ReturnCurrencyTest {
             groupBy: GroupByPreference,
             key: String,
             bucket: Position.In = Position.In.BASE
-        ) = returns.getValue(groupBy).getValue(key).getValue(bucket)?.toDouble()
+        ) = returns
+            .getValue(groupBy)
+            .getValue(key)
+            .getValue(bucket)
+            ?.toDouble()
 
         assertThat(returns.keys).containsExactlyInAnyOrder(*GroupByPreference.entries.toTypedArray())
         // One group of everything has the portfolio's own return, not the average of its holdings'.
@@ -141,8 +149,18 @@ class ReturnCurrencyTest {
         val portfolioView = positions.getOrThrow(usAsset).getMoneyValues(Position.In.PORTFOLIO)
         assertThat(portfolioView.lifetimeIrr?.toDouble()).isCloseTo(inNzd, within(0.0005))
         assertThat(portfolioView.roi).isEqualByComparingTo("0.2")
-        assertThat(positions.totals.getValue(Position.In.PORTFOLIO).irr?.toDouble()).isCloseTo(inNzd, within(0.0005))
-        assertThat(positions.totals.getValue(Position.In.TRADE).irr?.toDouble()).isCloseTo(0.0, within(0.0005))
+        assertThat(
+            positions.totals
+                .getValue(Position.In.PORTFOLIO)
+                .irr
+                ?.toDouble()
+        ).isCloseTo(inNzd, within(0.0005))
+        assertThat(
+            positions.totals
+                .getValue(Position.In.TRADE)
+                .irr
+                ?.toDouble()
+        ).isCloseTo(0.0, within(0.0005))
     }
 
     @Test
@@ -210,7 +228,12 @@ class ReturnCurrencyTest {
         // 10,000 doubled and sold after a year, then bought again for 10,000 and still worth that.
         val portfolio = Portfolio("P", currency = USD, base = USD)
         val bought = buy(portfolio, usAsset, USD, "10000")
-        val sold = bought.copy(trnType = TrnType.SELL, tradeDate = today.minusYears(1), tradeAmount = BigDecimal("20000"))
+        val sold =
+            bought.copy(
+                trnType = TrnType.SELL,
+                tradeDate = today.minusYears(1),
+                tradeAmount = BigDecimal("20000")
+            )
         val boughtBack = bought.copy(tradeDate = today.minusYears(1).plusDays(10))
 
         val positions = valued(portfolio, listOf(bought, sold, boughtBack), mapOf(usAsset to "10"))

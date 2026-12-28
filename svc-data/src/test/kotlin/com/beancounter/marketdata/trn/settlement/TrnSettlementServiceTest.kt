@@ -18,8 +18,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -53,7 +53,12 @@ class TrnSettlementServiceTest {
             TrnSettlementService(
                 trnRepository,
                 fxTransactions,
-                TrnChangeEffects(cashAutoSettleService, tradeCashLegs, org.mockito.kotlin.mock(), org.mockito.kotlin.mock()),
+                TrnChangeEffects(
+                    cashAutoSettleService,
+                    tradeCashLegs,
+                    org.mockito.kotlin.mock(),
+                    org.mockito.kotlin.mock()
+                ),
                 org.mockito.kotlin.mock(),
                 org.mockito.kotlin.mock(),
                 org.mockito.kotlin.mock()

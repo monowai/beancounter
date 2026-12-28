@@ -8,8 +8,8 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.rateFor
 import com.beancounter.position.marketvalue.CashCost
-import java.math.BigDecimal
 import org.springframework.stereotype.Service
+import java.math.BigDecimal
 
 /**
  * FX affects two position records.

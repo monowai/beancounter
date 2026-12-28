@@ -51,16 +51,36 @@ class SnapshotReplayerTest {
 
     /** Trns of [type] that production accepts: on cash, a listed asset and one growth leaves out, settled inside or outside. */
     private fun trnsOf(type: TrnType): List<Trn> {
-        val assets = if (TrnType.isCash(type) || type == TrnType.FX_BUY) listOf(cash) else listOf(cash, listed, excluded)
+        val assets =
+            if (TrnType.isCash(type) ||
+                type == TrnType.FX_BUY
+            ) {
+                listOf(cash)
+            } else {
+                listOf(cash, listed, excluded)
+            }
         return assets.flatMap { asset -> listOf(cash, null).map { trn(type, asset, day, it) } }
     }
 
     private fun flowOn(trn: Trn): BigDecimal {
-        val held = listOf(cash, listed, excluded).map { trn(TrnType.ADD, it, opened, null).copy(quantity = BigDecimal(100)) }
-        val prices = listOf(opened, day, end).associate { "$it" to listOf(MarketData(listed, it, close = BigDecimal(12))) }
+        val held =
+            listOf(
+                cash,
+                listed,
+                excluded
+            ).map { trn(TrnType.ADD, it, opened, null).copy(quantity = BigDecimal(100)) }
+        val prices =
+            listOf(opened, day, end).associate {
+                "$it" to
+                    listOf(MarketData(listed, it, close = BigDecimal(12)))
+            }
         return replayer
-            .replay(portfolio, held + trn, listOf(opened, day, end), HistoricalPrices(BulkPriceResponse(prices), emptyMap(), boundary))
-            .single { it.valuationDate == day }
+            .replay(
+                portfolio,
+                held + trn,
+                listOf(opened, day, end),
+                HistoricalPrices(BulkPriceResponse(prices), emptyMap(), boundary)
+            ).single { it.valuationDate == day }
             .externalCashFlow
     }
 
@@ -76,7 +96,11 @@ class SnapshotReplayerTest {
 
     @Test
     fun `should find a flow in every kind of trn that can carry one`() {
-        val withFlow = TrnType.entries.filter { it != TrnType.IGNORE && trnsOf(it).any { trn -> flowOn(trn).signum() != 0 } }
+        val withFlow =
+            TrnType.entries.filter {
+                it != TrnType.IGNORE &&
+                    trnsOf(it).any { trn -> flowOn(trn).signum() != 0 }
+            }
 
         assertThat(withFlow).containsExactlyInAnyOrder(
             *TrnType.entries

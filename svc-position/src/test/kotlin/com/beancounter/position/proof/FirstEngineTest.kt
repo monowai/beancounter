@@ -21,8 +21,8 @@ class FirstEngineTest {
                 """{"date":"$it","prices":{},"ratesToPortfolio":{"USD":"1"}}"""
             }
         val history =
-            """{"id":"h","asAt":"2026-03-20","portfolioCurrency":"USD","baseCurrency":"USD","assets":{},"prices":{},""" +
-                """"rates":{"USD":{"portfolio":"1","base":"1"}},"trns":[$deposits],"series":[$series]}"""
+            """{"id":"h","asAt":"2026-03-20","portfolioCurrency":"USD","baseCurrency":"USD",""" +
+                """"assets":{},"prices":{},"rates":{"USD":{"portfolio":"1","base":"1"}},"trns":[$deposits],"series":[$series]}"""
 
         val growth = FirstEngine().value(JsonMapper.builder().build().readTree(history))["growth"] as List<*>
 

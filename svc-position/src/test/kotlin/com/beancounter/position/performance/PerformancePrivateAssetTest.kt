@@ -248,7 +248,10 @@ class PerformancePrivateAssetTest {
             onHolding(TrnType.DEDUCTION, flat, "8", cashAsset)
         )
         givenPrices(flat to "400")
-        return performanceService.calculate(portfolio, 12).data.series.last()
+        return performanceService
+            .calculate(portfolio, 12)
+            .data.series
+            .last()
     }
 
     @Test
@@ -294,7 +297,11 @@ class PerformancePrivateAssetTest {
             deposit(today.minusMonths(1), "100").copy(trnType = TrnType.DEDUCTION, cashAsset = usdCashBalance)
         )
 
-        val last = performanceService.calculate(portfolio, 12).data.series.last()
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
 
         assertThat(last.marketValue).isEqualByComparingTo("1200")
         assertThat(last.netContributions).isEqualByComparingTo("1200")

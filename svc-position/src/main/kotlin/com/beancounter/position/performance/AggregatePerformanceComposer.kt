@@ -170,7 +170,8 @@ class AggregatePerformanceComposer(
                 flow = flow.add(ownFlow)
                 // A snapshot carried forward from an earlier date has no flow today.
                 val measured = if (curr === prev) null else curr.beforeFlow
-                beforeFlow = beforeFlow.add(measured ?: TwrCalculator.costlessValueBeforeFlow(prev.mv, curr.mv, ownFlow))
+                beforeFlow =
+                    beforeFlow.add(measured ?: TwrCalculator.costlessValueBeforeFlow(prev.mv, curr.mv, ownFlow))
             }
         }
         return TwrCalculator.subPeriodFactor(opening, closing, flow, beforeFlow)
@@ -239,7 +240,10 @@ class AggregatePerformanceComposer(
         }
         val periodic = PeriodicCashFlows()
         periodic.addAll(flows)
-        return irrCalculator.calculate(periodic)?.let { BigDecimal.valueOf(it).setScale(XIRR_SCALE, RoundingMode.HALF_UP) }
+        return irrCalculator
+            .calculate(
+                periodic
+            )?.let { BigDecimal.valueOf(it).setScale(XIRR_SCALE, RoundingMode.HALF_UP) }
     }
 
     private data class DisplaySnapshot(

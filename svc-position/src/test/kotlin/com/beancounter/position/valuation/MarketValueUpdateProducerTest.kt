@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -91,8 +92,9 @@ class MarketValueUpdateProducerTest {
     @Test
     fun `should not send a value that leaves out a holding without a price`() {
         val positions = Positions(testPortfolio)
-        positions.setTotal(Position.In.BASE, Totals(testPortfolio.base, marketValue = BigDecimal.TEN))
-        positions.unpriced = listOf(TestHelpers.createTestAsset("NO_PRICE", "US"))
+        val leftOut = LeftOut.of(TestHelpers.createTestAsset("NO_PRICE", "US"), LeftOut.Reason.NO_PRICE)
+        val total = Totals(testPortfolio.base, marketValue = BigDecimal.TEN, leftOut = listOf(leftOut))
+        positions.setTotal(Position.In.BASE, total)
 
         marketValueUpdateProducer.publish(positions)
 

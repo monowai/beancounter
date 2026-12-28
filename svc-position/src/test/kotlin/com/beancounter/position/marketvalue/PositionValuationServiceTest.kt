@@ -12,6 +12,7 @@ import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.GroupByPreference
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
@@ -211,8 +212,9 @@ class PositionValuationServiceTest {
         val sold = TestHelpers.createTestPosition(TestHelpers.createTestAsset("SOLD", US.code), portfolio)
         held.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
 
-        assertThat(valueWithoutPrices(held).unpriced).containsExactly(held.asset)
-        assertThat(valueWithoutPrices(sold).unpriced).isEmpty()
+        assertThat(valueWithoutPrices(held).totals.getValue(Position.In.BASE).leftOut)
+            .containsExactly(LeftOut.of(held.asset, LeftOut.Reason.NO_PRICE))
+        assertThat(valueWithoutPrices(sold).totals.getValue(Position.In.BASE).leftOut).isEmpty()
     }
 
     private fun valueWithoutPrices(position: Position): Positions {
@@ -371,8 +373,7 @@ class PositionValuationServiceTest {
         // Then - lifetime ROI is reported as ROI; the IRR is the holding's own return
         // (called 3 times for trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(
-                any(),
+            .recordReturns(
                 any(),
                 org.mockito.kotlin.eq(expectedRoi),
                 org.mockito.kotlin.eq(BigDecimal.valueOf(0.27))
@@ -455,11 +456,11 @@ class PositionValuationServiceTest {
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - verify updateTotals was called with different ROI and IRR values
+        // Then - verify recordReturns was called with different ROI and IRR values
         // For long holding periods, the IRR should be calculated (different from ROI)
         // Called 3 times for trade/base/portfolio
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.27")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.27")))
     }
 
     @Test
@@ -505,10 +506,10 @@ class PositionValuationServiceTest {
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - verify updateTotals was called with XIRR (not ROI) since held > 365 days
+        // Then - verify recordReturns was called with XIRR (not ROI) since held > 365 days
         // Should use opened date (500 days ago) to determine holding period
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.18")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.18")))
     }
 
     @Test
@@ -549,7 +550,7 @@ class PositionValuationServiceTest {
 
         // Then - ROI and IRR stay apart: the IRR of a short holding is its money-weighted return
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.12")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.12")))
     }
 
     @Test
@@ -612,8 +613,8 @@ class PositionValuationServiceTest {
         assertThat(result.totals).isNotEmpty
         assertThat(result.totals[com.beancounter.common.model.Position.In.PORTFOLIO]).isNotNull
 
-        // updateTotals should be called for gains calculation (3 times: trade/base/portfolio)
+        // recordReturns should be called for gains calculation (3 times: trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.55")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.55")))
     }
 }

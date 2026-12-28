@@ -12,6 +12,7 @@ import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
@@ -45,8 +46,8 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * A price that is not known makes what needs it unknown, never zero: the holding's own figures and
- * every total it is part of. All else is answered as usual.
+ * A price that is not known makes the holding's own figures unknown, never zero. Totals count what is
+ * known, leave the holding out of every figure alike, and name it.
  *
  * PRICED is 10 units that cost 1,000, now at 120 after 110. MISSING is 5 units that cost 500.
  */
@@ -81,44 +82,94 @@ class UnknownFiguresTest {
     }
 
     @Test
-    fun `should answer for the other holdings, but not for their share of an unknown total`() {
-        val values =
-            valued(priceOfPriced)
-                .positions.values
-                .single { it.asset == priced }
-                .getMoneyValues(Position.In.PORTFOLIO)
-
-        assertThat(values.marketValue).isEqualByComparingTo("1200")
-        assertThat(values.totalGain).isEqualByComparingTo("200")
-        assertThat(values.gainOnDay).isEqualByComparingTo("100")
-        assertThat(values.weight).isNull()
-    }
-
-    @Test
-    fun `should not total what misses a holding`() {
-        val valued = valued(priceOfPriced)
+    fun `should total what is known and name what is left out`() {
+        val beta = asset("BETA")
+        val acme = asset("ACME")
+        val valued =
+            valued(
+                price(beta, close = "9638", previousClose = "9600"),
+                holdings = listOf(holding(beta, "10", "90000"), holding(acme, "5", "5000"))
+            )
 
         val total = valued.totals.getValue(Position.In.PORTFOLIO)
-        assertThat(listOf(total.marketValue, total.gain, total.irr, total.gainOnDay)).containsOnlyNulls()
-        assertThat(total.getGainOnDayPercent()).isNull()
-        assertThat(total.purchases).isEqualByComparingTo("1500")
+        assertThat(total.marketValue).isEqualByComparingTo("96380")
+        assertThat(total.gain).isEqualByComparingTo("6380")
+        assertThat(total.purchases).isEqualByComparingTo("90000")
+        assertThat(total.gainOnDay).isEqualByComparingTo("380")
+        assertThat(total.leftOut)
+            .containsExactly(LeftOut(acme.id, acme.code, acme.name, LeftOut.Reason.NO_PRICE))
+        assertThat(valued.getOrThrow(beta).getMoneyValues(Position.In.PORTFOLIO).weight).isEqualByComparingTo("1")
     }
 
     @Test
-    fun `should show the allocation's known parts beside those that miss a holding`() {
+    fun `should not know a total when nothing it adds up is known`() {
+        val total = valued().totals.getValue(Position.In.PORTFOLIO)
+
+        assertThat(listOf(total.marketValue, total.purchases, total.gain, total.gainOnDay, total.irr))
+            .containsOnlyNulls()
+        assertThat(total.getGainOnDayPercent()).isNull()
+        assertThat(total.leftOut.map { it.code }).containsExactlyInAnyOrder("PRICED", "MISSING")
+    }
+
+    @Test
+    fun `should know the gain of what was sold beside a holding without a price`() {
+        val sold = holding(asset("SOLD"), "0", "0")
+        sold.moneyValues.values.forEach {
+            it.purchases = BigDecimal("100")
+            it.sales = BigDecimal("130")
+            it.realisedGain = BigDecimal("30")
+        }
+
+        val total = valued(holdings = listOf(sold, holding(missing, "5", "500"))).totals.getValue(Position.In.PORTFOLIO)
+
+        assertThat(listOf(total.marketValue, total.gainOnDay)).containsOnlyNulls()
+        assertThat(total.gain).isEqualByComparingTo("30")
+        assertThat(total.purchases).isEqualByComparingTo("100")
+        assertThat(total.leftOut.map { it.code }).containsExactly("MISSING")
+    }
+
+    @Test
+    fun `should total the cash and the holdings each on its own`() {
+        val account =
+            holding(
+                TestHelpers.createTestAsset("USD", "CASH").apply {
+                    assetCategory =
+                        AssetCategory(AssetCategory.CASH, "Cash")
+                },
+                "250",
+                "250"
+            )
+        val onAccount = TestHelpers.createTestMarketData(account.asset, BigDecimal.ONE)
+
+        val total =
+            valued(onAccount, holdings = listOf(account, holding(missing, "5", "500")))
+                .totals
+                .getValue(Position.In.PORTFOLIO)
+
+        assertThat(total.marketValue).isEqualByComparingTo("250")
+        assertThat(total.cash).isEqualByComparingTo("250")
+        assertThat(listOf(total.purchases, total.gain, total.gainOnDay)).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should allocate what is known and name what each category leaves out`() {
         val allocation = AllocationService(tokenService, mock()).calculateAllocation(valued(priceOfPriced))
 
-        assertThat(allocation.totalValue).isNull()
+        assertThat(allocation.totalValue).isEqualByComparingTo("1200")
+        assertThat(allocation.leftOut.map { it.code }).containsExactly("MISSING")
         val equity = allocation.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY)
         assertThat(equity.marketValue).isEqualByComparingTo("1200")
-        assertThat(equity.percentage).isNull()
-        assertThat(allocation.categoryBreakdown.getValue(AssetCategory.REPORT_ETF).marketValue).isNull()
-        assertThat(allocation.equityAllocation).isNull()
+        assertThat(equity.percentage).isEqualByComparingTo("100")
+        assertThat(equity.leftOut).isEmpty()
+        val etf = allocation.categoryBreakdown.getValue(AssetCategory.REPORT_ETF)
+        assertThat(listOf(etf.marketValue, etf.percentage)).containsOnlyNulls()
+        assertThat(etf.leftOut.map { it.code }).containsExactly("MISSING")
+        assertThat(allocation.equityAllocation).isEqualByComparingTo("100")
         assertThat(allocation.housingAllocation).isEqualByComparingTo("0")
     }
 
     @Test
-    fun `should show the known sectors beside those that miss a holding`() {
+    fun `should show the known part of a sector and name what it leaves out`() {
         val sectors =
             SectorExposureService(
                 mock {
@@ -127,33 +178,51 @@ class UnknownFiguresTest {
                 }
             ).calculateSectorExposure(valued(priceOfPriced))
 
-        assertThat(sectors.totalValue).isNull()
-        assertThat(sectors.exposures.single().marketValue).isNull()
+        assertThat(sectors.totalValue).isEqualByComparingTo("1200")
+        assertThat(sectors.leftOut.map { it.code }).containsExactly("MISSING")
+        val sector = sectors.exposures.single()
+        assertThat(sector.marketValue).isEqualByComparingTo("1200")
+        assertThat(sector.percentage).isEqualByComparingTo("100")
+        assertThat(sector.leftOut.map { it.code }).containsExactly("MISSING")
     }
 
     @Test
-    fun `should not know the net worth, nor the row of the portfolio that holds it`() {
+    fun `should show the known net worth, and the known part of the portfolio that misses a price`() {
         val other = TestHelpers.createTestPortfolio("other").copy(marketValue = BigDecimal("300"))
         val positions = valued(priceOfPriced)
-        positions.positions.values.forEach {
-            it.portfolioBreakdown = listOf(PortfolioBreakdown(portfolio.id, "BOOK", "Book", BigDecimal.TEN))
-        }
+        positions.getOrThrow(priced).portfolioBreakdown =
+            listOf(inPortfolio(portfolio, "7.5"), inPortfolio(other, "2.5"))
+        positions.getOrThrow(missing).portfolioBreakdown = listOf(inPortfolio(portfolio, "5"))
         val valuation = mock<Valuation> { on { getAggregatedPositions(any()) } doReturn PositionResponse(positions) }
         val configs = mock<AssetConfigClient> { on { findAll() } doReturn emptyList() }
         val change = HoldingsChange(mock(), fxService, tokenService, dateUtils)
 
         val netWorth =
-            NetWorthService(valuation, configs, fxService, tokenService, change)
+            NetWorthService(valuation, configs, fxService, tokenService, change, mock())
                 .calculate(listOf(portfolio, other), DateUtils.TODAY, portfolio.currency.code)
 
-        assertThat(listOf(netWorth.totalValue, netWorth.holdingsValue)).containsOnlyNulls()
-        assertThat(listOf(netWorth.gainOnDay, netWorth.gainOnDayPercent, netWorth.weekChange)).containsOnlyNulls()
-        assertThat(netWorth.classificationBreakdown.single().value).isNull()
-        val (unknown, known) = netWorth.portfolios
-        assertThat(unknown.value).isNull()
+        assertThat(netWorth.totalValue).isEqualByComparingTo("1200")
+        assertThat(netWorth.holdingsValue).isEqualByComparingTo("1200")
+        assertThat(netWorth.gainOnDay).isEqualByComparingTo("100")
+        assertThat(netWorth.leftOut.map { it.code }).containsExactly("MISSING")
+        val group = netWorth.classificationBreakdown.single()
+        assertThat(group.value).isEqualByComparingTo("1200")
+        assertThat(group.percentage).isEqualByComparingTo("100")
+        assertThat(group.leftOut.map { it.code }).containsExactly("MISSING")
+        val (partly, known) = netWorth.portfolios
+        assertThat(partly.value).isEqualByComparingTo("900")
+        assertThat(partly.percentage).isEqualByComparingTo("75")
+        assertThat(listOf(partly.gainOnDay, partly.gainOnDayPercent)).containsOnlyNulls()
+        assertThat(partly.leftOut.map { it.code }).containsExactly("MISSING")
         assertThat(known.value).isEqualByComparingTo("300")
-        assertThat(known.percentage).isNull()
+        assertThat(known.percentage).isEqualByComparingTo("25")
+        assertThat(known.leftOut).isEmpty()
     }
+
+    private fun inPortfolio(
+        holder: Portfolio,
+        units: String
+    ) = PortfolioBreakdown(holder.id, holder.code, holder.name, BigDecimal(units))
 
     @Test
     fun `should not know the change on day without the price before, but know the value`() {
@@ -179,7 +248,7 @@ class UnknownFiguresTest {
             valued(
                 priceOfPriced,
                 TestHelpers.createTestMarketData(house, BigDecimal("90")),
-                other = holding(house, "5", "500")
+                holdings = listOf(holding(priced, "10", "1000"), holding(house, "5", "500"))
             )
 
         assertThat(valued.totals.getValue(Position.In.PORTFOLIO).gainOnDay).isEqualByComparingTo("100")
@@ -187,12 +256,11 @@ class UnknownFiguresTest {
 
     private fun valued(
         vararg prices: MarketData,
-        other: Position = holding(missing, "5", "500")
+        holdings: List<Position> = listOf(holding(priced, "10", "1000"), holding(missing, "5", "500"))
     ): Positions {
         val priceService =
             mock<PriceService> { on { getPrices(any(), any()) } doReturn PriceResponse(prices.toList()) }
         val gains = Gains()
-        val holdings = listOf(holding(priced, "10", "1000"), other)
         return PositionValuationService(
             marketValue = MarketValue(gains),
             gains = gains,

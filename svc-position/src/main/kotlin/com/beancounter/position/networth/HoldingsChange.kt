@@ -11,6 +11,7 @@ import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.knownIn
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import org.slf4j.LoggerFactory
@@ -38,8 +39,8 @@ class HoldingsChange(
      * close then in the asset's own currency, converted at the FX rate then, against today's
      * close in PORTFOLIO terms. The figure carries the period's FX move as well as the price
      * move. A holding with no close then (listed since, or never priced) moves nothing.
-     * Null when unknown: [asAt] is not a date, a read failed, or a holding came
-     * back without a price.
+     * One without a value now is left out. Null when unknown: [asAt] is not a date, a read failed, or
+     * no holding has a price.
      * A secondary figure never fails the headline.
      */
     fun of(
@@ -58,12 +59,16 @@ class HoldingsChange(
     ): YearChange? {
         val yearAgo = dateOf(asAt)?.minusYears(1) ?: return null
         val inception =
-            positions.positions.values
+            positions
+                .counted()
                 .mapNotNull { it.dateValues.firstTransaction }
                 .minOrNull()
                 ?.takeIf { it.isAfter(yearAgo) }
         return changeSince(positions, inception ?: yearAgo)?.let { YearChange(it, sinceInception = inception != null) }
     }
+
+    /** What the net worth counts, so that the change is of the same holdings. */
+    private fun Positions.counted() = positions.values.knownIn(Position.In.PORTFOLIO).counted
 
     /** [asAt] as a date; null, logged, when it is not one. */
     private fun dateOf(asAt: String): LocalDate? =
@@ -75,10 +80,8 @@ class HoldingsChange(
         positions: Positions,
         since: LocalDate
     ): BigDecimal? {
-        val holdings = positions.positions.values
-        val priced = holdings.mapNotNull(::pricedHolding)
-        val allKnown = holdings.all { it.moneyValues[Position.In.PORTFOLIO]?.marketValue != null }
-        return if (priced.isEmpty() || !allKnown) null else change(priced, since)
+        val priced = positions.counted().mapNotNull(::pricedHolding)
+        return if (priced.isEmpty()) null else change(priced, since)
     }
 
     private fun change(

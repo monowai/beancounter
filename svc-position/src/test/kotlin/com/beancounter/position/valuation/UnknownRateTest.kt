@@ -2,6 +2,8 @@ package com.beancounter.position.valuation
 
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.GroupByPreference
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
@@ -20,7 +22,7 @@ import java.time.LocalDate
 
 /**
  * An exchange rate that is not known makes what needs it unknown, never one: the views the rate leads
- * to, and their totals. The view in the holding's own currency is answered as usual.
+ * to. A holding with no value for want of today's rate is left out of their totals. The view in the holding's own currency is answered as usual.
  *
  * SHARES are bought for 1,000 USD in an NZD portfolio, and are worth 1,200 USD.
  */
@@ -67,8 +69,31 @@ class UnknownRateTest {
             .containsOnlyNulls()
         with(inNzd.priceData) { assertThat(listOf(open, high, low, close, previousClose, change)).containsOnlyNulls() }
         assertThat(inNzd.costValue).isEqualByComparingTo("1500")
-        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).marketValue).isNull()
-        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).purchases).isEqualByComparingTo("1500")
+    }
+
+    @Test
+    fun `should total and have the return of the holdings that have a rate, in each view its own`() {
+        val local = Asset(code = "LOCAL", id = "LOCAL", name = "Local", market = Market("NZX", currencyId = NZD.code))
+        val foreign = trn(TrnType.BUY, "1000", "1.50")
+        val bought = trn(TrnType.BUY, "800", "1").copy(asset = local, tradeCurrency = NZD)
+        val prices = mapOf(shares to "120", local to "100")
+
+        val valued = valued(portfolio, listOf(foreign, bought), prices, emptyMap())
+        val alone = valued(portfolio, listOf(bought), prices, emptyMap())
+
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(total.marketValue).isEqualByComparingTo("1000")
+        assertThat(total.purchases).isEqualByComparingTo("800")
+        assertThat(total.gain).isEqualByComparingTo("200")
+        assertThat(total.irr).isNotNull().isEqualTo(alone.totals.getValue(Position.In.PORTFOLIO).irr)
+        assertThat(total.leftOut)
+            .containsExactly(LeftOut(shares.id, shares.code, shares.name, LeftOut.Reason.NO_RATE))
+        val byCurrency =
+            valued.groupReturns
+                .getValue(GroupByPreference.ASSET_CLASS)
+                .values
+                .single()
+        assertThat(byCurrency[Position.In.PORTFOLIO]).isEqualTo(total.irr)
     }
 
     @Test

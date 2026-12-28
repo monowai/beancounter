@@ -1,6 +1,7 @@
 package com.beancounter.position.networth
 
 import com.beancounter.auth.TokenService
+import com.beancounter.client.Assets
 import com.beancounter.client.FxService
 import com.beancounter.client.services.PriceService
 import com.beancounter.common.contracts.FxPairResults
@@ -16,6 +17,7 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
@@ -72,6 +74,9 @@ class NetWorthServiceTest {
     @Mock
     private lateinit var priceService: PriceService
 
+    @Mock
+    private lateinit var assets: Assets
+
     private lateinit var netWorthService: NetWorthService
 
     private val usd = Currency("USD")
@@ -86,7 +91,8 @@ class NetWorthServiceTest {
                 assetConfigClient,
                 fxService,
                 tokenService,
-                HoldingsChange(priceService, fxService, tokenService, DateUtils())
+                HoldingsChange(priceService, fxService, tokenService, DateUtils()),
+                assets
             )
     }
 
@@ -275,7 +281,7 @@ class NetWorthServiceTest {
     }
 
     @Test
-    fun `should leave unknown only what needs an fx rate that is missing`() {
+    fun `should count what has an fx rate and name the account that has none`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "700")
         val positions = positions(portfolio, "SGD", totalMarketValue = "700")
         stubAggregated(listOf(portfolio), positions, "SGD")
@@ -283,14 +289,18 @@ class NetWorthServiceTest {
             listOf(config("thb-policy", "THB", SubAccountDto(code = "POL", balance = BigDecimal("500"))))
         )
         stubRates(emptyMap())
+        val policy = TestHelpers.createTestAsset("THB-POLICY", "PRIVATE").copy(id = "thb-policy")
+        whenever(assets.find("thb-policy")).thenReturn(policy)
 
         val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
 
-        assertThat(listOf(netWorth.standaloneCompositeValue, netWorth.totalValue)).containsOnlyNulls()
+        assertThat(netWorth.standaloneCompositeValue).isNull()
+        assertThat(netWorth.totalValue).isEqualByComparingTo("700")
+        assertThat(netWorth.leftOut).containsExactly(LeftOut.of(policy, LeftOut.Reason.NO_RATE))
         assertThat(netWorth.holdingsValue).isEqualByComparingTo("700")
         assertThat(netWorth.healthcareReserve).isEqualByComparingTo("0")
         assertThat(netWorth.portfolios.single().value).isEqualByComparingTo("700")
-        assertThat(netWorth.portfolios.single().percentage).isNull()
+        assertThat(netWorth.portfolios.single().percentage).isEqualByComparingTo("100")
     }
 
     @Test

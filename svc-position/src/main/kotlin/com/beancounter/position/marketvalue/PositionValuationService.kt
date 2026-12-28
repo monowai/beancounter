@@ -12,11 +12,11 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.Totals
+import com.beancounter.common.model.knownIn
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
 import com.beancounter.position.valuation.gainOnDay
@@ -85,25 +85,7 @@ class PositionValuationService(
             }
 
         val tradeCurrency = tradeCurrency(positions)
-        val baseTotals = Totals(positions.portfolio.base)
-        val pfTotals = Totals(positions.portfolio.currency)
-        val tradeTotals = Totals(tradeCurrency)
-
-        positions.setTotal(
-            Position.In.BASE,
-            baseTotals
-        )
-        positions.setTotal(
-            Position.In.PORTFOLIO,
-            pfTotals
-        )
-        positions.setTotal(
-            Position.In.TRADE,
-            tradeTotals
-        )
-
-        positions.unpriced = positions.heldWithoutPrice(priceResponse)
-        positions.forgetValues(positions.unpriced)
+        positions.forgetValues(positions.heldWithoutPrice(priceResponse))
         // Calculate market values only if we have prices
         // For sold-out positions (zero quantity), prices are filtered out but we still need
         // to calculate gains from realized gains and historical cash flows
@@ -120,7 +102,13 @@ class PositionValuationService(
         // (e.g., closed positions where quantity = 0)
         calculateGainsForAllPositions(positions)
 
-        marketTotals(positions)
+        positions.setTotal(Position.In.BASE, total(positions, Position.In.BASE, positions.portfolio.base))
+        positions.setTotal(Position.In.PORTFOLIO, total(positions, Position.In.PORTFOLIO, positions.portfolio.currency))
+        // TRADE totals can mix trade currencies, so they carry no change on day.
+        positions.setTotal(
+            Position.In.TRADE,
+            total(positions, Position.In.TRADE, tradeCurrency).copy(gainOnDay = BigDecimal.ZERO)
+        )
         weightsAndGains(positions)
         totalReturns(positions)
         classify(positions, classifications)
@@ -198,35 +186,45 @@ class PositionValuationService(
         }
     }
 
-    /** Each total's value and change on day: every holding's in its view, summed. */
-    private fun marketTotals(positions: Positions) {
+    /** What [positions] come to in [view], which is in [currency]. */
+    private fun total(
+        positions: Positions,
+        view: Position.In,
+        currency: Currency
+    ): Totals {
         val holdings = positions.positions.values
-        Position.In.entries.forEach { view ->
-            val totals = positions.totalsFor(view)
-            totals.marketValue = holdings.map { it.getMoneyValues(view, totals.currency).marketValue }.sumKnown()
-            // TRADE totals can mix trade currencies, so they carry no change on day.
-            if (view != Position.In.TRADE) {
-                totals.gainOnDay = positions.gainOnDay(view)
+        holdings.forEach { it.getMoneyValues(view, currency) }
+        val (cash, investments) =
+            holdings.partition { cashUtils.isCash(it.asset) }.let { (cash, others) ->
+                cash.knownIn(view) to others.knownIn(view)
             }
-        }
+        val all = holdings.knownIn(view)
+        return Totals(
+            currency,
+            marketValue = all.total,
+            purchases = investments.sum { it.getMoneyValues(view).purchases },
+            sales = investments.sum { it.getMoneyValues(view).sales },
+            cash = cash.total,
+            income = investments.sum { it.getMoneyValues(view).dividends },
+            gain = investments.sum { it.getMoneyValues(view).totalGain },
+            gainOnDay = positions.gainOnDay(view),
+            leftOut = all.leftOut
+        )
     }
 
     private fun weightsAndGains(positions: Positions) {
         val baseTotals = positions.totalsFor(Position.In.BASE)
-        val refTotals = positions.totalsFor(Position.In.PORTFOLIO)
-        val tradeTotals = positions.totalsFor(Position.In.TRADE)
         val asAtDate = dateUtils.getDate(positions.asAt)
 
-        val totalsGroup = TotalsGroup(tradeTotals, baseTotals, refTotals)
         for (position in positions.positions.values) {
             val positionContext = PositionContext(position, positions, asAtDate)
-            processPositionWeightsAndGains(positionContext, totalsGroup)
+            processPositionWeightsAndGains(positionContext, baseTotals)
         }
     }
 
     private fun processPositionWeightsAndGains(
         positionContext: PositionContext,
-        totalsGroup: TotalsGroup
+        baseTotals: Totals
     ) {
         val tradeMoneyValues = calculationSupport.calculateTradeMoneyValues(positionContext.position)
         val baseMoneyValues =
@@ -241,34 +239,31 @@ class PositionValuationService(
             )
 
         val moneyValuesGroup = MoneyValuesGroup(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues)
-        calculationSupport.assignWeights(moneyValuesGroup, totalsGroup.baseTotals)
+        calculationSupport.assignWeights(moneyValuesGroup, baseTotals)
 
         if (!cashUtils.isCash(positionContext.position.asset)) {
-            processNonCashPosition(positionContext, totalsGroup, moneyValuesGroup)
-        } else {
-            calculationSupport.updateCashTotals(totalsGroup, moneyValuesGroup)
+            processNonCashPosition(positionContext, moneyValuesGroup)
         }
     }
 
     private fun processNonCashPosition(
         positionContext: PositionContext,
-        totalsGroup: TotalsGroup,
         moneyValuesGroup: MoneyValuesGroup
     ) {
         val position = positionContext.position
         val irrs = mutableMapOf<String, HoldingIrr>()
         listOf(
-            Triple(Position.In.TRADE, moneyValuesGroup.tradeMoneyValues, totalsGroup.tradeTotals),
-            Triple(Position.In.BASE, moneyValuesGroup.baseMoneyValues, totalsGroup.baseTotals),
-            Triple(Position.In.PORTFOLIO, moneyValuesGroup.portfolioMoneyValues, totalsGroup.refTotals)
-        ).forEach { (bucket, moneyValues, totals) ->
+            Position.In.TRADE to moneyValuesGroup.tradeMoneyValues,
+            Position.In.BASE to moneyValuesGroup.baseMoneyValues,
+            Position.In.PORTFOLIO to moneyValuesGroup.portfolioMoneyValues
+        ).forEach { (bucket, moneyValues) ->
             val roi = calculationSupport.calculateRoi(moneyValues)
             val irr =
                 irrs.getOrPut(position.getMoneyValues(bucket).currency.code) {
                     holdingIrr(position, bucket, moneyValues, positionContext.asAtDate)
                 }
             moneyValues.lifetimeIrr = irr.lifetime
-            calculationSupport.updateTotals(totals, moneyValues, roi, irr.current)
+            calculationSupport.recordReturns(moneyValues, roi, irr.current)
         }
     }
 

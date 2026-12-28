@@ -152,58 +152,12 @@ class PositionCalculationSupportTest {
     }
 
     @Test
-    fun `should update totals correctly`() {
-        // Given
-        val totals = Totals(USD)
-        val moneyValues =
-            MoneyValues(USD).apply {
-                purchases = BigDecimal("100.00")
-                sales = BigDecimal("50.00")
-                dividends = BigDecimal("10.00")
-                totalGain = BigDecimal("60.00")
-            }
-        val roi = BigDecimal("0.15")
-        val irr = BigDecimal("0.12")
+    fun `should record the returns of a holding`() {
+        val moneyValues = MoneyValues(USD)
 
-        // When
-        calculationSupport.updateTotals(totals, moneyValues, roi, irr)
+        calculationSupport.recordReturns(moneyValues, BigDecimal("0.15"), BigDecimal("0.12"))
 
-        // Then
-        assertThat(moneyValues.roi).isEqualTo(roi)
-        assertThat(moneyValues.irr).isEqualTo(irr)
-        assertThat(totals.purchases).isEqualTo(BigDecimal("100.00"))
-        assertThat(totals.sales).isEqualTo(BigDecimal("50.00"))
-        assertThat(totals.income).isEqualTo(BigDecimal("10.00"))
-        assertThat(totals.gain).isEqualTo(BigDecimal("60.00"))
-    }
-
-    @Test
-    fun `should update cash totals correctly`() {
-        // Given
-        val tradeTotals = Totals(USD)
-        val baseTotals = Totals(USD)
-        val refTotals = Totals(USD)
-        val tradeMoneyValues =
-            MoneyValues(USD).apply {
-                marketValue = BigDecimal("100.00")
-            }
-        val baseMoneyValues =
-            MoneyValues(USD).apply {
-                marketValue = BigDecimal("200.00")
-            }
-        val portfolioMoneyValues =
-            MoneyValues(USD).apply {
-                marketValue = BigDecimal("150.00")
-            }
-
-        // When
-        val totalsGroup = TotalsGroup(tradeTotals, baseTotals, refTotals)
-        val moneyValuesGroup = MoneyValuesGroup(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues)
-        calculationSupport.updateCashTotals(totalsGroup, moneyValuesGroup)
-
-        // Then
-        assertThat(tradeTotals.cash).isEqualTo(BigDecimal("100.00"))
-        assertThat(baseTotals.cash).isEqualTo(BigDecimal("200.00"))
-        assertThat(refTotals.cash).isEqualTo(BigDecimal("150.00"))
+        assertThat(moneyValues.roi).isEqualByComparingTo("0.15")
+        assertThat(moneyValues.irr).isEqualByComparingTo("0.12")
     }
 }

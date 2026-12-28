@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.knownIn
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
@@ -56,6 +57,9 @@ data class ScrubbedPortfolio(
  *
  * `dayChangePercent` is the whole book's move today (0.012 = +1.2%): a ratio,
  * so no balance reaches the LLM.
+ *
+ * `leftOut` names the assets whose value is not known: `overallIrr`, `dayChangePercent` and the weights
+ * are of the others.
  */
 data class ScrubbedPositionResponse(
     val portfolioCode: String,
@@ -66,7 +70,8 @@ data class ScrubbedPositionResponse(
     val overallIrr: Double?,
     val dayChangePercent: Double?,
     val cols: List<String> = COLS,
-    val rows: List<List<Any?>>
+    val rows: List<List<Any?>>,
+    val leftOut: List<String> = emptyList()
 ) {
     companion object {
         val COLS: List<String> =
@@ -137,20 +142,29 @@ class ResponseScrubber {
                     ?.toNullableDouble(),
             dayChangePercent = dayChangePercent(positions),
             cols = if (includeClosed) baseCols + ScrubbedPositionResponse.CLOSED_COL else baseCols,
-            rows = rows
+            rows = rows,
+            leftOut =
+                positions.positions.values
+                    .knownIn(Position.In.PORTFOLIO)
+                    .leftOut
+                    .map { it.code }
         )
     }
 
     /**
      * The whole book's move today as a decimal: the day's gain over yesterday's
      * value, in the PORTFOLIO bucket. A position only contributes a gain when
-     * its price moved. Null when nothing moved, there is no value to measure or a value is not known.
+     * its price moved. A holding without a value is left out. Null when nothing moved,
+     * or there is no value to measure.
      */
     private fun dayChangePercent(positions: Positions): Double? {
-        val buckets = positions.positions.values.mapNotNull { it.moneyValues[Position.In.PORTFOLIO] }
-        val moved = buckets.filter { it.priceData.changePercent?.signum() != 0 }
+        val known = positions.positions.values.knownIn(Position.In.PORTFOLIO)
+        val moved =
+            known.counted
+                .map { it.getMoneyValues(Position.In.PORTFOLIO) }
+                .filter { it.priceData.changePercent?.signum() != 0 }
         val gain = moved.map { it.gainOnDay }.sumKnown()
-        val yesterday = buckets.map { it.marketValue }.sumKnown() minusKnown gain
+        val yesterday = known.total minusKnown gain
         return bothKnown(gain, yesterday?.takeIf { moved.isNotEmpty() && it.signum() != 0 }) { change, from ->
             change.divide(from, DAY_CHANGE_SCALE, RoundingMode.HALF_UP).toDouble()
         }

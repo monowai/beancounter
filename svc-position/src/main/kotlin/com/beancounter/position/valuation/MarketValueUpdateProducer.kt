@@ -29,7 +29,7 @@ class MarketValueUpdateProducer(
 
     /**
      * Publishes [valued]'s market value when it is today's valuation; a historical
-     * one is never published, nor one with a holding no price was found for: the value
+     * one is never published, nor one that leaves out a holding: the value
      * stored before stays, with its date. Only a single portfolio's closing valuation,
      * built from its own transactions, reaches here: an aggregate belongs to no
      * portfolio, a live (delayed-quote) valuation is display only, and positions sent
@@ -42,12 +42,9 @@ class MarketValueUpdateProducer(
         val base = valued.totals[Position.In.BASE]
         // Without totals nothing is held, which is worth nothing.
         val marketValue = if (base == null) BigDecimal.ZERO else base.marketValue
-        if (marketValue == null || valued.unpriced.isNotEmpty()) {
-            log.warn(
-                "Market value of portfolio {} not updated, no price for: {}",
-                valued.portfolio.code,
-                valued.unpriced.map { it.code }
-            )
+        val leftOut = base?.leftOut.orEmpty()
+        if (marketValue == null || leftOut.isNotEmpty()) {
+            log.warn("Market value of portfolio {} not updated, not known: {}", valued.portfolio.code, leftOut)
             return
         }
         // Best effort, like the send: a payload that cannot be built never fails the valuation.

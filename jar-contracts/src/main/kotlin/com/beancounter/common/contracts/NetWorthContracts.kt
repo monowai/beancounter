@@ -1,5 +1,6 @@
 package com.beancounter.common.contracts
 
+import com.beancounter.common.model.LeftOut
 import java.math.BigDecimal
 
 /**
@@ -11,7 +12,8 @@ import java.math.BigDecimal
  * [healthcareReserve] is an informational subset (CPF MA style statutory
  * balances) and is NOT added — a held composite parent already carries it.
  *
- * A figure is null when a holding or a rate it needs is not known: a total never leaves one out.
+ * A holding or account whose value is not known is in none of the totals and is named in [leftOut]. A total
+ * is null when all that it would add up is left out.
  */
 data class NetWorth(
     val asAt: String,
@@ -66,28 +68,35 @@ data class NetWorth(
     /** Liquidity-group breakdown of held positions, sorted by value descending. */
     val classificationBreakdown: List<NetWorthClassification> = emptyList(),
     /** Per-portfolio rows in resolution order; the client sorts. */
-    val portfolios: List<NetWorthPortfolio> = emptyList()
+    val portfolios: List<NetWorthPortfolio> = emptyList(),
+    /** What [totalValue], [holdingsValue], [standaloneCompositeValue] and the changes do not count. */
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 data class NetWorthClassification(
     val classification: String,
     val value: BigDecimal?,
-    val percentage: BigDecimal?
+    val percentage: BigDecimal?,
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 data class NetWorthPortfolio(
     val id: String,
     val code: String,
     val name: String,
-    /** Null while the portfolio holds something whose value is not known. */
+    /** What is known of it, without what [leftOut] names. */
     val value: BigDecimal?,
     val percentage: BigDecimal?,
     /** Null when it has none: never valued, or no money went in. */
     val irr: BigDecimal?,
-    /** Change on day at the portfolio's last valuation, in the target currency. */
+    /**
+     * Change on day at the portfolio's last valuation, in the target currency. Null while something is left
+     * out: that change is of the whole portfolio.
+     */
     val gainOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [gainOnDay] against the portfolio's previous value, in percentage points. */
-    val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO
+    val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO,
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 data class NetWorthResponse(

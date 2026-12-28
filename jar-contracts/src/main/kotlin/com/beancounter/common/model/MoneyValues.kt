@@ -50,7 +50,7 @@ data class MoneyValues(
     @get:Money
     var earmarked: BigDecimal? = BigDecimal.ZERO
 
-    /** Share of the portfolio's value, as a ratio. Null when any holding's value is not known. */
+    /** Share of the portfolio's known value, as a ratio. Null when [marketValue] is not known. */
     var weight: BigDecimal? = BigDecimal.ZERO
     var irr: BigDecimal? = null
 

@@ -2,16 +2,19 @@ package com.beancounter.position.valuation
 
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
-import com.beancounter.common.utils.sumKnown
+import com.beancounter.common.model.knownIn
+import com.beancounter.common.utils.CashUtils
 import java.math.BigDecimal
 
+private val cashUtils = CashUtils()
+
 /**
- * The change on day of every position in [bucket], summed. Null when a holding's is not known;
- * cash and what is sold add zero. The one definition behind the published portfolio figure and the net-worth
- * headline.
+ * The change on day of every holding in [bucket], summed, without those whose value is not known; cash has
+ * none. Null when that of a holding that counts is not known. The one definition behind the published
+ * portfolio figure and the net-worth headline.
  */
 fun Positions.gainOnDay(bucket: Position.In): BigDecimal? =
     positions.values
-        .mapNotNull { it.moneyValues[bucket] }
-        .map { it.gainOnDay }
-        .sumKnown()
+        .filterNot { cashUtils.isCash(it.asset) }
+        .knownIn(bucket)
+        .sumOfHeld { it.getMoneyValues(bucket).gainOnDay }

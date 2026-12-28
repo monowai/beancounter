@@ -87,10 +87,6 @@ class Positions(
     @JsonIgnore
     var flowsOnDay: DayFlows = DayFlows.NONE
 
-    /** The held assets no price was found for, set by valuation: what needs their value is null. */
-    @JsonIgnore
-    var unpriced: List<Asset> = emptyList()
-
     var isMixedCurrencies = false
 
     @JsonIgnore

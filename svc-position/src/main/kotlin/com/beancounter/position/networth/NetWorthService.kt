@@ -1,6 +1,7 @@
 package com.beancounter.position.networth
 
 import com.beancounter.auth.TokenService
+import com.beancounter.client.Assets
 import com.beancounter.client.FxService
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.NetWorth
@@ -9,9 +10,15 @@ import com.beancounter.common.contracts.NetWorthPortfolio
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.KnownPart
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Totals
+import com.beancounter.common.model.known
+import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.merged
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.changePercent
@@ -30,6 +37,7 @@ import kotlinx.coroutines.async
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 
 /**
@@ -44,7 +52,7 @@ import java.math.RoundingMode
  *   so adding them again would double count.
  * - healthcareReserve: every MA sub-account balance, reported but not added.
  * - FX: one request per call carrying every distinct (source → target) pair;
- *   a missing rate fails fast rather than silently applying 1.0.
+ *   an account whose currency has no rate is left out and named, never counted at 1.0.
  * - weekChange / monthChange / yearChange: see [HoldingsChange].
  * - flowsInOnDay / flowsOutOnDay / flowsOnDay: today's external cash flows, read by
  *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate.
@@ -55,7 +63,8 @@ class NetWorthService(
     private val assetConfigClient: AssetConfigClient,
     private val fxService: FxService,
     private val tokenService: TokenService,
-    private val holdingsChange: HoldingsChange
+    private val holdingsChange: HoldingsChange,
+    private val assets: Assets
 ) {
     fun calculate(
         portfolios: Collection<Portfolio>,
@@ -76,22 +85,21 @@ class NetWorthService(
                 positions.totals[Position.In.PORTFOLIO]?.let { add(it.currency.code) }
                 portfolios.forEach { add(it.base.code) }
                 if (!positions.flowsOnDay.isZero()) add(positions.portfolio.currency.code)
-                addAll(composite.standalone.keys)
+                composite.standalone.forEach { add(it.currency) }
                 addAll(composite.reserve.keys)
             }
         val rates = rates(sourceCurrencies, target, asAt)
 
-        val holdingsTotals = positions.totals[Position.In.PORTFOLIO]
+        val holdingsTotals = positions.totals[Position.In.PORTFOLIO] ?: Totals(positions.portfolio.currency)
         val holdingsValue =
-            if (holdingsTotals == null) {
-                BigDecimal.ZERO
-            } else {
-                holdingsTotals.marketValue convertedAt rates[holdingsTotals.currency.code]
-            }
-        val standaloneCompositeValue = convert(composite.standalone, rates)?.let(::money)
+            (holdingsTotals.marketValue convertedAt rates[holdingsTotals.currency.code])?.let(::money)
+        val standalone =
+            KnownPart(composite.standalone, { it.balance convertedAt rates[it.currency] }, ::withoutRate)
+        val standaloneCompositeValue = standalone.total?.let(::money)
         val healthcareReserve = convert(composite.reserve, rates)?.let(::money)
+        val leftOut = (holdingsTotals.leftOut + standalone.leftOut).merged()
         // Sum the rounded components so totalValue always reconciles with what is returned.
-        val totalValue = holdingsValue?.let(::money) plusKnown standaloneCompositeValue
+        val totalValue = listOf(holdingsValue, standaloneCompositeValue).knownTotal(leftOut)
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
         val changes = periodChanges(positions, asAt)
         val weekChangeAmount = changes.week?.let(::money)
@@ -103,7 +111,7 @@ class NetWorthService(
             asAt = asAt,
             currency = target,
             totalValue = totalValue,
-            holdingsValue = holdingsValue?.let(::money),
+            holdingsValue = holdingsValue,
             standaloneCompositeValue = standaloneCompositeValue,
             healthcareReserve = healthcareReserve,
             gainOnDay = gainOnDay,
@@ -120,7 +128,8 @@ class NetWorthService(
             yearChangeSinceInception = changes.year?.sinceInception ?: false,
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
-            portfolios = portfolioRows(portfolios, rates, totalValue, portfoliosNotValued(positions))
+            portfolios = portfolios.map { row(it, positions, rates[it.base.code], totalValue) },
+            leftOut = leftOut
         )
     }
 
@@ -175,7 +184,7 @@ class NetWorthService(
      * whose parent asset no selected portfolio holds.
      */
     private class CompositeTotals(
-        val standalone: Map<String, BigDecimal>,
+        val standalone: List<StandaloneAccount>,
         val reserve: Map<String, BigDecimal>
     ) {
         companion object {
@@ -183,7 +192,7 @@ class NetWorthService(
                 configs: List<PrivateAssetConfigDto>,
                 heldAssetIds: Set<String>
             ): CompositeTotals {
-                val standalone = mutableMapOf<String, BigDecimal>()
+                val standalone = mutableListOf<StandaloneAccount>()
                 val reserve = mutableMapOf<String, BigDecimal>()
                 for (config in configs) {
                     if (config.subAccounts.isEmpty()) continue
@@ -201,7 +210,7 @@ class NetWorthService(
                         reserve.merge(currency, reserveBalance, BigDecimal::add)
                     }
                     if (nonReserveBalance.signum() > 0 && config.assetId !in heldAssetIds) {
-                        standalone.merge(currency, nonReserveBalance, BigDecimal::add)
+                        standalone += StandaloneAccount(config.assetId, currency, nonReserveBalance)
                     }
                 }
                 return CompositeTotals(standalone, reserve)
@@ -257,50 +266,49 @@ class NetWorthService(
         val byGroup =
             positions.positions.values
                 .groupBy { liquidityGroup(it.asset.effectiveReportCategory) }
-                .mapValues { (_, holdings) ->
-                    holdings.mapNotNull { it.moneyValues[Position.In.PORTFOLIO] }.map { it.marketValue }.sumKnown()
-                }
-        val total = byGroup.values.sumKnown()
+                .mapValues { (_, holdings) -> holdings.knownIn(Position.In.PORTFOLIO) }
+        val total = byGroup.values.mapNotNull { it.total }.sumKnown()
         return byGroup.entries
-            .sortedByDescending { it.value }
-            .map { (group, value) ->
+            .sortedByDescending { it.value.total }
+            .map { (group, known) ->
+                val value = known.total
                 NetWorthClassification(
                     classification = group,
                     value = value?.let(::money),
-                    percentage = bothKnown(value, total, ::shareOf)
+                    percentage = bothKnown(value, total, ::shareOf),
+                    leftOut = known.leftOut
                 )
             }
     }
 
-    /** The portfolios holding something whose value is not known: what they are worth is not either. */
-    private fun portfoliosNotValued(positions: Positions): Set<String> =
-        positions.positions.values
-            .filter { it.moneyValues[Position.In.PORTFOLIO]?.marketValue == null }
-            .flatMap { holding -> holding.portfolioBreakdown.map { it.portfolioId } }
-            .toSet()
+    /** [account], whose currency has no rate, as the asset it is kept on. */
+    private fun withoutRate(account: StandaloneAccount): LeftOut =
+        LeftOut.of(assets.find(account.assetId), LeftOut.Reason.NO_RATE)
 
-    private fun portfolioRows(
-        portfolios: Collection<Portfolio>,
-        rates: Map<String, BigDecimal>,
-        totalValue: BigDecimal?,
-        notValued: Set<String>
-    ): List<NetWorthPortfolio> =
-        portfolios.map { portfolio ->
-            val rate = rates[portfolio.base.code]
-            val value = portfolio.marketValue.takeUnless { portfolio.id in notValued } convertedAt rate
-            // Null until the portfolio's first valuation: no change to report.
-            val gainOnDay = ((portfolio.gainOnDay ?: BigDecimal.ZERO) convertedAt rate)?.let(::money)
-            NetWorthPortfolio(
-                id = portfolio.id,
-                code = portfolio.code,
-                name = portfolio.name,
-                value = value?.let(::money),
-                percentage = bothKnown(value, totalValue, ::shareOf),
-                irr = portfolio.irr,
-                gainOnDay = gainOnDay,
-                gainOnDayPercent = bothKnown(gainOnDay, value?.let(::money), ::changePercent)
-            )
-        }
+    private fun row(
+        portfolio: Portfolio,
+        positions: Positions,
+        rate: BigDecimal?,
+        totalValue: BigDecimal?
+    ): NetWorthPortfolio {
+        val part = positions.partOf(portfolio)
+        val isComplete = part.leftOut.isEmpty()
+        val value = if (isComplete) portfolio.marketValue convertedAt rate else part.total
+        // Null until the portfolio's first valuation: no change to report.
+        val gainOnDay =
+            ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { isComplete } convertedAt rate)?.let(::money)
+        return NetWorthPortfolio(
+            id = portfolio.id,
+            code = portfolio.code,
+            name = portfolio.name,
+            value = value?.let(::money),
+            percentage = bothKnown(value, totalValue, ::shareOf),
+            irr = portfolio.irr,
+            gainOnDay = gainOnDay,
+            gainOnDayPercent = bothKnown(gainOnDay, value?.let(::money), ::changePercent),
+            leftOut = part.leftOut
+        )
+    }
 
     private fun money(value: BigDecimal): BigDecimal = value.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
 
@@ -338,3 +346,36 @@ class NetWorthService(
 }
 
 private fun sum(values: Collection<BigDecimal>): BigDecimal = values.fold(BigDecimal.ZERO, BigDecimal::add)
+
+/** The balance of a composite config whose parent asset no selected portfolio holds. */
+private class StandaloneAccount(
+    val assetId: String,
+    val currency: String,
+    val balance: BigDecimal
+)
+
+/** The sum of the known ones. Null when something is left out and what is known comes to nothing. */
+private fun List<BigDecimal?>.knownTotal(leftOut: List<LeftOut>): BigDecimal? {
+    val known = filterNotNull()
+    return if (leftOut.isNotEmpty() && known.all { it.signum() == 0 }) null else known.sumKnown()
+}
+
+/** [portfolio]'s share, by the units it holds, of each holding of these positions. */
+private fun Positions.partOf(portfolio: Portfolio): KnownPart<Pair<Position, BigDecimal?>> =
+    positions.values
+        .flatMap { holding ->
+            holding.portfolioBreakdown
+                .filter { it.portfolioId == portfolio.id }
+                .map { holding to holding.valueOf(it.quantity) }
+        }.known()
+
+/** What [units] of the holding are worth. Portfolios that cancel out hold none together: then by the price. */
+private fun Position.valueOf(units: BigDecimal): BigDecimal? {
+    val values = getMoneyValues(Position.In.PORTFOLIO)
+    val held = quantityValues.getTotal()
+    return if (held.signum() == 0) {
+        values.priceData.close?.multiply(units)
+    } else {
+        values.marketValue?.multiply(units)?.divide(held, MathContext.DECIMAL128)
+    }
+}

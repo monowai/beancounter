@@ -7,8 +7,9 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import java.math.BigDecimal
 
 /**
- * What the holdings come to in [currency]. A figure is null when a holding's part in it is not known:
- * a total never leaves a holding out.
+ * What the holdings come to in [currency]. One whose value is not known is in none of the figures and is
+ * named in [leftOut]. A figure is null when all that is held is left out, or when a holding that counts has
+ * an unknown part in it, such as a cost nobody stated.
  */
 data class Totals(
     val currency: Currency,
@@ -27,7 +28,8 @@ data class Totals(
     var irr: BigDecimal? = null,
     /** Change on day across every position, in [currency]; zero in the TRADE view, which can mix currencies. */
     @get:Money
-    var gainOnDay: BigDecimal? = BigDecimal.ZERO
+    var gainOnDay: BigDecimal? = BigDecimal.ZERO,
+    var leftOut: List<LeftOut> = emptyList()
 ) {
     /** [gainOnDay] against the value before it, in percentage points. */
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)

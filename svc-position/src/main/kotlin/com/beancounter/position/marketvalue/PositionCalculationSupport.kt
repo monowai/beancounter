@@ -7,19 +7,9 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.PercentUtils
 import com.beancounter.common.utils.bothKnown
-import com.beancounter.common.utils.plusKnown
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
-
-/**
- * Data class to group totals for different currency contexts.
- */
-data class TotalsGroup(
-    val tradeTotals: Totals,
-    val baseTotals: Totals,
-    val refTotals: Totals
-)
 
 /**
  * Data class to group money values for different currency contexts.
@@ -117,36 +107,13 @@ class PositionCalculationSupport {
         return roiCalculator.calculateROI(moneyValues)
     }
 
-    /**
-     * Updates totals with money values, ROI, and IRR.
-     */
-    fun updateTotals(
-        totals: Totals,
+    /** Records a holding's [roi] and [irr] in one view. */
+    fun recordReturns(
         moneyValues: MoneyValues,
         roi: BigDecimal?,
         irr: BigDecimal?
     ) {
         moneyValues.roi = roi
         moneyValues.irr = irr
-        totals.purchases = totals.purchases plusKnown moneyValues.purchases
-        totals.sales = totals.sales plusKnown moneyValues.sales
-        totals.income = totals.income plusKnown moneyValues.dividends
-        totals.gain = totals.gain plusKnown moneyValues.totalGain
-    }
-
-    /**
-     * Updates cash totals for all currency types.
-     */
-    fun updateCashTotals(
-        totalsGroup: TotalsGroup,
-        moneyValuesGroup: MoneyValuesGroup
-    ) {
-        totalsGroup.tradeTotals.addCash(moneyValuesGroup.tradeMoneyValues)
-        totalsGroup.baseTotals.addCash(moneyValuesGroup.baseMoneyValues)
-        totalsGroup.refTotals.addCash(moneyValuesGroup.portfolioMoneyValues)
-    }
-
-    private fun Totals.addCash(moneyValues: MoneyValues) {
-        cash = cash plusKnown moneyValues.marketValue
     }
 }

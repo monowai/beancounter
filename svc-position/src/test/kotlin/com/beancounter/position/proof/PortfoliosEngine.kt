@@ -1,7 +1,10 @@
 package com.beancounter.position.proof
 
 import com.beancounter.auth.TokenService
+import com.beancounter.client.Assets
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
@@ -99,7 +102,16 @@ class PortfoliosEngine {
             served.accounts,
             served.fx,
             tokenService,
-            HoldingsChange(served.prices, served.fx, tokenService, today)
+            HoldingsChange(served.prices, served.fx, tokenService, today),
+            mock<Assets> {
+                on { find(any()) } doAnswer
+                    { call ->
+                        call
+                            .getArgument<String>(
+                                0
+                            ).let { Asset(code = it, id = it, name = it, market = Market("PRIVATE")) }
+                    }
+            }
         )
     private val performanceService =
         PerformanceService(

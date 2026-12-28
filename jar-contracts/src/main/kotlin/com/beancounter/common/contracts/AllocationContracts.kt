@@ -1,11 +1,13 @@
 package com.beancounter.common.contracts
 
+import com.beancounter.common.model.LeftOut
 import java.math.BigDecimal
 
 /**
  * Asset allocation breakdown by category.
  * Used for retirement planning to determine actual portfolio allocation.
- * A figure is null when it needs a holding whose value is not known.
+ * A holding whose value is not known is in none of the figures and is named in [leftOut]. A figure is null
+ * when all that it would add up is left out.
  */
 data class AllocationData(
     val cashAllocation: BigDecimal? = BigDecimal.ZERO,
@@ -40,16 +42,18 @@ data class AllocationData(
      * Market value of held tax-wrapper positions (US 401(k) / IRA, UK ISA), in
      * [currency]. Included in [totalValue]; never in the composite fields.
      */
-    val heldWrapperValue: BigDecimal? = BigDecimal.ZERO
+    val heldWrapperValue: BigDecimal? = BigDecimal.ZERO,
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 /**
- * Detailed allocation for a single category.
+ * Detailed allocation for a single category. [percentage] is of the known total.
  */
 data class CategoryAllocation(
     val category: String,
     val marketValue: BigDecimal?,
-    val percentage: BigDecimal?
+    val percentage: BigDecimal?,
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 /**

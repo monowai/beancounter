@@ -3,6 +3,7 @@ package com.beancounter.common.contracts
 import com.beancounter.common.model.AssetClassification
 import com.beancounter.common.model.AssetExposure
 import com.beancounter.common.model.AssetHolding
+import com.beancounter.common.model.LeftOut
 import java.math.BigDecimal
 
 /**
@@ -10,9 +11,10 @@ import java.math.BigDecimal
  */
 data class SectorExposure(
     val sector: String,
-    /** This and [percentage]: null when they need a holding whose value is not known. */
+    /** This and [percentage], which is of the known total: null when all of the sector is left out. */
     val marketValue: BigDecimal?,
-    val percentage: BigDecimal?
+    val percentage: BigDecimal?,
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 /**
@@ -21,7 +23,8 @@ data class SectorExposure(
 data class SectorExposureData(
     val exposures: List<SectorExposure> = emptyList(),
     val totalValue: BigDecimal? = BigDecimal.ZERO,
-    val currency: String = "USD"
+    val currency: String = "USD",
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 /**

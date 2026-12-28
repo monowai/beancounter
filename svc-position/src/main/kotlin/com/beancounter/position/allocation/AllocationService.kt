@@ -12,6 +12,7 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.known
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
 import com.beancounter.common.utils.bothKnown
@@ -55,19 +56,22 @@ class AllocationService(
         val currency = totals?.currency?.code ?: positions.portfolio.currency.code
 
         val values = positions.valuesIn(valueIn)
+        val leftOut = values.known().leftOut
         if (values.isEmpty()) {
             return AllocationData(currency = currency)
         }
 
         val categoryBreakdown =
             values
-                .groupBy({ (position, _) -> position.asset.effectiveReportCategory }, { (_, value) -> value })
+                .groupBy { (position, _) -> position.asset.effectiveReportCategory }
                 .mapValues { (category, held) ->
-                    val value = held.sumKnown()
+                    val known = held.known()
+                    val value = known.total
                     CategoryAllocation(
                         category = category,
                         marketValue = value?.setScale(2, RoundingMode.HALF_UP),
-                        percentage = bothKnown(value, totalValue, ::shareOf)
+                        percentage = bothKnown(value, totalValue, ::shareOf),
+                        leftOut = known.leftOut
                     )
                 }
 
@@ -94,7 +98,8 @@ class AllocationService(
             heldAssetIds = heldAssetIds,
             compositeLiquid = split.liquid?.setScale(2, RoundingMode.HALF_UP),
             compositeNonLiquid = split.nonLiquid?.setScale(2, RoundingMode.HALF_UP),
-            heldWrapperValue = split.wrapper?.setScale(2, RoundingMode.HALF_UP)
+            heldWrapperValue = split.wrapper?.setScale(2, RoundingMode.HALF_UP),
+            leftOut = leftOut
         )
     }
 
@@ -125,9 +130,9 @@ class AllocationService(
         positions: Positions,
         valueIn: Position.In
     ): CompositeSplit {
-        var liquid: BigDecimal? = BigDecimal.ZERO
-        var nonLiquid: BigDecimal? = BigDecimal.ZERO
-        var wrapper: BigDecimal? = BigDecimal.ZERO
+        val liquid = mutableListOf<Pair<Position, BigDecimal?>>()
+        val nonLiquid = mutableListOf<Pair<Position, BigDecimal?>>()
+        val wrappers = mutableListOf<Pair<Position, BigDecimal?>>()
         for ((position, marketValue) in positions.valuesIn(valueIn)) {
             if (position.subAccounts.isEmpty()) continue
             val config =
@@ -148,16 +153,16 @@ class AllocationService(
                 }
             when (config.policyType) {
                 in CompositeValuation.wrapperPolicyTypes -> {
-                    wrapper = bothKnown(wrapper, marketValue, BigDecimal::add)
+                    wrappers += position to marketValue
                 }
                 CpfValuation.POLICY_TYPE -> {
                     val shares = marketValue?.let { splitMarketValue(config, it) }
-                    liquid = bothKnown(liquid, shares?.first, BigDecimal::add)
-                    nonLiquid = bothKnown(nonLiquid, shares?.second, BigDecimal::add)
+                    liquid += position to shares?.first
+                    nonLiquid += position to shares?.second
                 }
             }
         }
-        return CompositeSplit(liquid, nonLiquid, wrapper)
+        return CompositeSplit(liquid.known().total, nonLiquid.known().total, wrappers.known().total)
     }
 
     private fun splitMarketValue(
@@ -183,12 +188,12 @@ class AllocationService(
     private fun sumCategoryPercentage(
         breakdown: Map<String, CategoryAllocation>,
         categories: Set<String>
-    ): BigDecimal? =
-        categories
-            .mapNotNull { breakdown[it] }
-            .map { it.percentage }
-            .sumKnown()
-            ?.setScale(2, RoundingMode.HALF_UP)
+    ): BigDecimal? {
+        val held = categories.mapNotNull { breakdown[it] }
+        val known = held.mapNotNull { it.percentage }
+        // None is held, or of what is held none has a known value.
+        return if (known.isEmpty() && held.isNotEmpty()) null else known.sumKnown()?.setScale(2, RoundingMode.HALF_UP)
+    }
 
     /**
      * Convert allocation values to a target currency.

@@ -9,10 +9,10 @@ import com.beancounter.common.model.ClassificationItem
 import com.beancounter.common.model.ClassificationLevel
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.known
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.shareOf
-import com.beancounter.common.utils.sumKnown
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.client.RestClientException
@@ -59,21 +59,25 @@ class SectorExposureService(
 
         val exposures =
             held
-                .flatMap { (position, value) -> sectorsOf(position.asset, value) }
-                .groupBy({ (sector, _) -> sector }, { (_, value) -> value })
-                .map { (sector, values) ->
-                    val value = values.sumKnown()
+                .flatMap { (position, value) ->
+                    sectorsOf(position.asset, value).map { (sector, part) -> sector to (position to part) }
+                }.groupBy({ (sector, _) -> sector }, { (_, part) -> part })
+                .map { (sector, parts) ->
+                    val known = parts.known()
+                    val value = known.total
                     SectorExposure(
                         sector = sector,
                         marketValue = value?.setScale(2, RoundingMode.HALF_UP),
-                        percentage = bothKnown(value, totalValue, ::shareOf)
+                        percentage = bothKnown(value, totalValue, ::shareOf),
+                        leftOut = known.leftOut
                     )
                 }.sortedByDescending { it.marketValue }
 
         return SectorExposureData(
             exposures = exposures,
             totalValue = totalValue?.setScale(2, RoundingMode.HALF_UP),
-            currency = currency
+            currency = currency,
+            leftOut = held.known().leftOut
         )
     }
 

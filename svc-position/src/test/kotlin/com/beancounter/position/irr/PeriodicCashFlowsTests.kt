@@ -6,12 +6,14 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.data.Offset
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -21,6 +23,31 @@ import java.time.LocalDate
  * Test class for PeriodicCashFlows.
  */
 class PeriodicCashFlowsTests {
+    @Test
+    fun `should give flows that are pooled the return they have on their own`() {
+        // Bought and sold on one day, bought again 40 days later: the money was at work from the first day.
+        val bought = LocalDate.of(2024, 3, 1)
+        val flows = listOf(CashFlow(-3000.0, bought), CashFlow(3000.0, bought), CashFlow(-1000.0, bought.plusDays(40)))
+        val valued = flows + CashFlow(1100.0, bought.plusDays(400))
+        val own = PeriodicCashFlows().apply { cashFlows.addAll(valued) }
+
+        val pooled = PeriodicCashFlows().apply { addAll(valued) }
+
+        val calculator = IrrCalculator(dateUtils = DateUtils())
+        assertThat(calculator.calculate(pooled)).isEqualTo(calculator.calculate(own))
+    }
+
+    @Test
+    fun `should know the return of a holding sold and bought back at a lower price in one day`() {
+        val day = LocalDate.of(2024, 3, 1)
+        val bought = PeriodicCashFlows().apply { cashFlows.addAll(listOf(CashFlow(20.0, day), CashFlow(-17.42, day))) }
+
+        val pooled = PeriodicCashFlows().apply { addConverted(bought, BigDecimal.ONE) }
+
+        assertThat(IrrCalculator(dateUtils = DateUtils()).calculate(pooled))
+            .isCloseTo(0.148106, Offset.offset(0.000001))
+    }
+
     @Test
     fun testAddAll() {
         val periodicCashFlows = PeriodicCashFlows()
@@ -112,10 +139,9 @@ class PeriodicCashFlowsTests {
                 )
             )
 
-        assertEquals(
-            expectedCashFlows,
-            periodicCashFlows.cashFlows
-        )
+        assertThat(periodicCashFlows.netByDay().mapValues { it.value.toDouble() })
+            .isEqualTo(expectedCashFlows.associate { it.date to it.amount })
+        assertThat(periodicCashFlows.cashFlows).containsExactlyElementsOf(cashFlows1 + cashFlows2)
     }
 
     @Test

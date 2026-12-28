@@ -79,9 +79,6 @@ class PeriodicCashFlows {
 
     fun addAll(toAdd: List<CashFlow>) {
         cashFlows.addAll(toAdd)
-        val net = netByDay()
-        cashFlows.clear()
-        cashFlows.addAll(net.map { (date, amount) -> CashFlow(amount.toDouble(), date) })
     }
 
     /**

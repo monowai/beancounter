@@ -385,7 +385,10 @@ interface TrnRepository :
         status: TrnStatus
     ): Collection<Trn>
 
-    /** The owner's portfolios, other than this one, with an entry [findByPortfolioIdAndCashAssetId] would find. */
+    /**
+     * The owner's portfolios, other than this one, with any entry that moves the account, settled or not:
+     * those that may hold money in it.
+     */
     @Query(
         "select distinct t.portfolio.id from Trn t " +
             "where t.portfolio.owner.id = ?1 and t.portfolio.id <> ?3 and " + MOVES_CASH_ASSET

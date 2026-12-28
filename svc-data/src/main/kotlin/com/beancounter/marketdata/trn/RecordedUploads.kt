@@ -23,11 +23,13 @@ class RecordedUploads(
         provider: String,
         uploadId: String,
         owner: SystemUser
-    ): List<Trn> =
-        trnRepository
+    ): List<Trn> {
+        val recordedBy = recordedBy(owner)
+        return trnRepository
             .findByCallerRefProviderAndCallerRefBatch(provider, uploadId)
             // Found by its caller reference, so every row carries one.
-            .filter { checkNotNull(it.callerRef).callerId.startsWith(recordedBy(owner)) }
+            .filter { checkNotNull(it.callerRef).callerId.startsWith(recordedBy) }
+    }
 
     /**
      * @throws BusinessException if [owner] has already recorded [uploadId]

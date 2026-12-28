@@ -144,7 +144,7 @@ data class StatementCommit(
  * PUT /cash/statements/{statementId} body: what the statement keeps in its account in place of its lines.
  *
  * @property closingBalance what the account holds at the end of [closingDate]; negative when overdrawn
- * @property expenses what the statement spent, a net refund negative; no entry when none is given
+ * @property expenses what the statement spent, a net refund negative; no entry when none or zero
  * @property uploadIds the uploads that posted this statement's lines, which go
  */
 data class StatementClosing(

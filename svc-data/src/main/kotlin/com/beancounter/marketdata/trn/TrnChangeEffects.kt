@@ -4,6 +4,8 @@ import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.AutoSettleResult
 import com.beancounter.marketdata.cash.CashAutoSettleService
+import com.beancounter.marketdata.cash.CashLegs
+import com.beancounter.marketdata.cash.TradeCashLegs
 import com.beancounter.marketdata.portfolio.PortfolioAccessControl
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -17,30 +19,37 @@ import java.time.LocalDate
 @Service
 class TrnChangeEffects(
     private val cashAutoSettleService: CashAutoSettleService,
+    private val tradeCashLegs: TradeCashLegs,
     private val cacheInvalidationProducer: CacheInvalidationProducer,
     private val portfolioAccessControl: PortfolioAccessControl
 ) {
     /**
      * Re-sync cash for each trn, in order, then invalidate (see [invalidate]).
-     * Returns the non-fatal auto-settle warnings.
+     * Returns the non-fatal auto-settle warnings. [before] is the one trn written as it was, null
+     * when the trns are new.
      */
     fun afterChange(
         portfolioId: String,
-        trns: Collection<Trn>
+        trns: Collection<Trn>,
+        before: Trn? = null
     ): List<String> {
-        val synced = trns.map { syncCash(it) }
+        val synced = trns.map { syncCash(it, before) }
         invalidate(portfolioId, trns, synced.flatMap { it.cashLegs })
         return synced.flatMap { it.warnings }
     }
 
     /**
      * Emit, reconcile or revert the trn's compensating cash legs so they mirror its
-     * current values and status. A no-op for types that do not move cash.
+     * current values and status. A no-op for types that do not move cash. [before] is the trn as
+     * it was before this write, null when it is new.
      */
-    fun syncCash(trn: Trn): AutoSettleResult = cashAutoSettleService.emitCompensatingTransfer(trn)
+    fun syncCash(
+        trn: Trn,
+        before: Trn?
+    ): AutoSettleResult = cashAutoSettleService.emitCompensatingTransfer(trn, before)
 
-    /** The auto-settled cash legs linked to [trn]. */
-    fun cashLegs(trn: Trn): List<Trn> = cashAutoSettleService.findSiblings(trn)
+    /** The auto-settled cash legs of [trn]. */
+    fun cashLegs(trn: Trn): CashLegs = tradeCashLegs.of(trn)
 
     /** True when [trn]'s type auto-settles, so its cash legs follow it through later writes. */
     fun autoSettles(trn: Trn): Boolean = cashAutoSettleService.autoSettles(trn.trnType)
@@ -50,7 +59,7 @@ class TrnChangeEffects(
      * (see [CashAutoSettleService.removeSiblings]). Refused (403) when there are legs to delete
      * and the caller lacks write access to [trn]'s portfolio or to a portfolio holding one of them.
      */
-    fun dropCashLegs(trn: Trn): List<Trn> = cashAutoSettleService.removeSiblings(trn, portfolioAccessControl::canWrite)
+    fun dropCashLegs(trn: Trn): CashLegs = cashAutoSettleService.removeSiblings(trn, portfolioAccessControl::canWrite)
 
     /**
      * Invalidate [portfolioId] from the earliest trade date in [trns], then each other

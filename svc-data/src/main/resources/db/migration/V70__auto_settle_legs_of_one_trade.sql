@@ -7,66 +7,91 @@
 -- trade date, so for the days between, the portfolio showed the shares and an equal cash debt. Both
 -- legs move to the trade date, and the date they had is kept as their settle_date.
 --
--- A stored leg is linked and moved only when it is sure whose it is:
---   * exactly one transaction of the leg's owner, not itself 'BC-AUTO', has that caller_id
---   * the owner's legs sit one side in that trade's own portfolio and the other side outside it
--- Left exactly as they are: legs with no trade, legs with more than one possible trade, legs none
--- of which sit in the trade's portfolio, half a pair, and pairs whose two sides have different
--- owners.
+-- A stored leg is linked and moved only when it is sure whose it is, a trade being any transaction
+-- that is not itself 'BC-AUTO':
+--   * one trade alone has that caller_id, and one of the legs is its owner's: every such leg is its own
+--   * or one trade alone of the legs' owner has it, and that owner's legs are one pair
+-- The trade may have moved to another portfolio since. Left exactly as they are: legs with no
+-- trade, and legs with more than one possible trade.
 --
--- Linked legs are not looked at again, so a re-run changes nothing. Portable SQL: the migration
--- test runs it on H2 in MySQL and PostgreSQL mode.
+-- Linked legs are not looked at again, so a re-run changes nothing. The working tables are indexed
+-- so that the time taken grows with the number of legs. Portable SQL: the migration test runs it on
+-- H2 in MySQL and PostgreSQL mode.
 
 ALTER TABLE trn ADD COLUMN IF NOT EXISTS settles_trn_id VARCHAR(255);
 
 CREATE INDEX IF NOT EXISTS idx_trn_settles_trn_id ON trn (settles_trn_id);
 
+CREATE TABLE tmp_auto_settle_open AS
+SELECT leg.id AS id, leg.batch AS caller_id, leg.trn_type AS trn_type, p.owner_id AS owner_id
+FROM trn leg
+         JOIN portfolio p ON p.id = leg.portfolio_id
+WHERE leg.provider = 'BC-AUTO'
+  AND leg.settles_trn_id IS NULL;
+
 CREATE TABLE tmp_auto_settle_trade AS
-SELECT tp.owner_id         AS owner_id,
-       t.caller_id         AS caller_id,
-       MIN(t.id)           AS trn_id,
-       MIN(t.trade_date)   AS trade_date,
-       MIN(t.portfolio_id) AS portfolio_id
+SELECT t.caller_id AS caller_id, p.owner_id AS owner_id, MIN(t.id) AS trn_id, COUNT(*) AS trades
 FROM trn t
-         JOIN portfolio tp ON tp.id = t.portfolio_id
+         JOIN portfolio p ON p.id = t.portfolio_id
 WHERE (t.provider IS NULL OR t.provider <> 'BC-AUTO')
-  AND t.caller_id IN (SELECT leg.batch FROM trn leg WHERE leg.provider = 'BC-AUTO' AND leg.settles_trn_id IS NULL)
-GROUP BY tp.owner_id, t.caller_id
-HAVING COUNT(*) = 1;
+  AND t.caller_id IN (SELECT caller_id FROM tmp_auto_settle_open)
+GROUP BY t.caller_id, p.owner_id;
+
+CREATE INDEX idx_tmp_auto_settle_open ON tmp_auto_settle_open (caller_id, owner_id);
+
+CREATE INDEX idx_tmp_auto_settle_trade ON tmp_auto_settle_trade (caller_id, owner_id);
 
 CREATE TABLE tmp_auto_settle_leg AS
-SELECT leg.id AS id, trade.trn_id AS trn_id, trade.trade_date AS trade_date
-FROM trn leg
-         JOIN portfolio lp ON lp.id = leg.portfolio_id
-         JOIN tmp_auto_settle_trade trade ON trade.owner_id = lp.owner_id AND trade.caller_id = leg.batch
-WHERE leg.provider = 'BC-AUTO'
-  AND leg.settles_trn_id IS NULL
+SELECT leg.id AS id, only_trade.trn_id AS trn_id
+FROM tmp_auto_settle_open leg
+         JOIN tmp_auto_settle_trade only_trade ON only_trade.caller_id = leg.caller_id AND only_trade.trades = 1
+WHERE NOT EXISTS (SELECT 1
+                  FROM tmp_auto_settle_trade rival
+                  WHERE rival.caller_id = leg.caller_id
+                    AND rival.owner_id <> only_trade.owner_id)
   AND EXISTS (SELECT 1
-              FROM trn own
-              WHERE own.provider = 'BC-AUTO'
-                AND own.batch = leg.batch
-                AND own.portfolio_id = trade.portfolio_id)
+              FROM tmp_auto_settle_open own
+              WHERE own.caller_id = leg.caller_id
+                AND own.owner_id = only_trade.owner_id)
+UNION
+SELECT leg.id AS id, trade.trn_id AS trn_id
+FROM tmp_auto_settle_open leg
+         JOIN tmp_auto_settle_trade trade
+              ON trade.caller_id = leg.caller_id AND trade.owner_id = leg.owner_id AND trade.trades = 1
+WHERE (SELECT COUNT(*)
+       FROM tmp_auto_settle_open own
+       WHERE own.caller_id = leg.caller_id
+         AND own.owner_id = leg.owner_id) = 2
   AND EXISTS (SELECT 1
-              FROM trn other
-                       JOIN portfolio op ON op.id = other.portfolio_id
-              WHERE other.provider = 'BC-AUTO'
-                AND other.batch = leg.batch
-                AND op.owner_id = lp.owner_id
-                AND other.portfolio_id <> trade.portfolio_id);
+              FROM tmp_auto_settle_open other
+              WHERE other.caller_id = leg.caller_id
+                AND other.owner_id = leg.owner_id
+                AND other.trn_type <> leg.trn_type);
+
+CREATE UNIQUE INDEX idx_tmp_auto_settle_leg ON tmp_auto_settle_leg (id);
 
 UPDATE trn
 SET settles_trn_id = (SELECT leg.trn_id FROM tmp_auto_settle_leg leg WHERE leg.id = trn.id)
 WHERE id IN (SELECT id FROM tmp_auto_settle_leg);
 
-UPDATE trn
-SET settle_date = trade_date
-WHERE settle_date IS NULL
-  AND trade_date <> (SELECT leg.trade_date FROM tmp_auto_settle_leg leg WHERE leg.id = trn.id);
-
-UPDATE trn
-SET trade_date = (SELECT leg.trade_date FROM tmp_auto_settle_leg leg WHERE leg.id = trn.id)
-WHERE id IN (SELECT id FROM tmp_auto_settle_leg);
-
 DROP TABLE tmp_auto_settle_leg;
 
+CREATE TABLE tmp_auto_settle_date AS
+SELECT leg.id AS id, t.trade_date AS trade_date
+FROM trn leg
+         JOIN trn t ON t.id = leg.settles_trn_id
+WHERE leg.provider = 'BC-AUTO'
+  AND leg.trade_date <> t.trade_date;
+
+CREATE UNIQUE INDEX idx_tmp_auto_settle_date ON tmp_auto_settle_date (id);
+
+UPDATE trn
+SET settle_date = COALESCE(settle_date, trade_date),
+    trade_date = (SELECT leg.trade_date FROM tmp_auto_settle_date leg WHERE leg.id = trn.id)
+WHERE id IN (SELECT id FROM tmp_auto_settle_date);
+
+DROP TABLE tmp_auto_settle_date;
+
 DROP TABLE tmp_auto_settle_trade;
+
+DROP TABLE tmp_auto_settle_open;

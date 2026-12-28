@@ -109,7 +109,7 @@ class PayslipService(
         val salary = PayslipLegs.callerId(key.payDate, PayslipLegs.SALARY)
         return legs
             .filter { it.callerRef?.callerId == salary }
-            .flatMap { trnChangeEffects.dropCashLegs(it) }
+            .flatMap { trnChangeEffects.dropCashLegs(it).legs }
     }
 
     private fun save(

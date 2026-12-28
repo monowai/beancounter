@@ -10,12 +10,16 @@ import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.cash.AutoSettleResult
 import com.beancounter.marketdata.cash.CashAutoSettleService
+import com.beancounter.marketdata.cash.CashLegs
+import com.beancounter.marketdata.cash.TradeCashLegs
 import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -31,6 +35,7 @@ class TrnSettlementServiceTest {
     private lateinit var trnRepository: TrnRepository
     private lateinit var fxTransactions: FxTransactions
     private lateinit var cashAutoSettleService: CashAutoSettleService
+    private lateinit var tradeCashLegs: TradeCashLegs
     private lateinit var service: TrnSettlementService
 
     private val owner = SystemUser("u", "u@example.com")
@@ -42,12 +47,13 @@ class TrnSettlementServiceTest {
         trnRepository = org.mockito.kotlin.mock()
         fxTransactions = org.mockito.kotlin.mock()
         cashAutoSettleService = org.mockito.kotlin.mock()
-        whenever(cashAutoSettleService.emitCompensatingTransfer(any())).thenReturn(AutoSettleResult())
+        tradeCashLegs = org.mockito.kotlin.mock()
+        whenever(cashAutoSettleService.emitCompensatingTransfer(any(), anyOrNull())).thenReturn(AutoSettleResult())
         service =
             TrnSettlementService(
                 trnRepository,
                 fxTransactions,
-                TrnChangeEffects(cashAutoSettleService, org.mockito.kotlin.mock(), org.mockito.kotlin.mock()),
+                TrnChangeEffects(cashAutoSettleService, tradeCashLegs, org.mockito.kotlin.mock(), org.mockito.kotlin.mock()),
                 org.mockito.kotlin.mock(),
                 org.mockito.kotlin.mock(),
                 org.mockito.kotlin.mock()
@@ -78,7 +84,7 @@ class TrnSettlementServiceTest {
         assertThat(trn.status).isEqualTo(TrnStatus.SETTLED)
         verify(fxTransactions).setRates(portfolio, trn)
         verify(trnRepository).save(trn)
-        verify(cashAutoSettleService).emitCompensatingTransfer(trn)
+        verify(cashAutoSettleService).emitCompensatingTransfer(eq(trn), any())
     }
 
     @Test
@@ -91,7 +97,7 @@ class TrnSettlementServiceTest {
         assertThat(result).isNull()
         assertThat(trn.status).isEqualTo(TrnStatus.PROPOSED)
         verify(trnRepository, never()).save(any())
-        verify(cashAutoSettleService, never()).emitCompensatingTransfer(any())
+        verify(cashAutoSettleService, never()).emitCompensatingTransfer(any(), anyOrNull())
     }
 
     @Test
@@ -103,9 +109,9 @@ class TrnSettlementServiceTest {
                 proposed("d").apply { status = TrnStatus.SETTLED }
             )
         whenever(cashAutoSettleService.autoSettles(trn.trnType)).thenReturn(true)
-        whenever(cashAutoSettleService.findSiblings(trn)).thenReturn(legs)
+        whenever(tradeCashLegs.of(trn)).thenReturn(CashLegs(legs))
 
-        val removed = service.unsettle(trn)
+        val removed = service.unsettle(trn).legs
 
         assertThat(removed.map { it.id }).containsExactly("w", "d")
         assertThat(trn.status).isEqualTo(TrnStatus.PROPOSED)
@@ -118,9 +124,10 @@ class TrnSettlementServiceTest {
     @Test
     fun `unsettle with no cash legs just flips to PROPOSED`() {
         val trn = proposed("t4").apply { status = TrnStatus.SETTLED }
-        whenever(cashAutoSettleService.findSiblings(trn)).thenReturn(emptyList())
+        whenever(cashAutoSettleService.autoSettles(trn.trnType)).thenReturn(true)
+        whenever(tradeCashLegs.of(trn)).thenReturn(CashLegs())
 
-        val removed = service.unsettle(trn)
+        val removed = service.unsettle(trn).legs
 
         assertThat(removed).isEmpty()
         assertThat(trn.status).isEqualTo(TrnStatus.PROPOSED)

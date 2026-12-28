@@ -22,6 +22,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -66,7 +67,7 @@ class TrnSettleTest {
         fxTransactions = mock()
         whenever(portfolioService.find("pf-1")).thenReturn(portfolio)
         cashAutoSettleService = mock()
-        whenever(cashAutoSettleService.emitCompensatingTransfer(any()))
+        whenever(cashAutoSettleService.emitCompensatingTransfer(any(), anyOrNull()))
             .thenReturn(
                 com.beancounter.marketdata.cash
                     .AutoSettleResult()
@@ -78,7 +79,7 @@ class TrnSettleTest {
             TrnSettlementService(
                 trnRepository = trnRepository,
                 fxTransactions = fxTransactions,
-                trnChangeEffects = TrnChangeEffects(cashAutoSettleService, cacheInvalidationProducer, mock()),
+                trnChangeEffects = TrnChangeEffects(cashAutoSettleService, mock(), cacheInvalidationProducer, mock()),
                 portfolioService = portfolioService,
                 trnPostProcessor = trnPostProcessor,
                 cashTrnServices = mock()
@@ -91,7 +92,7 @@ class TrnSettleTest {
         whenever(trnRepository.findByPortfolioIdAndId(portfolio.id, "trn-future"))
             .thenReturn(Optional.of(forwardTrn))
 
-        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-future"))
+        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-future")).trns
 
         assertThat(result).isEmpty()
         assertThat(forwardTrn.status).isEqualTo(TrnStatus.PROPOSED)
@@ -107,7 +108,7 @@ class TrnSettleTest {
         whenever(trnRepository.findByPortfolioIdAndId(portfolio.id, "trn-ahead"))
             .thenReturn(Optional.of(dueTrn))
 
-        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-ahead"))
+        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-ahead")).trns
 
         assertThat(result).hasSize(1)
         assertThat(dueTrn.status).isEqualTo(TrnStatus.SETTLED)
@@ -126,7 +127,7 @@ class TrnSettleTest {
         whenever(trnRepository.findByPortfolioIdAndId(portfolio.id, "trn-early"))
             .thenReturn(Optional.of(early))
 
-        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-early"))
+        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-early")).trns
 
         assertThat(result).isEmpty()
         assertThat(early.status).isEqualTo(TrnStatus.PROPOSED)
@@ -138,7 +139,7 @@ class TrnSettleTest {
         whenever(trnRepository.findByPortfolioIdAndId(portfolio.id, "trn-today"))
             .thenReturn(Optional.of(dueTrn))
 
-        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-today"))
+        val result = trnSettlementService.settleTransactions("pf-1", listOf("trn-today")).trns
 
         assertThat(result).hasSize(1)
         assertThat(dueTrn.status).isEqualTo(TrnStatus.SETTLED)
@@ -153,7 +154,7 @@ class TrnSettleTest {
             .thenReturn(Optional.of(divi))
         resolveRateOnSetRates(BigDecimal.ONE)
         val legAmounts = mutableListOf<BigDecimal>()
-        whenever(cashAutoSettleService.emitCompensatingTransfer(any())).thenAnswer {
+        whenever(cashAutoSettleService.emitCompensatingTransfer(any(), anyOrNull())).thenAnswer {
             legAmounts.add(it.getArgument<Trn>(0).cashAmount)
             com.beancounter.marketdata.cash
                 .AutoSettleResult()

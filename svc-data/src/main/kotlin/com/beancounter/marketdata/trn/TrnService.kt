@@ -125,10 +125,10 @@ class TrnService(
             throw NotFoundException("Transaction not found: $trnId")
         }
         refusePayslipLeg(parent)
-        val siblings = trnChangeEffects.cashLegs(parent).map { it.id }
+        val (siblings, warnings) = trnChangeEffects.cashLegs(parent)
         trnRepository.delete(parent)
         trnChangeEffects.invalidate(parent.portfolio.id, parent.tradeDate)
-        return TrnDeleteResponse(listOf(parent.id), siblings)
+        return TrnDeleteResponse(listOf(parent.id), siblings.map { it.id }, warnings)
     }
 
     fun patch(
@@ -159,6 +159,7 @@ class TrnService(
         existing: Trn,
         trnInput: TrnInput
     ): TrnResponse {
+        val before = existing.copy()
         val trn =
             trnInputMapper.map(
                 portfolio,
@@ -170,7 +171,7 @@ class TrnService(
         // deletes any stale pair and re-posts so the legs track the new
         // amount/date/currency AND the new status. Editing a SETTLED trade down to
         // PROPOSED must revert its legs to PROPOSED too (not orphan them settled).
-        val warnings = trnChangeEffects.afterChange(portfolio.id, listOf(trn))
+        val warnings = trnChangeEffects.afterChange(portfolio.id, listOf(trn), before)
         return TrnResponse(arrayListOf(trn), warnings)
     }
 

@@ -44,7 +44,7 @@ class AutoSettleLegMigrationTest {
         val db = JdbcTemplate(dataSource)
         db.execute("CREATE TABLE portfolio (id VARCHAR(255) PRIMARY KEY, owner_id VARCHAR(255))")
         db.execute(
-            "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, provider VARCHAR(255), batch VARCHAR(255), " +
+            "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, trn_type VARCHAR(255), provider VARCHAR(255), batch VARCHAR(255), " +
                 "caller_id VARCHAR(255), portfolio_id VARCHAR(255), trade_date DATE, settle_date DATE, " +
                 "CONSTRAINT uk_trn_caller UNIQUE (provider, batch, caller_id))"
         )
@@ -72,8 +72,8 @@ class AutoSettleLegMigrationTest {
         cash: String = "ann-cash",
         date: LocalDate = settled
     ) {
-        insert("$id-own", "BC-AUTO", callerId, "$id-own", own, date, null)
-        insert("$id-cash", "BC-AUTO", callerId, "$id-cash", cash, date, null)
+        insert("$id-own", "BC-AUTO", callerId, "$id-own", own, date, null, "DEPOSIT")
+        insert("$id-cash", "BC-AUTO", callerId, "$id-cash", cash, date, null, "WITHDRAWAL")
     }
 
     private fun JdbcTemplate.insert(
@@ -83,11 +83,13 @@ class AutoSettleLegMigrationTest {
         callerId: String,
         portfolio: String,
         date: LocalDate,
-        settles: LocalDate?
+        settles: LocalDate?,
+        type: String = "BUY"
     ) = update(
-        "INSERT INTO trn (id, provider, batch, caller_id, portfolio_id, trade_date, settle_date) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO trn (id, trn_type, provider, batch, caller_id, portfolio_id, trade_date, settle_date) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         id,
+        type,
         provider,
         batch,
         callerId,
@@ -166,18 +168,46 @@ class AutoSettleLegMigrationTest {
         db.trade("first", "twice")
         db.trade("second", "twice", "ann-other", traded.minusDays(1))
         db.pair("twice", "twice")
-        db.trade("moved-away", "elsewhere", "ann-other")
-        db.pair("elsewhere", "elsewhere")
-        db.trade("two-owners", "split")
-        db.pair("two-owners", "split", cash = "bob-cash")
-        db.insert("half", "BC-AUTO", "half", "half", "ann", settled, null)
-        db.trade("half-trade", "half")
+        db.trade("ann-half", "half")
+        db.trade("bob-half", "half", "bob")
+        db.insert("half", "BC-AUTO", "half", "half", "ann", settled, null, "DEPOSIT")
         val before = db.rows()
 
         db.migrateTwice()
 
         assertThat(db.rows()).isEqualTo(before)
         assertThat(db.links()).isEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should link every leg with a caller id that one trade alone has`(mode: String) {
+        val db = database(mode)
+        db.trade("moved", "elsewhere", "ann-other")
+        db.pair("moved", "elsewhere")
+        db.trade("two-owners", "split")
+        db.pair("two-owners", "split", cash = "bob-cash")
+        db.trade("half", "half")
+        db.insert("half-own", "BC-AUTO", "half", "half-own", "ann", settled, null, "DEPOSIT")
+
+        db.migrateTwice()
+
+        val legs = listOf("moved-own", "moved-cash", "two-owners-own", "two-owners-cash", "half-own")
+        assertThat(db.links()).isEqualTo(legs.associateWith { it.substringBeforeLast("-") })
+        assertThat(db.rows().filterKeys { it in legs }.values).containsOnly(traded to settled)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should link the pair of a trade that moved portfolio when another owner has its caller id`(mode: String) {
+        val db = database(mode)
+        db.trade("moved", "shared", "ann-other")
+        db.pair("moved", "shared")
+        db.trade("bob-buy", "shared", "bob")
+
+        db.migrateTwice()
+
+        assertThat(db.links()).isEqualTo(mapOf("moved-own" to "moved", "moved-cash" to "moved"))
     }
 
     @ParameterizedTest

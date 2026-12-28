@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.trn.settlement
 
 import com.beancounter.client.ingest.FxTransactions
+import com.beancounter.common.contracts.TrnSaveResult
 import com.beancounter.common.contracts.TrnStatusUpdateResponse
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Asset
@@ -11,6 +12,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.cash.CASH
+import com.beancounter.marketdata.cash.CashLegs
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.CashTrnServices
 import com.beancounter.marketdata.trn.SoleBroker
@@ -55,13 +57,13 @@ class TrnSettlementService(
     fun settleTransactions(
         portfolioId: String,
         trnIds: List<String>
-    ): Collection<Trn> {
+    ): TrnSaveResult {
         val portfolio = portfolioService.find(portfolioId)
         val settled = trnIds.mapNotNull { settleOne(portfolio, it) }
         log.info("Settled {} transactions for portfolio {}", settled.size, portfolio.code)
         val trns = settled.map { it.trn }
         trnChangeEffects.invalidate(portfolio.id, trns, settled.flatMap { it.cashLegs })
-        return trnPostProcessor.postProcess(trns)
+        return TrnSaveResult(trnPostProcessor.postProcess(trns).toList(), settled.flatMap { it.warnings })
     }
 
     /**
@@ -115,9 +117,9 @@ class TrnSettlementService(
         require(parent.status == TrnStatus.SETTLED) {
             "Cannot unsettle trn $trnId: status is ${parent.status}, expected SETTLED"
         }
-        val siblings = unsettle(parent)
+        val (siblings, warnings) = unsettle(parent)
         trnChangeEffects.invalidate(parent.portfolio.id, listOf(parent), siblings)
-        return TrnStatusUpdateResponse(updated = parent, siblings = siblings.map { it.id })
+        return TrnStatusUpdateResponse(updated = parent, siblings = siblings.map { it.id }, warnings = warnings)
     }
 
     /**
@@ -132,10 +134,10 @@ class TrnSettlementService(
     fun unsettleTransactions(
         portfolioId: String,
         trnIds: List<String>
-    ): Collection<Trn> {
+    ): TrnSaveResult {
         val portfolio = portfolioService.find(portfolioId)
         val unsettled = mutableListOf<Trn>()
-        val cashLegs = mutableListOf<Trn>()
+        val cash = mutableListOf<CashLegs>()
         for (trnId in trnIds) {
             val trn = trnRepository.findByPortfolioIdAndId(portfolio.id, trnId).orElse(null)
             when {
@@ -146,14 +148,14 @@ class TrnSettlementService(
                     log.warn("Cannot unsettle {} - status is {} not SETTLED", trnId, trn.status)
                 }
                 else -> {
-                    cashLegs += unsettle(trn)
+                    cash += unsettle(trn)
                     unsettled.add(trn)
                 }
             }
         }
         log.info("Unsettled {} transactions for portfolio {}", unsettled.size, portfolio.code)
-        trnChangeEffects.invalidate(portfolio.id, unsettled, cashLegs)
-        return trnPostProcessor.postProcess(unsettled)
+        trnChangeEffects.invalidate(portfolio.id, unsettled, cash.flatMap { it.legs })
+        return TrnSaveResult(trnPostProcessor.postProcess(unsettled).toList(), cash.flatMap { it.warnings })
     }
 
     /**
@@ -171,6 +173,7 @@ class TrnSettlementService(
         portfolio: Portfolio,
         trn: Trn
     ): Settled? {
+        val before = trn.copy()
         try {
             // Resolve FX now that settlement is confirmed. Ingest of forward-dated
             // event trns (DIVI payDate) defers FX; providers reject future dates.
@@ -205,9 +208,9 @@ class TrnSettlementService(
         }
         trn.status = TrnStatus.SETTLED
         trnRepository.save(trn)
-        val cash = trnChangeEffects.syncCash(trn)
+        val cash = trnChangeEffects.syncCash(trn, before)
         cash.warnings.forEach { log.warn("Auto-settle cash for {}: {}", trn.id, it) }
-        return Settled(trn, cash.cashLegs)
+        return Settled(trn, cash.cashLegs, cash.warnings)
     }
 
     /**
@@ -237,10 +240,10 @@ class TrnSettlementService(
      * funding portfolio. Deleting them needs write access to the trn's portfolio and to each
      * leg's portfolio (403 otherwise); view access is enough to reach here.
      */
-    fun unsettle(trn: Trn): List<Trn> {
+    fun unsettle(trn: Trn): CashLegs {
         val siblings =
             if (trnChangeEffects.autoSettles(trn)) {
-                reverted(trnChangeEffects.cashLegs(trn))
+                trnChangeEffects.cashLegs(trn).also { revert(it.legs) }
             } else {
                 trnChangeEffects.dropCashLegs(trn)
             }
@@ -249,13 +252,12 @@ class TrnSettlementService(
         return siblings
     }
 
-    private fun reverted(siblings: List<Trn>): List<Trn> {
+    private fun revert(siblings: List<Trn>) {
         if (siblings.isNotEmpty()) {
             siblings.forEach { it.status = TrnStatus.PROPOSED }
             trnRepository.saveAll(siblings)
             log.info("Unsettle reverted {} auto-settled cash leg(s) to PROPOSED", siblings.size)
         }
-        return siblings
     }
 
     /** A cash-impacting trn with a cash asset and a trade amount, but no cash amount yet. */
@@ -266,8 +268,9 @@ class TrnSettlementService(
     }
 }
 
-/** A settled trn and the cash legs its settle wrote or removed. */
+/** A settled trn, the cash legs its settle wrote or removed, and what its owner should know of them. */
 private data class Settled(
     val trn: Trn,
-    val cashLegs: List<Trn>
+    val cashLegs: List<Trn>,
+    val warnings: List<String>
 )

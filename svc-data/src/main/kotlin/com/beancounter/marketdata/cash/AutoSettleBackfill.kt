@@ -38,7 +38,7 @@ class AutoSettleBackfill(
         log.info("auto_settle_backfill: {} PROPOSED trade(s) missing cash legs", candidates.size)
         var emitted = 0
         for (trade in candidates) {
-            val result = cashAutoSettleService.emitCompensatingTransfer(trade)
+            val result = cashAutoSettleService.emitCompensatingTransfer(trade, trade)
             if (result.transactions.isNotEmpty()) {
                 emitted++
                 log.info(

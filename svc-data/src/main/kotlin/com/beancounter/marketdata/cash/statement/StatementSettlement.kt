@@ -79,7 +79,7 @@ class StatementSettlement(
             .filter { (_, trn) -> trn.trnType in DATED_BY_BANK }
             .forEach { (line, trn) -> trn.tradeDate = line.date }
         // One that cannot settle yet is left out of the answer, not refused.
-        if (trnSettlementService.settleTransactions(portfolio.id, ids).size != ids.size) {
+        if (trnSettlementService.settleTransactions(portfolio.id, ids).trns.size != ids.size) {
             throw BusinessException("A transaction the statement settles cannot settle yet")
         }
         return ids

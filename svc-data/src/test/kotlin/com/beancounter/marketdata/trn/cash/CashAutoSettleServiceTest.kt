@@ -319,7 +319,7 @@ class CashAutoSettleServiceTest {
                 callerRef = CallerRef(callerId = "no-settlement-1")
             )
 
-        val result = autoSettleService.emitCompensatingTransfer(trade)
+        val result = autoSettleService.emitCompensatingTransfer(trade, null)
 
         assertThat(result.transactions).isEmpty()
         assertThat(result.warnings).hasSize(1)
@@ -339,7 +339,7 @@ class CashAutoSettleServiceTest {
                 callerRef = CallerRef(callerId = "zero-cash-1")
             )
 
-        val result = autoSettleService.emitCompensatingTransfer(trade)
+        val result = autoSettleService.emitCompensatingTransfer(trade, null)
 
         assertThat(result.transactions).isEmpty()
         assertThat(result.warnings).hasSize(1)
@@ -363,7 +363,7 @@ class CashAutoSettleServiceTest {
                 callerRef = CallerRef(callerId = "no-funding-1")
             )
 
-        val result = autoSettleService.emitCompensatingTransfer(trade)
+        val result = autoSettleService.emitCompensatingTransfer(trade, null)
 
         assertThat(result.transactions).isEmpty()
         assertThat(result.warnings).isEmpty()
@@ -516,7 +516,7 @@ class CashAutoSettleServiceTest {
         val firstPair = findAutoSiblings(buy)
         assertThat(firstPair).hasSize(2)
 
-        val result = autoSettleService.emitCompensatingTransfer(buy)
+        val result = autoSettleService.emitCompensatingTransfer(buy, buy)
 
         // Fresh pair posted, old pair deleted — exactly two legs remain.
         assertThat(result.transactions).hasSize(2)
@@ -692,7 +692,7 @@ class CashAutoSettleServiceTest {
         assertThat(findAutoSiblings(b1)).hasSize(2)
         assertThat(findAutoSiblings(b2)).hasSize(2)
 
-        val result = trnSettlementService.unsettleTransactions(invest.id, listOf(b1.id, b2.id))
+        val result = trnSettlementService.unsettleTransactions(invest.id, listOf(b1.id, b2.id)).trns
 
         assertThat(result).hasSize(2)
         assertThat(result.map { it.status }).containsOnly(TrnStatus.PROPOSED)

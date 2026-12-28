@@ -107,6 +107,10 @@ class CashLegsOfOneTradeTest {
             helper.portfolio(
                 PortfolioInput(code = "$name-INV", base = "USD", currency = "USD", cashPortfolioId = funding.id)
             )
+        val other =
+            helper.portfolio(
+                PortfolioInput(code = "$name-OTH", base = "USD", currency = "USD", cashPortfolioId = funding.id)
+            )
 
         fun buy(
             amount: String,
@@ -123,39 +127,51 @@ class CashLegsOfOneTradeTest {
             return trnRepository.findById(saved.id).orElseThrow()
         }
 
+        /** The warnings an edit of [trade] to [amount] gives. */
         fun edit(
             trade: Trn,
-            amount: String
-        ) = helper.patchTrn(invest.id, trade.id, input(amount, "ignored", TrnStatus.SETTLED))
+            amount: String,
+            portfolio: Portfolio = invest
+        ): List<String> {
+            val body = helper.patchTrn(portfolio.id, trade.id, input(amount, "ignored", TrnStatus.SETTLED)).response.contentAsString
+            return objectMapper.readValue(body, TrnResponse::class.java).warnings
+        }
 
+        /** The warnings a settle or unsettle of [trade] gives. */
         fun move(
             trade: Trn,
             action: String
-        ) {
-            mockMvc
+        ): List<String> {
+            val body =
+              mockMvc
                 .perform(
                     post("$TRNS_ROOT/portfolio/${invest.id}/$action")
                         .with(jwt().jwt(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""{"trnIds":["${trade.id}"]}""")
                 ).andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+            return objectMapper.readValue(body, TrnResponse::class.java).warnings
         }
 
-        fun delete(trade: Trn): Collection<String> {
+        fun delete(trade: Trn): Collection<String> = deleted(trade).siblings
+
+        fun deleted(trade: Trn): TrnDeleteResponse {
             val body =
                 mockMvc
                     .perform(delete("$TRNS_ROOT/{trnId}", trade.id).with(jwt().jwt(token)))
                     .andExpect(status().isOk)
                     .andReturn()
                     .response.contentAsString
-            return objectMapper.readValue(body, TrnDeleteResponse::class.java).siblings
+            return objectMapper.readValue(body, TrnDeleteResponse::class.java)
         }
 
         /** The cash legs in this user's two portfolios that moved [amount]. */
         fun legs(amount: String): List<Trn> =
             trnRepository.findAll().filter {
                 it.callerRef?.provider == CallerRef.AUTO_SETTLE &&
-                    it.portfolio.id in setOf(invest.id, funding.id) &&
+                    it.portfolio.id in setOf(invest.id, other.id, funding.id) &&
                     it.tradeAmount.compareTo(BigDecimal(amount)) == 0
             }
     }
@@ -284,16 +300,86 @@ class CashLegsOfOneTradeTest {
         assertPair(bob, "500")
     }
 
+    /** Two trades with the same caller id of which only the second has cash legs, as an older save left them. */
+    private fun onlyTheSecondHasLegs(
+        first: String,
+        second: String,
+        status: TrnStatus
+    ): Pair<Trn, Trn> {
+        val trades = ann.buy(first, "file-1", status) to ann.buy(second, "file-2", status)
+        trnRepository.deleteAll(trnRepository.findBySettlesTrnId(trades.first.id))
+        unlink(trnRepository.findBySettlesTrnId(trades.second.id))
+        return trades
+    }
+
     @Test
-    fun `should leave older cash legs alone when either of two trades of one owner may have them`() {
-        val first = ann.buy("100", "file-1")
-        val second = ann.buy("200", "file-2")
-        unlink(ann.legs("100"))
+    fun `should settle a trade with the older cash legs that fit it`() {
+        val (_, second) = onlyTheSecondHasLegs("100", "200", TrnStatus.PROPOSED)
+
+        ann.move(second, "settle")
+
+        assertPair(ann, "200")
+        assertThat(ann.legs("100")).isEmpty()
+    }
+
+    @Test
+    fun `should edit a trade with the older cash legs that fitted it`() {
+        val (first, second) = onlyTheSecondHasLegs("100", "200", TrnStatus.SETTLED)
 
         ann.edit(second, "220")
-        assertPair(ann, "100")
+
+        assertThat(ann.legs("200")).isEmpty()
         assertPair(ann, "220")
-        assertThat(ann.delete(first)).isEmpty()
+        ann.edit(first, "120")
+        assertPair(ann, "120")
+        assertPair(ann, "220")
+    }
+
+    @Test
+    fun `should keep the older cash legs of a trade that moved portfolio since`() {
+        val trade = ann.buy("100", "ann-file")
+        unlink(ann.legs("100"))
+        trnRepository.save(trnRepository.findById(trade.id).orElseThrow().apply { portfolio = ann.other })
+
+        ann.edit(trade, "100", ann.other)
+
+        val legs = ann.legs("100")
+        assertThat(legs.map { it.portfolio.id }).containsExactlyInAnyOrder(ann.other.id, ann.funding.id)
+    }
+
+    @Test
+    fun `should change no cash and say so when older cash legs fit two trades`() {
+        /** The one warning [act] gives, which names the trade it was done to and leaves the legs as they were. */
+        fun assertDoubt(
+            amount: String,
+            status: TrnStatus,
+            act: (Trn) -> List<String>
+        ) {
+            val (_, trade) = onlyTheSecondHasLegs(amount, amount, status)
+            val legs = ann.legs(amount).map { it.id }
+
+            assertThat(act(trade)).singleElement().asString().contains(trade.id)
+            assertThat(ann.legs(amount).map { it.id }).containsExactlyInAnyOrderElementsOf(legs)
+            assertPair(ann, amount, status)
+            trnRepository.deleteAll()
+        }
+        assertDoubt("100", TrnStatus.PROPOSED) { ann.move(it, "settle") }
+        assertDoubt("200", TrnStatus.SETTLED) { ann.move(it, "unsettle") }
+        assertDoubt("300", TrnStatus.SETTLED) { ann.edit(it, "310") }
+        assertDoubt("400", TrnStatus.SETTLED) { trade ->
+            ann.deleted(trade).also { assertThat(it.siblings).isEmpty() }.warnings
+        }
+    }
+
+    @Test
+    fun `should post cash legs for a new trade beside the older ones of another`() {
+        ann.buy("100", "file-1")
+        unlink(ann.legs("100"))
+
+        ann.buy("300", "file-2")
+
+        assertPair(ann, "100")
+        assertPair(ann, "300")
     }
 
     @Test

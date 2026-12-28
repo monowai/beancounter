@@ -523,6 +523,8 @@ interface TrnRepository :
     /** The cash legs that settle the trade [settlesTrnId]. */
     fun findBySettlesTrnId(settlesTrnId: String): List<Trn>
 
+    fun existsBySettlesTrnId(settlesTrnId: String): Boolean
+
     /**
      * The trades of [callerId], which an auto-settle leg carries as its batch: more than one when
      * several share it. For a leg that does not name its trade in [Trn.settlesTrnId]. Not

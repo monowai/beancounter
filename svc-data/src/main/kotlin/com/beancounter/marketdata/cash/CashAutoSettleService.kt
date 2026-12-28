@@ -49,9 +49,11 @@ import java.math.BigDecimal
  * Leg status mirrors the parent trade: a PROPOSED trade emits PROPOSED legs
  * (no settled cash impact), a SETTLED trade emits SETTLED legs.
  *
- * Re-save of a trade (in-place edit or settle): any existing sibling pair is
+ * Re-save of a trade (in-place edit or settle): its existing pair (see [TradeCashLegs]) is
  * deleted and re-posted, so the legs always track the current
  * amount / date / currency / status (idempotent per parent — never duplicates).
+ *
+ * When it is not certain whose an older pair is, no pair is posted or deleted and a warning is returned.
  *
  * Debit case where master has never held this cash asset: the transfer is
  * still posted (central funding was opted into) and the master is allowed to
@@ -66,11 +68,16 @@ class CashAutoSettleService(
     private val trnInputMapper: TrnInputMapper,
     private val trnRepository: TrnRepository,
     private val keyGenUtils: KeyGenUtils,
+    private val tradeCashLegs: TradeCashLegs,
     private val dateUtils: DateUtils = DateUtils()
 ) {
     private val log = LoggerFactory.getLogger(CashAutoSettleService::class.java)
 
-    fun emitCompensatingTransfer(trade: Trn): AutoSettleResult {
+    /** [before] is the trade as it was before this write, or null for a new one; see [TradeCashLegs.of]. */
+    fun emitCompensatingTransfer(
+        trade: Trn,
+        before: Trn?
+    ): AutoSettleResult {
         val masterId = fundingPortfolioId(trade) ?: return AutoSettleResult()
 
         // A funding portfolio IS configured, so from here on a skip is
@@ -123,7 +130,8 @@ class CashAutoSettleService(
         // a SETTLED trade), delete it before re-posting so the legs track the
         // current amount/date/currency — prevents both stale legs and a
         // duplicated pair (idempotent per parent).
-        val stale = findSiblings(trade)
+        val (stale, doubt) = tradeCashLegs.of(trade, before)
+        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
         if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
 
         fun leg(type: TrnType) =
@@ -185,37 +193,6 @@ class CashAutoSettleService(
             .single()
             .apply { settlesTrnId = trade.id }
 
-    /**
-     * The W+D pair emitted by an earlier auto-settle for this [parent] trade. A caller id is unique
-     * only per provider and batch, so other trades can share it.
-     */
-    fun findSiblings(parent: Trn): List<Trn> =
-        trnRepository.findBySettlesTrnId(parent.id).ifEmpty { findUnlinkedSiblings(parent) }
-
-    /**
-     * Legs posted before a leg named its trade, by the trade's caller id: a pair with one side in
-     * [parent]'s own portfolio. When other trades have the same caller id, only a pair of the
-     * owner's own counts, and only when the owner has no other such trade.
-     */
-    private fun findUnlinkedSiblings(parent: Trn): List<Trn> {
-        val callerId = parent.callerRef?.callerId ?: return emptyList()
-        val unlinked =
-            trnRepository
-                .findByCallerRefProviderAndCallerRefBatch(AUTO_PROVIDER, callerId)
-                .filter { it.settlesTrnId == null }
-        if (unlinked.isEmpty()) return unlinked
-        val ownerId = parent.portfolio.owner.id
-        val others = trnRepository.findByTradeCallerId(callerId).filter { it.id != parent.id }
-        val legs =
-            when {
-                others.isEmpty() -> unlinked
-                others.any { it.portfolio.owner.id == ownerId } -> emptyList()
-                else -> unlinked.filter { it.portfolio.owner.id == ownerId }
-            }
-        val (own, funding) = legs.partition { it.portfolio.id == parent.portfolio.id }
-        return if (own.isEmpty() || funding.isEmpty()) emptyList() else legs
-    }
-
     /** True when a trn of [trnType] moves cash to or from a funding portfolio. */
     fun autoSettles(trnType: TrnType): Boolean = trnType in triggerTypes
 
@@ -233,15 +210,16 @@ class CashAutoSettleService(
     fun removeSiblings(
         parent: Trn,
         mayWrite: (Portfolio) -> Boolean
-    ): List<Trn> {
-        val siblings = findSiblings(parent)
-        if (siblings.isEmpty()) return siblings
+    ): CashLegs {
+        val found = tradeCashLegs.of(parent)
+        val siblings = found.legs
+        if (siblings.isEmpty()) return found
         val refused = (listOf(parent.portfolio) + siblings.map { it.portfolio }).firstOrNull { !mayWrite(it) }
         if (refused != null) {
             throw ForbiddenException("You cannot change portfolio ${refused.code}")
         }
         trnRepository.deleteAll(siblings)
-        return siblings
+        return found
     }
 
     /**
@@ -292,7 +270,7 @@ class CashAutoSettleService(
                 TrnType.EXPENSE,
                 TrnType.FX_BUY
             )
-        private val cashDebitTypes =
+        internal val cashDebitTypes =
             setOf(TrnType.BUY, TrnType.EXPENSE, TrnType.FX_BUY)
     }
 }

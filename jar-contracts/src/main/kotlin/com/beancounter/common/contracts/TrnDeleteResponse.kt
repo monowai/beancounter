@@ -10,5 +10,7 @@ package com.beancounter.common.contracts
  */
 data class TrnDeleteResponse(
     override val data: Collection<String> = arrayListOf(),
-    val siblings: List<String> = emptyList()
+    val siblings: List<String> = emptyList(),
+    /** Set when cash legs were found that may or may not be the deleted trade's: they were left as they are. */
+    val warnings: List<String> = emptyList()
 ) : Payload<Collection<String>>

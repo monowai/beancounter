@@ -2,6 +2,7 @@ package com.beancounter.marketdata.trn.settlement
 
 import com.beancounter.auth.model.AuthConstants
 import com.beancounter.common.contracts.TrnResponse
+import com.beancounter.common.contracts.TrnSaveResult
 import com.beancounter.common.contracts.TrnStatusUpdateRequest
 import com.beancounter.common.contracts.TrnStatusUpdateResponse
 import com.beancounter.common.model.TrnStatus
@@ -75,6 +76,8 @@ class TrnSettlementController(
         }
         return trnSettlementService.unsettle(trnId)
     }
+
+    private fun response(result: TrnSaveResult) = TrnResponse(result.trns, result.warnings)
 
     @GetMapping(
         value = ["/portfolio/{portfolioId}/status/{status}"],
@@ -278,7 +281,7 @@ class TrnSettlementController(
         @Parameter(
             description = "Request body containing transaction IDs to settle"
         ) @RequestBody request: SettleTransactionsRequest
-    ): TrnResponse = TrnResponse(trnSettlementService.settleTransactions(portfolioId, request.trnIds))
+    ): TrnResponse = response(trnSettlementService.settleTransactions(portfolioId, request.trnIds))
 
     @PostMapping(
         value = ["/portfolio/{portfolioId}/unsettle"],
@@ -309,7 +312,7 @@ class TrnSettlementController(
         @Parameter(
             description = "Request body containing transaction IDs to unsettle"
         ) @RequestBody request: SettleTransactionsRequest
-    ): TrnResponse = TrnResponse(trnSettlementService.unsettleTransactions(portfolioId, request.trnIds))
+    ): TrnResponse = response(trnSettlementService.unsettleTransactions(portfolioId, request.trnIds))
 
     @GetMapping(
         value = ["/{portfolioId}/cash-ladder/{cashAssetId}"],

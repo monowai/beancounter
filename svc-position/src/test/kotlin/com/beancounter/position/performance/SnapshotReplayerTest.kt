@@ -27,6 +27,7 @@ import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
+import com.beancounter.position.performance.cache.CachedSnapshot
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -62,7 +63,9 @@ class SnapshotReplayerTest {
         return assets.flatMap { asset -> listOf(cash, null).map { trn(type, asset, day, it) } }
     }
 
-    private fun flowOn(trn: Trn): BigDecimal? {
+    private fun flowOn(trn: Trn): BigDecimal? = snapshots(trn).single { it.valuationDate == day }.externalCashFlow
+
+    private fun snapshots(trn: Trn): List<CachedSnapshot> {
         val held =
             listOf(
                 cash,
@@ -74,14 +77,12 @@ class SnapshotReplayerTest {
                 "$it" to
                     listOf(MarketData(listed, it, close = BigDecimal(12)))
             }
-        return replayer
-            .replay(
-                portfolio,
-                held + trn,
-                listOf(opened, day, end),
-                HistoricalPrices(BulkPriceResponse(prices), emptyMap(), boundary)
-            ).single { it.valuationDate == day }
-            .externalCashFlow
+        return replayer.replay(
+            portfolio,
+            held + trn,
+            listOf(opened, day, end),
+            HistoricalPrices(BulkPriceResponse(prices), emptyMap(), boundary)
+        )
     }
 
     // IGNORE has no behaviour: a trn of it is refused, so it never carries a flow.
@@ -92,6 +93,17 @@ class SnapshotReplayerTest {
             assertThat(boundary.isFlowEvent(it)).isTrue()
             assertThat(replayer.valuationDates(listOf(it), opened, end)).contains(day)
         }
+    }
+
+    @Test
+    fun `should count a dividend and other income of what growth measures as earned`() {
+        fun earned(
+            type: TrnType,
+            asset: Asset
+        ) = snapshots(trn(type, asset, day, cash)).last().cumulativeDividends?.toInt()
+
+        assertThat(listOf(TrnType.DIVI, TrnType.INCOME).map { earned(it, listed) }).containsExactly(20, 20)
+        assertThat(listOf(TrnType.DIVI, TrnType.INCOME).map { earned(it, excluded) }).containsExactly(0, 0)
     }
 
     @Test

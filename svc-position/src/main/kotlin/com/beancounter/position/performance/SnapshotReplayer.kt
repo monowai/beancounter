@@ -127,9 +127,9 @@ private class SnapshotReplay(
             val amount = accumulateFlow(trn)
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
-            // An excluded asset's dividend is money in from outside TWR (a flow above),
-            // not income earned by the assets TWR measures.
-            if (trn.trnType == TrnType.DIVI && !boundary.isExcluded(trn.asset)) {
+            // What an asset growth leaves out pays, or income recorded on cash, is money in from outside.
+            val isEarned = !boundary.isExcluded(trn.asset) && !boundary.isExternalCashFlow(trn)
+            if (trn.trnType in earnings && isEarned) {
                 cumulativeDividends = cumulativeDividends plusKnown trn.signedAmountIn(portfolio)
             }
             trnIndex++
@@ -258,5 +258,6 @@ private class SnapshotReplay(
 
     companion object {
         private val log = LoggerFactory.getLogger(SnapshotReplayer::class.java)
+        private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)
     }
 }

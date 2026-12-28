@@ -45,12 +45,14 @@ class UnbilledCsv private constructor(
          * @throws UnreadableStatementException when it has more rows or columns than a card's transactions need
          */
         fun of(bytes: ByteArray): UnbilledCsv? {
-            val cells = cells(bytes.toString(Charsets.UTF_8).removePrefix(BYTE_ORDER_MARK))
+            val cells =
+                cells(bytes.toString(Charsets.UTF_8).removePrefix(BYTE_ORDER_MARK))
+                    .filter { row -> row.any(String::isNotEmpty) }
             val first = cells.indexOfFirst(::isTransaction)
             if (first < 0) return null
-            val above = cells.take(first).filter { row -> row.any(String::isNotEmpty) }
+            val above = cells.take(first)
             val names = above.lastOrNull()?.takeIf(::isNames)
-            val rows = cells.drop(first).filter { row -> row.any(String::isNotEmpty) }
+            val rows = cells.drop(first)
             val width = maxOf(names.orEmpty().size, rows.maxOf { it.size })
             return UnbilledCsv(
                 heading = (if (names == null) above else above.dropLast(1)).flatten().filter(String::isNotEmpty),
@@ -60,12 +62,16 @@ class UnbilledCsv private constructor(
         }
 
         /** The one [text] prints as a whole date, or null. */
-        fun date(text: String): LocalDate? = StatementDates.all(listOf(text), null).single()
+        fun date(text: String): LocalDate? =
+            text.takeIf { it.any(Char::isDigit) }?.let { StatementDates.all(listOf(it), null).single() }
+
+        /** Whether [text] is a date or an amount. */
+        fun isFigure(text: String): Boolean = CsvAmount.parse(text) != null || date(text) != null
 
         private fun isTransaction(row: List<String>): Boolean =
             row.count(String::isNotEmpty) >= MIN_CELLS &&
-                row.any { date(it) != null } &&
-                row.any { CsvAmount.parse(it) != null }
+                row.any { CsvAmount.parse(it) != null } &&
+                row.any { date(it) != null }
 
         /** A column's [name] in words of its own: "TransactionDate" and "transaction_date" as "transaction date". */
         fun spaced(name: String): String = name.replace(HUMP, " ").replace(JOINT, " ")
@@ -75,11 +81,7 @@ class UnbilledCsv private constructor(
             val named = row.count { COLUMN_NAME.containsMatchIn(spaced(it)) }
             return named >= MIN_NAMES &&
                 named * 2 >= row.count(String::isNotEmpty) &&
-                row.none {
-                    date(
-                        it
-                    ) != null || CsvAmount.parse(it) != null || StatementScrubber.numbersMasked(it) != it
-                }
+                row.none { isFigure(it) || StatementScrubber.numbersMasked(it) != it }
         }
 
         private fun List<String>.padded(width: Int) = this + List(width - size) { "" }

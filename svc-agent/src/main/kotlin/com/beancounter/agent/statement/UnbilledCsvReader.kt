@@ -1,11 +1,12 @@
 package com.beancounter.agent.statement
 
 import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
  * Turns a card's transactions in any bank's CSV into a [StatementProposal]. The model is shown the
  * columns' names and a few values of each, and says which column is which; every row is then read
- * here, so no figure passes through the model. Card numbers are masked in what it sees, and a column that
+ * here, so no amount passes through the model. Card numbers and amounts are masked in what it sees, and a column that
  * names the card holder is sent without values. What has not settled is left out, as it can still
  * change or be dropped, and so are payments to the card, points used as one included, as on a
  * statement ([StatementReader]).
@@ -23,23 +24,25 @@ class UnbilledCsvReader(
     fun read(csv: UnbilledCsv): StatementProposal {
         val columns = columns(csv)
         val rows = csv.rows.filter { columns.isSettled(it) }
-        val dates = StatementDates.all(rows.map { columns.date.of(it) }, null)
+        // Read as one, so that a date above the columns is in the same order as those of the rows.
+        val printed = StatementDates.all(csv.heading + rows.map { columns.date.of(it) }, null)
+        val dates = printed.drop(csv.heading.size)
         val charges = Charges.of(columns, rows)
         val dated =
             rows.zip(dates).mapNotNull { (row, date) ->
                 // A row with neither a date nor an amount is a total or a note, not a transaction.
-                val amount = charges.of(row)
-                if (date == null && amount == null) return@mapNotNull null
-                if (amount?.credit == true && columns.isPayment(row)) return@mapNotNull null
+                val charge = charges.of(row)
+                if (date == null && charge == null) return@mapNotNull null
+                if (charge?.credit == true && columns.isPayment(row)) return@mapNotNull null
                 columns.cardNumber.of(row)?.let(StatementScrubber::lastFour) to
-                    line(columns, row, amount).copy(date = date)
+                    line(columns, row, date, charge)
             }
         if (dated.none { (_, line) -> line.date != null && line.amount != null }) {
             throw UnreadableStatementException("No card transactions were found in the file")
         }
         val card = CsvHeading.lastFour(csv.heading)
         return StatementProposal(
-            statementDate = (csv.heading.map(UnbilledCsv::date) + dates).filterNotNull().max(),
+            statementDate = printed.filterNotNull().max(),
             currency = currency(csv, columns, rows),
             cards =
                 dated
@@ -50,7 +53,7 @@ class UnbilledCsvReader(
     }
 
     private fun columns(csv: UnbilledCsv): Columns {
-        val question = CsvQuestion.of(csv)
+        val question = CsvQuestion(csv).shown()
         val columns = model.answer(INSTRUCTION, question, Columns::class.java, "columns of card transactions")
         if (!columns.isUsable(csv.columns.size)) {
             throw UnreadableStatementException("The columns of the file could not be told apart")
@@ -72,17 +75,19 @@ class UnbilledCsvReader(
     private fun line(
         columns: Columns,
         row: List<String>,
-        amount: Charge?
+        date: LocalDate?,
+        charge: Charge?
     ): StatementLine {
         val printed = StatementScrubber.numbersMasked(columns.description.of(row).orEmpty())
         val foreign = FOREIGN.find(printed)
         val description = printed.replace(FOREIGN, "").replace(HOME, "")
         return StatementLine(
+            date = date,
             printedDate = columns.date.of(row),
             description = description,
             merchantKey = MerchantKey.of(description),
-            amount = amount?.amount,
-            credit = amount?.credit == true,
+            amount = charge?.amount,
+            credit = charge?.credit == true,
             foreignCurrency = foreign?.groupValues?.get(1),
             foreignAmount = foreign?.groupValues?.get(2)?.let(CsvAmount::parse)
         )
@@ -198,6 +203,7 @@ class UnbilledCsvReader(
             """
             You are shown the columns of a CSV file of credit card transactions, which a bank lets a card holder download.
             The JSON that follows gives each column's index, its name (blank when the file does not name it) and some of its values.
+            Every digit of an amount is shown as ${CsvQuestion.HIDDEN}, its sign and currency as they are.
             Say which column is which. Reply with JSON only, in this shape:
             {"date": number, "description": number, "amount": number | null, "debit": number | null, "credit": number | null,
              "direction": number | null, "creditValues": [string], "currency": number | null, "cardNumber": number | null,

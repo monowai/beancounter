@@ -30,13 +30,7 @@ class LiveUnbilledCsvEvaluation {
             apiKey = System.getenv("DEEPSEEK_API_KEY").orEmpty(),
             model = System.getenv("AI_MODEL_VISION") ?: "deepseek-flash"
         )
-    private val reader =
-        UnbilledCsvReader {
-            instruction,
-            page
-            ->
-            vision.ask(instruction, (page as StatementPage.Text).text)
-        }
+    private val reader = UnbilledCsvReader(StatementConfig().statementModel(vision))
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("layouts")

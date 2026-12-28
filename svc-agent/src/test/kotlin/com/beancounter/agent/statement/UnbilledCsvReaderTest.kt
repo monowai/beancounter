@@ -124,6 +124,15 @@ class UnbilledCsvReaderTest {
     }
 
     @Test
+    fun `should read the date above the columns in the order of the rows' dates`() {
+        val csv =
+            "As at:,01/12/2026\nDate,Description,Amount\n" +
+                "01/11/2026,CAFE,4.50\n01/10/2026,SHOP,8\n12/31/2025,BAR,3\n"
+
+        assertThat(read(csv, SIGNED_COLUMNS).statementDate).isEqualTo(LocalDate.parse("2026-01-12"))
+    }
+
+    @Test
     fun `should not let payments decide which sign a purchase has`() {
         val csv =
             "Date,Description,Amount\n13/01/2026,CAFE,4.50\n14/01/2026,PAYMENT - THANK YOU,-90\n15/01/2026,AUTOPAY,-80\n"
@@ -192,18 +201,24 @@ class UnbilledCsvReaderTest {
 
     @Test
     fun `should show the model no whole number, no holder and only some of many values`() {
-        val seen = mutableListOf<String>()
         val rows = (1..20).joinToString("") { "13/01/2026,SHOP$it,$it.00,4111222233331234,JO EXAMPLE\n" }
-        val csv = checkNotNull(UnbilledCsv.of(("Date,Description,Amount,Card,Card Member\n$rows").toByteArray()))
 
-        UnbilledCsvReader { _, page ->
-            seen += (page as StatementPage.Text).text
-            SIGNED_COLUMNS
-        }.read(csv)
-
-        assertThat(seen.single())
+        assertThat(shown("Date,Description,Amount,Card,Card Member\n$rows"))
             .contains("Card Member", "XXXX1234", "SHOP1", "SHOP5")
             .doesNotContain("4111", "JO EXAMPLE", "SHOP6")
+    }
+
+    @Test
+    fun `should show the model no digit of an amount, only its sign, currency and length`() {
+        val shown =
+            shown(
+                "Date,Description,Amount,Balance,Limit\n" +
+                    "13/01/2026,CAFE USD 2.18,-4.50,\"1,234.56\",SGD 8765\n14/01/2026,SHOP,71,\"82,35\",\"6.543,21\"\n"
+            )
+
+        assertThat(shown)
+            .contains("13/01/2026", "14/01/2026", "CAFE USD 9.99", "-9.99", "9,999.99", "SGD 9999", "99,99")
+            .doesNotContain("2.18", "4.50", "234", "8765", "71", "82", "543")
     }
 
     private fun shown(csv: String): String {

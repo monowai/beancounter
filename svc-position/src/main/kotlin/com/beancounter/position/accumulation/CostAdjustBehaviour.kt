@@ -5,7 +5,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.utils.MathUtils.Companion.multiply
+import com.beancounter.common.utils.MathUtils.Companion.convert
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -48,18 +48,7 @@ class CostAdjustBehaviour(
         rate: BigDecimal,
         position: Position
     ) {
-        val adjustmentAmount = multiply(tradeAmount, rate)
-
-        // Adjust cost basis (positive increases, negative decreases)
-        moneyValues.costBasis = moneyValues.costBasis.add(adjustmentAmount)
-
-        // Recalculate average cost if we have quantity
-        val totalQuantity = position.quantityValues.getTotal()
-        if (moneyValues.costBasis != ZERO && totalQuantity.compareTo(ZERO) != 0) {
-            moneyValues.averageCost = averageCost.value(moneyValues.costBasis, totalQuantity)
-        }
-
-        // Update cost value
-        moneyValues.costValue = averageCost.getCostValue(position, moneyValues)
+        moneyValues.costBasis = moneyValues.costBasis.add(convert(tradeAmount, rate))
+        averageCost.restate(position, moneyValues)
     }
 }

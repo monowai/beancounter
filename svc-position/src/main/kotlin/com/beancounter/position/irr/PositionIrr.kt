@@ -57,7 +57,7 @@ class PositionIrr(
                 .filter { it.amount < 0.0 }
                 .sumOf { -it.amount }
         val shortfall = costBasis - recordedInvestment
-        if (shortfall > COST_BASIS_SHORTFALL_TOLERANCE) {
+        if (shortfall > costBasis * COST_BASIS_SHORTFALL_TOLERANCE) {
             cashFlows.add(
                 0,
                 CashFlow(
@@ -116,6 +116,6 @@ class PositionIrr(
         BigDecimal.valueOf(irrCalculator.calculate(periodicCashFlows))
 
     companion object {
-        private const val COST_BASIS_SHORTFALL_TOLERANCE = 0.01
+        private const val COST_BASIS_SHORTFALL_TOLERANCE = 1e-9 // a share of the cost, past the reach of Double
     }
 }

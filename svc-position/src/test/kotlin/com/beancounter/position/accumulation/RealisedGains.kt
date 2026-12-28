@@ -1,5 +1,6 @@
 package com.beancounter.position.accumulation
 
+import com.beancounter.position.hasAmount
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
@@ -144,13 +145,13 @@ class RealisedGains {
         }
 
         assertThat(tradeMoney)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_SALES,
                 BigDecimal("2712.64")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 BigDecimal("612.41")
             )

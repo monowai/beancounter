@@ -1,5 +1,6 @@
 package com.beancounter.common.model
 
+import com.beancounter.common.utils.Money
 import com.beancounter.common.utils.changePercent
 import com.fasterxml.jackson.annotation.JsonProperty
 import java.math.BigDecimal
@@ -9,14 +10,21 @@ import java.math.BigDecimal
  */
 data class Totals(
     val currency: Currency,
+    @get:Money
     var marketValue: BigDecimal = BigDecimal.ZERO,
+    @get:Money
     var purchases: BigDecimal = BigDecimal.ZERO,
+    @get:Money
     var sales: BigDecimal = BigDecimal.ZERO,
+    @get:Money
     var cash: BigDecimal = BigDecimal.ZERO,
+    @get:Money
     var income: BigDecimal = BigDecimal.ZERO,
+    @get:Money
     var gain: BigDecimal = BigDecimal.ZERO,
     var irr: BigDecimal = BigDecimal.ZERO,
     /** Change on day across every position, in [currency]; zero in the TRADE view, which can mix currencies. */
+    @get:Money
     var gainOnDay: BigDecimal = BigDecimal.ZERO
 ) {
     /** [gainOnDay] against the value before it, in percentage points. */

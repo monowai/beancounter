@@ -3,13 +3,11 @@ package com.beancounter.position.performance
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.MathUtils
 import java.math.BigDecimal
-import java.math.RoundingMode
+import java.math.MathContext
 
 // A trn's amounts in its portfolio's currency, converted through the rates stored on the trn.
-
-private const val CASH_LEG_SCALE = 10
-private const val MONEY_SCALE = 2
 
 /** The unsigned trade amount in portfolio currency; see [tradeToPortfolio]. */
 internal fun Trn.tradeAmountIn(portfolio: Portfolio): BigDecimal = tradeToPortfolio(tradeAmount.abs(), portfolio)
@@ -21,12 +19,12 @@ internal fun Trn.tradeAmountIn(portfolio: Portfolio): BigDecimal = tradeToPortfo
  */
 internal fun Trn.cashLegIn(portfolio: Portfolio): BigDecimal {
     val cashCode = (cashCurrency ?: tradeCurrency).code
-    if (cashCode == portfolio.currency.code) return cashAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+    if (cashCode == portfolio.currency.code) return cashAmount
     val inTrade =
         if (cashCode == tradeCurrency.code || tradeCashRate.signum() == 0) {
             cashAmount
         } else {
-            cashAmount.divide(tradeCashRate, CASH_LEG_SCALE, RoundingMode.HALF_UP)
+            cashAmount.divide(tradeCashRate, MathContext.DECIMAL128)
         }
     return tradeToPortfolio(inTrade, portfolio)
 }
@@ -51,21 +49,14 @@ internal fun Trn.externalFlowIn(portfolio: Portfolio): BigDecimal {
 
 /**
  * [amount], in trade currency, converted to portfolio currency via the trn's stored
- * tradePortfolioRate and scaled to money. Unconverted when the currencies match or
+ * tradePortfolioRate. Unconverted when the currencies match or
  * no rate is stored (a zero rate).
  */
 private fun Trn.tradeToPortfolio(
     amount: BigDecimal,
     portfolio: Portfolio
-): BigDecimal {
-    val converted =
-        if (tradeCurrency.code == portfolio.currency.code || tradePortfolioRate.signum() == 0) {
-            amount
-        } else {
-            amount.multiply(tradePortfolioRate)
-        }
-    return converted.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
-}
+): BigDecimal =
+    if (tradeCurrency.code == portfolio.currency.code) amount else MathUtils.convert(amount, tradePortfolioRate)
 
 /**
  * The sign TWR gives an external flow:

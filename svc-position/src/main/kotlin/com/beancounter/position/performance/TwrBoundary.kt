@@ -9,7 +9,6 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 /**
  * The line time-weighted return draws around a portfolio: which assets it measures,
@@ -81,7 +80,7 @@ class TwrBoundary {
         return if (trn.tradeCurrency.code == portfolio.currency.code) {
             balance
         } else {
-            balance.multiply(trn.tradePortfolioRate).setScale(2, RoundingMode.HALF_UP)
+            balance.multiply(trn.tradePortfolioRate)
         }
     }
 

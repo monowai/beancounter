@@ -6,8 +6,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.utils.MathUtils.Companion.add
-import com.beancounter.common.utils.MathUtils.Companion.multiply
+import com.beancounter.common.utils.MathUtils.Companion.convert
 import com.beancounter.position.marketvalue.AverageCost
 import java.math.BigDecimal
 
@@ -67,26 +66,22 @@ abstract class DisposalBehaviour(
         position: Position,
         relievedCost: BigDecimal
     ) {
-        // multiply returns null only for a null amount; tradeAmount is never null.
-        val saleAmount = checkNotNull(multiply(trn.tradeAmount, rate))
+        val saleAmount = convert(trn.tradeAmount, rate)
         moneyValues.sales = moneyValues.sales.add(saleAmount)
 
         if (!trn.isTransferOut()) {
-            moneyValues.realisedGain = add(moneyValues.realisedGain, saleAmount.subtract(relievedCost))
+            moneyValues.realisedGain = moneyValues.realisedGain.add(saleAmount).subtract(relievedCost)
         }
 
         if (!position.quantityValues.hasPosition()) {
             // Position is fully closed - reset all values and record closed date
             moneyValues.costBasis = ZERO
-            moneyValues.costValue = ZERO
-            moneyValues.averageCost = ZERO
             moneyValues.marketValue = ZERO
             moneyValues.unrealisedGain = ZERO
             position.quantityValues.resetTo(ZERO)
             position.dateValues.closed = trn.tradeDate
         }
 
-        // If quantity changes, we need to update the cost Value
-        moneyValues.costValue = averageCost.getCostValue(position, moneyValues)
+        averageCost.restate(position, moneyValues)
     }
 }

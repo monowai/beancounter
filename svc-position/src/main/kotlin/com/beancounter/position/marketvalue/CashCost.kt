@@ -27,11 +27,7 @@ class CashCost(
         quantity: BigDecimal,
         rate: BigDecimal
     ) {
-        val amount =
-            MathUtils.multiply(
-                quantity,
-                rate
-            ) ?: return
+        val amount = MathUtils.convert(quantity, rate)
 
         // Update purchases or sales based on the sign of the quantity
         if (quantity > BigDecimal.ZERO) {

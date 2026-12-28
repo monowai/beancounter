@@ -33,23 +33,21 @@ class TrnAmountsTest {
     }
 
     @Test
-    fun `should scale a cash leg already in portfolio currency to money`() {
+    fun `should keep a cash leg already in portfolio currency unrounded`() {
         val trn = buy(cashAmount = "-100.125", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio)
 
         val cashLeg = trn.cashLegIn(usdPortfolio)
 
-        assertThat(cashLeg).isEqualByComparingTo("-100.13")
-        assertThat(cashLeg.scale()).isEqualTo(2)
+        assertThat(cashLeg).isEqualByComparingTo("-100.125")
     }
 
     @Test
-    fun `should scale a trade amount already in portfolio currency to money`() {
+    fun `should keep a trade amount already in portfolio currency unrounded`() {
         val trn = buy(cashAmount = "-100.125", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio)
 
         val tradeAmount = trn.tradeAmountIn(usdPortfolio)
 
-        assertThat(tradeAmount).isEqualByComparingTo("100.13")
-        assertThat(tradeAmount.scale()).isEqualTo(2)
+        assertThat(tradeAmount).isEqualByComparingTo("100.125")
     }
 
     @Test

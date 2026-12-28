@@ -292,7 +292,7 @@ private fun PeriodicCashFlows.addConverted(
     closedCycles.addAll(source.closedCycles.converted())
 }
 
-private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.multiply(this, rate) ?: this
+private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.convert(this, rate)
 
 private fun Position.adoptEarliestDates(source: Position) {
     dateValues.firstTransaction = earliest(dateValues.firstTransaction, source.dateValues.firstTransaction)

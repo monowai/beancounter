@@ -9,7 +9,6 @@ import com.beancounter.position.performance.cache.CachedSnapshot
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -179,7 +178,7 @@ private class SnapshotReplay(
         val unitsMoved = after.units.subtract(before.units)
         val unitValue = after.unitValue ?: before.unitValue
         return when {
-            unitValue != null -> unitsMoved.multiply(unitValue).setScale(2, RoundingMode.HALF_UP)
+            unitValue != null -> unitsMoved.multiply(unitValue)
             unitsMoved.signum() == 0 -> null
             else -> tradeAmountFlow(trn, unitsMoved)
         }

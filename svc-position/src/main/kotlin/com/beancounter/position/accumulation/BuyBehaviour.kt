@@ -4,7 +4,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.utils.MathUtils.Companion.multiply
+import com.beancounter.common.utils.MathUtils.Companion.convert
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -62,24 +62,9 @@ class BuyBehaviour(
         rate: BigDecimal,
         position: Position
     ) {
-        val purchaseAmount = multiply(tradeAmount, rate)
-
+        val purchaseAmount = convert(tradeAmount, rate)
         moneyValues.purchases = moneyValues.purchases.add(purchaseAmount)
         moneyValues.costBasis = moneyValues.costBasis.add(purchaseAmount)
-
-        if (moneyValues.costBasis != ZERO &&
-            position.quantityValues.getTotal().compareTo(ZERO) != 0
-        ) {
-            moneyValues.averageCost =
-                averageCost.value(
-                    moneyValues.costBasis,
-                    position.quantityValues.getTotal()
-                )
-        }
-        moneyValues.costValue =
-            averageCost.getCostValue(
-                position,
-                moneyValues
-            )
+        averageCost.restate(position, moneyValues)
     }
 }

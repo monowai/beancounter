@@ -50,7 +50,7 @@ class PeriodicCashFlows {
     val closedCycles: MutableList<CashFlow> = mutableListOf()
     private var firstTransactionDate: LocalDate? = null
 
-    /** [trn]'s cash flow, taken from trade currency at [rate] and rounded as its cost is. */
+    /** [trn]'s cash flow, taken from trade currency at [rate] as its cost is. */
     fun add(
         trn: Trn,
         rate: BigDecimal = BigDecimal.ONE
@@ -59,7 +59,7 @@ class PeriodicCashFlows {
             if (firstTransactionDate == null) {
                 firstTransactionDate = it.tradeDate
             }
-            val amount = MathUtils.nullSafe(MathUtils.multiply(it.returned, rate)).toDouble()
+            val amount = MathUtils.convert(it.returned, rate).toDouble()
             // A sale for nothing is still when the money put in stopped being held.
             if (amount != 0.0 || it.trnType == TrnType.SELL) {
                 // Dated when the cost was paid: an ADD's cost date can precede its trade date.

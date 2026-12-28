@@ -5,6 +5,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.setMarketValue
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.MathUtils.Companion.toMoney
 import org.slf4j.LoggerFactory
 import org.springframework.cloud.stream.function.StreamBridge
 import org.springframework.messaging.MessagingException
@@ -43,9 +44,9 @@ class MarketValueUpdateProducer(
     private fun payload(valued: Positions): Portfolio {
         val portfolio = valued.portfolio
         val baseTotals = valued.totals[Position.In.BASE]
-        val marketValue = baseTotals?.marketValue ?: BigDecimal.ZERO
+        val marketValue = toMoney(baseTotals?.marketValue ?: BigDecimal.ZERO)
         val irr = baseTotals?.irr ?: BigDecimal.ZERO
-        val gainOnDay = valued.gainOnDay(Position.In.BASE)
+        val gainOnDay = toMoney(valued.gainOnDay(Position.In.BASE))
         val valuedAt = dateUtils.getDate(valued.asAt)
 
         log.trace(

@@ -1,5 +1,6 @@
 package com.beancounter.position.valuation
 
+import com.beancounter.position.hasAmount
 import com.beancounter.auth.AutoConfigureMockAuth
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.client.Assets
@@ -157,7 +158,7 @@ internal class FxValuationMvcTests {
         assertThat(moneyValues!!.weight.compareTo(BigDecimal.ONE)).isEqualTo(0)
         val moneyTotal = jsonPositions.totals[totalKey]
         assertThat(moneyTotal)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "marketValue",
                 moneyValues.marketValue
             )
@@ -208,13 +209,13 @@ internal class FxValuationMvcTests {
                 asset.market.currency
             )
         assertThat(moneyValues)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "unrealisedGain",
                 BigDecimal("8000.00")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "marketValue",
                 BigDecimal("10000.00")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "totalGain",
                 BigDecimal("8000.00")
             )

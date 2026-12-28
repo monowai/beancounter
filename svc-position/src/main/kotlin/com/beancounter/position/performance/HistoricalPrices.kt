@@ -11,7 +11,6 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.CashUtils
 import org.slf4j.LoggerFactory
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 
 private val log = LoggerFactory.getLogger(HistoricalPrices::class.java)
@@ -138,8 +137,7 @@ class PricesOnDate internal constructor(
             .filter { it.quantityValues.getTotal().signum() != 0 && !boundary.isExcluded(it.asset) }
             .mapNotNull { pos -> unitValue(pos, currency)?.let { pos to it } }
             .fold(BigDecimal.ZERO) { total, (pos, unitValue) ->
-                val positionMv = pos.quantityValues.getTotal().multiply(unitValue)
-                total.add(if (cashUtils.isCash(pos.asset)) positionMv else positionMv.setScale(2, RoundingMode.HALF_UP))
+                total.add(pos.quantityValues.getTotal().multiply(unitValue))
             }
 
     /**

@@ -1,10 +1,11 @@
 package com.beancounter.common.model
 
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.Money
 import java.math.BigDecimal
+import java.math.MathContext
 
 /**
- * Summary Money Values used for financial calculations.
+ * Summary Money Values used for financial calculations. Amounts are held at full precision; see [Money].
  *
  * @author mikeh
  * @since 2019-01-28
@@ -12,23 +13,32 @@ import java.math.BigDecimal
 data class MoneyValues(
     val currency: Currency
 ) {
+    @get:Money
     var dividends: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var expenses: BigDecimal = BigDecimal.ZERO
 
     // Cost in Currency terms
+    @get:Money
     var costValue: BigDecimal = BigDecimal.ZERO
 
     // Internal accounting - tracks the basis used for computing cost.
+    @get:Money
     var costBasis: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var fees: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var purchases: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var sales: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var marketValue: BigDecimal = BigDecimal.ZERO
 
     // Cash reserved by PROPOSED (unsettled) cash legs that will move this cash
     // asset once they settle. Signed and in the same currency/bucket as
     // marketValue, so marketValue + earmarked = the "nominal" balance. Zero for
     // non-cash positions.
+    @get:Money
     var earmarked: BigDecimal = BigDecimal.ZERO
     var weight: BigDecimal = BigDecimal.ZERO
     var irr: BigDecimal = BigDecimal.ZERO
@@ -42,9 +52,13 @@ data class MoneyValues(
     /**
      * How much gain has been realised for the position.
      */
+    @get:Money
     var realisedGain: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var unrealisedGain: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var totalGain: BigDecimal = BigDecimal.ZERO
+    @get:Money
     var gainOnDay: BigDecimal = BigDecimal.ZERO
 
     /**
@@ -56,7 +70,8 @@ data class MoneyValues(
         disposed: BigDecimal,
         held: BigDecimal
     ): BigDecimal {
-        val relieved = MathUtils.divide(costBasis.multiply(disposed), held)
+        if (held.signum() == 0) return BigDecimal.ZERO
+        val relieved = costBasis.multiply(disposed).divide(held, MathContext.DECIMAL128)
         costBasis = costBasis.subtract(relieved)
         return relieved
     }

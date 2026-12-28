@@ -240,4 +240,20 @@ class ReturnCurrencyTest {
         assertThat(holding.totalGain).isEqualByComparingTo("0")
         assertThat(holding.irr.toDouble()).isCloseTo(0.0, within(0.0005))
     }
+
+    @Test
+    fun `should not round a small holding away before working out its return`() {
+        // 40 shares for 4.51 JPY, worth 6.25: a few US cents, but still a gain of 38.6%.
+        val portfolio = Portfolio("P", currency = USD, base = USD)
+        val jpy = Currency("JPY")
+        val jpAsset = Asset("JP-1", id = "JP-1", market = Market("TYO", currencyId = "JPY", currency = jpy))
+        val trn = buy(portfolio, jpAsset, jpy, "4.51", "0.006667").copy(quantity = BigDecimal("40"))
+
+        val positions =
+            valued(portfolio, listOf(trn), mapOf(jpAsset to "0.15625"), mapOf((jpy to USD) to "0.006667"))
+
+        val inUsd = positions.getOrThrow(jpAsset).getMoneyValues(Position.In.BASE)
+        assertThat(inUsd.roi).isEqualByComparingTo("0.385809")
+        assertThat(inUsd.irr.toDouble()).isCloseTo(sqrt(6.25 / 4.51) - 1, within(0.0005))
+    }
 }

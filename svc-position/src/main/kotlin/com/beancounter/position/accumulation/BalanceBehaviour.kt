@@ -126,12 +126,12 @@ class BalanceBehaviour(
         rate: BigDecimal,
         priorCostBasis: BigDecimal
     ) {
-        val marketValue = (MathUtils.multiply(tradeAmount, rate) ?: return).abs()
+        val marketValue = MathUtils.convert(tradeAmount, rate).abs()
         val cost =
             if (priorCostBasis.signum() == 0 || contribution == null) {
                 marketValue
             } else {
-                val contributed = (MathUtils.multiply(contribution, rate) ?: BigDecimal.ZERO).abs()
+                val contributed = MathUtils.convert(contribution, rate).abs()
                 (priorCostBasis + contributed).min(marketValue)
             }
         moneyValues.costBasis = cost

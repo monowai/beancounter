@@ -4,8 +4,7 @@ import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
-import com.beancounter.common.utils.MathUtils.Companion.add
-import com.beancounter.common.utils.MathUtils.Companion.multiply
+import com.beancounter.common.utils.MathUtils.Companion.convert
 import java.math.BigDecimal
 import kotlin.reflect.KMutableProperty1
 
@@ -24,7 +23,7 @@ abstract class AmountBehaviour(
     ): Position {
         val currencyContext = createCurrencyContext(trn, position)
         applyMultiCurrencyUpdate(currencyContext, trn) { moneyValues, rate ->
-            accrues.set(moneyValues, add(accrues.get(moneyValues), multiply(trn.tradeAmount, rate)))
+            accrues.set(moneyValues, accrues.get(moneyValues).add(convert(trn.tradeAmount, rate)))
         }
         return position
     }

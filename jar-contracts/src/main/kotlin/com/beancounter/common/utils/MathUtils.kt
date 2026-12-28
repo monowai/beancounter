@@ -58,6 +58,21 @@ class MathUtils private constructor() {
         ): BigDecimal = calculationUtils.multiplyAbs(money, rate, moneyScale)
 
         /**
+         * [money] taken to another currency at [rate], at full precision: amounts are rounded
+         * where they are shown, never on the way there. A zero [rate] is one that was never
+         * recorded, and leaves [money] as it is.
+         */
+        @JvmStatic
+        fun convert(
+            money: BigDecimal,
+            rate: BigDecimal
+        ): BigDecimal = if (rate.signum() == 0) money else money.multiply(rate)
+
+        /** [value] as money is shown: to the cent. */
+        @JvmStatic
+        fun toMoney(value: BigDecimal): BigDecimal = value.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+
+        /**
          * Convert a unit price, retaining its precision. Unlike [multiplyAbs] the result
          * keeps the scale the multiplication produces, capped at [PRICE_SCALE].
          */

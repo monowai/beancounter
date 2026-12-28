@@ -1,5 +1,6 @@
 package com.beancounter.position.accumulation
 
+import com.beancounter.position.hasAmount
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -21,7 +22,6 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 /**
  * assert money values functionality.
@@ -116,9 +116,9 @@ internal class MoneyValueTest {
     private val costBasis = BigDecimal("2100.23")
 
     // What is left of the cost once 3 of the 10 are sold.
-    private val costBasisAfterSale = BigDecimal("1470.16")
+    private val costBasisAfterSale = BigDecimal("1470.161")
 
-    val gainValue = BigDecimal("211.56")
+    val gainValue = BigDecimal("211.561")
 
     @Test
     fun `should calculate realised gain with signed quantities`() {
@@ -151,11 +151,7 @@ internal class MoneyValueTest {
             position.quantityValues
                 .getTotal()
                 .multiply(tradeMoney.averageCost)
-                .setScale(
-                    2,
-                    RoundingMode.HALF_UP
-                )
-        ).isEqualTo(tradeMoney.costBasis)
+        ).isEqualByComparingTo(tradeMoney.costBasis)
         val sell =
             Trn(
                 trnType = TrnType.SELL,
@@ -171,19 +167,15 @@ internal class MoneyValueTest {
             position.quantityValues
                 .getTotal()
                 .multiply(tradeMoney.averageCost)
-                .setScale(
-                    2,
-                    RoundingMode.HALF_UP
-                )
-        ).isEqualTo(tradeMoney.costValue)
+        ).isEqualByComparingTo(tradeMoney.costValue)
         assertThat(tradeMoney)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 costBasisAfterSale
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_SALES,
                 sell.tradeAmount
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 gainValue
             )
@@ -197,13 +189,13 @@ internal class MoneyValueTest {
             positions
         )
         assertThat(position.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_SALES,
                 BigDecimal("2712.64")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 BigDecimal("612.41")
             )
@@ -245,13 +237,13 @@ internal class MoneyValueTest {
         val expectedAverageCost = BigDecimal("210.023")
 
         assertThat(position.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 costBasis
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_AVERAGE_COST,
                 expectedAverageCost
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 BigDecimal.ZERO
             )
@@ -271,13 +263,13 @@ internal class MoneyValueTest {
 
         // Sell takes its share of the cost and leaves average cost alone; it creates a signed gain
         assertThat(position.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 costBasisAfterSale
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_AVERAGE_COST,
                 expectedAverageCost
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 gainValue
             )
@@ -296,13 +288,13 @@ internal class MoneyValueTest {
 
         // Sell down to 0; reset cost basis
         assertThat(position.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_AVERAGE_COST,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 BigDecimal("612.41")
             )
@@ -338,13 +330,13 @@ internal class MoneyValueTest {
             )
         val realisedGain = BigDecimal("-372.18")
         assertThat(intelPosition.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_AVERAGE_COST,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 realisedGain
             )
@@ -367,13 +359,13 @@ internal class MoneyValueTest {
                 buy.quantity
             )
         assertThat(intelPosition.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 buy.tradeAmount
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_AVERAGE_COST,
                 BigDecimal("26.722")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 realisedGain
             )
@@ -392,13 +384,13 @@ internal class MoneyValueTest {
             positions
         )
         assertThat(intelPosition.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_AVERAGE_COST,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 previousGain.add(BigDecimal("60.99"))
             )

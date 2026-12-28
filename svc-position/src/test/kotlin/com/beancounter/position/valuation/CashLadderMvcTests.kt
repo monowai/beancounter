@@ -1,5 +1,6 @@
 package com.beancounter.position.valuation
 
+import com.beancounter.position.hasAmount
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.model.Portfolio
@@ -126,7 +127,7 @@ internal class CashLadderMvcTests {
 
         val cashResult = "2500.00"
         assertThat(positionResponse.data.positions[toKey(usdCash)]!!.moneyValues[Position.In.TRADE])
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "marketValue",
                 BigDecimal(cashResult)
             )
@@ -140,7 +141,7 @@ internal class CashLadderMvcTests {
 
         // Cash cost tracking disabled
         assertThat(nzdCashPosition.moneyValues[Position.In.TRADE])
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_VALUE,
                 BigDecimal.ZERO // Cost tracking disabled for cash
             ) // Purchases - Sales with cost tracking

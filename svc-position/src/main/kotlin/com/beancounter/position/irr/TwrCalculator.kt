@@ -35,9 +35,8 @@ data class ValuationSnapshot(
 @Service
 class TwrCalculator {
     companion object {
-        private const val SCALE = 10
         private const val RESULT_SCALE = 6
-        private val MC = MathContext(15, RoundingMode.HALF_UP)
+        private val MC = MathContext.DECIMAL128
 
         /** What every growth-of-1000 series starts at: the value of 1000 invested on the first date. */
         val GROWTH_BASE: BigDecimal = BigDecimal("1000")
@@ -62,7 +61,7 @@ class TwrCalculator {
      */
     fun calculateSeries(snapshots: List<ValuationSnapshot>): List<BigDecimal> {
         if (snapshots.isEmpty()) return emptyList()
-        val grown = factors(snapshots).drop(1).map { GROWTH_BASE.multiply(it, MC).setScale(2, RoundingMode.HALF_UP) }
+        val grown = factors(snapshots).drop(1).map { GROWTH_BASE.multiply(it, MC) }
         return listOf(GROWTH_BASE) + grown
     }
 
@@ -85,6 +84,6 @@ class TwrCalculator {
         if (vStart.signum() <= 0 || vEndBeforeCf.signum() < 0) {
             null
         } else {
-            vEndBeforeCf.divide(vStart, SCALE, RoundingMode.HALF_UP)
+            vEndBeforeCf.divide(vStart, MC)
         }
 }

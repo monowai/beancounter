@@ -1,5 +1,6 @@
 package com.beancounter.position.accumulation
 
+import com.beancounter.position.hasAmount
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
@@ -72,16 +73,16 @@ class AddBehaviourTest {
         ).hasFieldOrPropertyWithValue(
             Constants.PROP_CURRENCY,
             USD
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_VALUE,
             usCost
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_BASIS,
             usCost
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_AVERAGE_COST,
             usCost
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_PURCHASES,
             usCost
         )
@@ -91,13 +92,13 @@ class AddBehaviourTest {
         ).hasFieldOrPropertyWithValue(
             Constants.PROP_CURRENCY,
             NZD
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_VALUE,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_BASIS,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_PURCHASES,
             trn.tradeAmount
         )
@@ -108,13 +109,13 @@ class AddBehaviourTest {
         ).hasFieldOrPropertyWithValue(
             Constants.PROP_CURRENCY,
             NZD
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_VALUE,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_BASIS,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_PURCHASES,
             trn.tradeAmount
         )

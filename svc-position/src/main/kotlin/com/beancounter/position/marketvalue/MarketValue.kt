@@ -10,7 +10,6 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData.Companion.of
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.common.utils.MathUtils.Companion.multiply
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
@@ -90,24 +89,13 @@ class MarketValue(
         if (total.signum() == 0) {
             moneyValues.marketValue = BigDecimal.ZERO
         } else {
-            val close = moneyValues.priceData.close
-            moneyValues.marketValue =
-                // multiply returns null only for a null amount; close is never null.
-                checkNotNull(
-                    multiply(
-                        close,
-                        total
-                    )
-                )
+            // From the price as quoted: priceData's converted unit price is rounded for display.
+            val close = mktData.close.multiply(rate.rate)
+            moneyValues.marketValue = close.multiply(total)
 
             if (!isCash && moneyValues.priceData.previousClose.signum() != 0) {
                 // Only calculate gainOnDay when there's valid previous close data
-                // Prices carry more precision than cents, so the money result is rounded.
-                moneyValues.gainOnDay =
-                    multiply(
-                        close.subtract(moneyValues.priceData.previousClose),
-                        total
-                    ) ?: BigDecimal.ZERO
+                moneyValues.gainOnDay = close.subtract(mktData.previousClose.multiply(rate.rate)).multiply(total)
             }
         }
         if (isCash) {
@@ -116,14 +104,8 @@ class MarketValue(
             moneyValues.totalGain = BigDecimal.ZERO
             // moneyValues.realisedGain.add(moneyValues.unrealisedGain) // moneyValues.marketValue
             // Signed earmark, priced with the SAME per-bucket close as marketValue so
-            // marketValue + earmarked = nominal in the same currency. Zero-guard: MathUtils
-            // .multiply(x, ZERO) returns x (treats a zero rate as "unset"), NOT 0.
-            moneyValues.earmarked =
-                if (position.earmarkedQuantity.signum() == 0) {
-                    BigDecimal.ZERO
-                } else {
-                    multiply(moneyValues.priceData.close, position.earmarkedQuantity) ?: BigDecimal.ZERO
-                }
+            // marketValue + earmarked = nominal in the same currency.
+            moneyValues.earmarked = mktData.close.multiply(rate.rate).multiply(position.earmarkedQuantity)
         } else if (mktData.asset.assetCategory.id == "POLICY" &&
             moneyValues.costBasis.signum() == 0
         ) {

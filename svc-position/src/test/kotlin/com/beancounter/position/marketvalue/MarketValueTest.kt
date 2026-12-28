@@ -149,6 +149,7 @@ internal class MarketValueTest {
                 position.asset.market.currency
             )
         ).usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(targetValues)
         val baseValues = MoneyValues(USD)
         baseValues.averageCost = twenty
@@ -172,6 +173,7 @@ internal class MarketValueTest {
                 positions.portfolio.base
             )
         ).usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(baseValues)
         val pfValues = MoneyValues(positions.portfolio.currency)
 
@@ -191,6 +193,7 @@ internal class MarketValueTest {
         pfValues.gainOnDay = oneHundred
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
             .usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(pfValues)
     }
 
@@ -292,6 +295,7 @@ internal class MarketValueTest {
                 position.asset.market.currency
             )
         ).usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(usdValues)
         assertThat(
             position.getMoneyValues(
@@ -299,6 +303,7 @@ internal class MarketValueTest {
                 portfolio.base
             )
         ).usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(usdValues)
     }
 
@@ -327,6 +332,7 @@ internal class MarketValueTest {
                 portfolio.currency
             )
         ).usingRecursiveComparison()
+            .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(pfValues)
     }
 
@@ -486,7 +492,7 @@ internal class MarketValueTest {
         MarketValue(Gains()).value(positions, validMarketData, fxRateMap)
 
         val tradeValues = position.getMoneyValues(Position.In.TRADE, asset.market.currency)
-        assertThat(tradeValues.marketValue).isEqualTo(twoThousand) // 100 * $20
+        assertThat(tradeValues.marketValue).isEqualByComparingTo(twoThousand) // 100 * $20
 
         // Second valuation with zero/missing price (simulates bc-data rate limit failure)
         val zeroMarketData =
@@ -500,9 +506,9 @@ internal class MarketValueTest {
         // Position should handle zero price gracefully
         val tradeValuesAfterZero = position.getMoneyValues(Position.In.TRADE, asset.market.currency)
         // Market value becomes 0 when price is 0 (quantity * 0 = 0)
-        assertThat(tradeValuesAfterZero.marketValue).isEqualTo(BigDecimal.ZERO)
+        assertThat(tradeValuesAfterZero.marketValue).isEqualByComparingTo(BigDecimal.ZERO)
         // But cost basis should be preserved
-        assertThat(tradeValuesAfterZero.costBasis).isEqualTo(twoThousand)
+        assertThat(tradeValuesAfterZero.costBasis).isEqualByComparingTo(twoThousand)
         // And quantity should be unchanged
         assertThat(position.quantityValues.getTotal()).isEqualTo(hundred)
     }

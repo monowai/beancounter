@@ -1465,7 +1465,7 @@ class ValuationServiceTest {
 
         assertThat(sentPortfolio.gainOnDay)
             .describedAs("gainOnDay should be zero when no positions have gainOnDay")
-            .isEqualTo(BigDecimal.ZERO)
+            .isEqualByComparingTo(BigDecimal.ZERO)
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.TwrCalculator
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 
@@ -88,7 +89,7 @@ class AggregatePerformanceComposer(
                             date = p.date,
                             growthFactor =
                                 p.growthOf1000
-                                    .divide(TwrCalculator.GROWTH_BASE, GROWTH_FACTOR_SCALE, RoundingMode.HALF_UP),
+                                    .divide(TwrCalculator.GROWTH_BASE, MC),
                             mv = p.marketValue.multiply(rate),
                             contrib = p.netContributions.multiply(rate),
                             divs = p.cumulativeDividends.multiply(rate)
@@ -133,7 +134,7 @@ class AggregatePerformanceComposer(
     ): List<BigDecimal> {
         val cumFactor = MutableList(size) { BigDecimal.ONE }
         for (i in 1 until size) {
-            cumFactor[i] = cumFactor[i - 1].multiply(subPeriodReturn(aligned, i))
+            cumFactor[i] = cumFactor[i - 1].multiply(subPeriodReturn(aligned, i), MC)
         }
         return cumFactor
     }
@@ -158,7 +159,7 @@ class AggregatePerformanceComposer(
             }
         }
         return if (weightSum.signum() > 0) {
-            numerator.divide(weightSum, SUB_PERIOD_RETURN_SCALE, RoundingMode.HALF_UP)
+            numerator.divide(weightSum, MC)
         } else {
             BigDecimal.ONE
         }
@@ -173,10 +174,10 @@ class AggregatePerformanceComposer(
         curr: DisplaySnapshot
     ): BigDecimal =
         if (prev.growthFactor.signum() > 0) {
-            curr.growthFactor.divide(prev.growthFactor, SUB_PERIOD_RETURN_SCALE, RoundingMode.HALF_UP)
+            curr.growthFactor.divide(prev.growthFactor, MC)
         } else {
             val beforeFlow = curr.mv.subtract(curr.contrib.subtract(prev.contrib))
-            beforeFlow.divide(prev.mv, SUB_PERIOD_RETURN_SCALE, RoundingMode.HALF_UP).max(BigDecimal.ZERO)
+            beforeFlow.divide(prev.mv, MC).max(BigDecimal.ZERO)
         }
 
     private fun toPoint(
@@ -262,8 +263,7 @@ class AggregatePerformanceComposer(
     )
 
     private companion object {
-        const val GROWTH_FACTOR_SCALE = 8
-        const val SUB_PERIOD_RETURN_SCALE = 10
+        val MC: MathContext = MathContext.DECIMAL128
         const val GROWTH_OF_1000_SCALE = 4
         const val AGGREGATE_RETURN_SCALE = 8
         const val XIRR_SCALE = 6

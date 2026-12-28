@@ -1,5 +1,6 @@
 package com.beancounter.position.accumulation
 
+import com.beancounter.position.hasAmount
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
@@ -59,28 +60,28 @@ internal class MoneyValueTrnTest {
         assertThat(position.quantityValues.getTotal())
             .isEqualTo(hundred)
         assertThat(position.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pPurchases,
                 twoK
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 pCostBasis,
                 twoK
             )
         assertThat(position.getMoneyValues(Position.In.BASE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pPurchases,
                 twoK
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 pCostBasis,
                 twoK
             )
 
         val amount = BigDecimal("3448.00")
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pPurchases,
                 amount
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 pCostBasis,
                 amount
             )
@@ -90,16 +91,16 @@ internal class MoneyValueTrnTest {
         )
         assertThat(position.quantityValues.getTotal())
             .isEqualTo(hundred)
-        assertThat(position.getMoneyValues(Position.In.TRADE)).hasFieldOrPropertyWithValue(
+        assertThat(position.getMoneyValues(Position.In.TRADE)).hasAmount(
             pDividends,
             ten
         )
-        assertThat(position.getMoneyValues(Position.In.BASE)).hasFieldOrPropertyWithValue(
+        assertThat(position.getMoneyValues(Position.In.BASE)).hasAmount(
             pDividends,
             ten
         )
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pDividends,
                 BigDecimal("17.24")
             )
@@ -118,11 +119,11 @@ internal class MoneyValueTrnTest {
                 Position::class.java
             )
         assertThat(position.getMoneyValues(Position.In.TRADE).costBasis)
-            .isEqualTo(deepCopy.getMoneyValues(Position.In.TRADE).costBasis)
+            .isEqualByComparingTo(deepCopy.getMoneyValues(Position.In.TRADE).costBasis)
         assertThat(position.getMoneyValues(Position.In.BASE).costBasis)
-            .isEqualTo(deepCopy.getMoneyValues(Position.In.BASE).costBasis)
+            .isEqualByComparingTo(deepCopy.getMoneyValues(Position.In.BASE).costBasis)
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO).costBasis)
-            .isEqualTo(deepCopy.getMoneyValues(Position.In.PORTFOLIO).costBasis)
+            .isEqualByComparingTo(deepCopy.getMoneyValues(Position.In.PORTFOLIO).costBasis)
         sellBehaviour.accumulate(
             sellTrn(position),
             positions

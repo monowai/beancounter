@@ -37,8 +37,8 @@ internal data class AccountEntry(
         /**
          * The entries of [accountId] a statement line may be, from those of [trns] that move its
          * cash. A month's spend is left out: it is an estimate the statement's own expenses replace,
-         * in svc-retire. So is a proposed transfer that settles with the trade it pays for, and
-         * never on its own.
+         * in svc-retire. So are the entries a statement keeps instead of its lines, and a proposed
+         * transfer that settles with the trade it pays for, and never on its own.
          */
         fun of(
             accountId: String,
@@ -54,7 +54,7 @@ internal data class AccountEntry(
 
         private fun matchable(trn: Trn): Boolean =
             when (provider(trn)) {
-                SPEND_PROVIDER -> false
+                SPEND_PROVIDER, StatementEntriesService.PROVIDER -> false
                 CashAutoSettleService.AUTO_PROVIDER -> trn.status == TrnStatus.SETTLED
                 else -> true
             }

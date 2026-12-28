@@ -44,7 +44,10 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultMatcher
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
@@ -125,6 +128,7 @@ class AccountStatementTest {
             callerRef: CallerRef = CallerRef(),
             settlesTo: Asset = bank,
             asset: Asset = bank,
+            portfolio: Portfolio = this.portfolio,
             cashAmount: String =
                 if (TrnType.isCashCredited(
                         type
@@ -185,6 +189,7 @@ class AccountStatementTest {
             closingBalance: String? = null,
             closingDate: LocalDate = closing,
             currency: String = SGD.code,
+            replacedUploadIds: List<String> = emptyList(),
             expect: ResultMatcher = status().isOk
         ): JsonNode =
             call(
@@ -196,7 +201,8 @@ class AccountStatementTest {
                     "lines" to lines.toList(),
                     "closingBalance" to closingBalance,
                     "closingDate" to closingDate.toString(),
-                    "currency" to currency
+                    "currency" to currency,
+                    "replacedUploadIds" to replacedUploadIds
                 ),
                 expect
             ).path("data")
@@ -224,16 +230,51 @@ class AccountStatementTest {
             ).path("data")
     }
 
+    /** Sets what [statementId] keeps in the holder's account: its closing balance and its expenses. */
+    private fun Holder.keep(
+        statementId: String,
+        closingBalance: String,
+        expenses: String? = null,
+        uploadIds: List<String> = listOf("$name-upload"),
+        closingDate: LocalDate = closing,
+        currency: String = SGD.code,
+        expect: ResultMatcher = status().isOk
+    ): JsonNode =
+        call(
+            "/cash/statements/$statementId",
+            token,
+            mapOf(
+                "portfolioId" to portfolio.id,
+                "cashAssetId" to bank.id,
+                "currency" to currency,
+                "closingDate" to closingDate.toString(),
+                "closingBalance" to closingBalance,
+                "expenses" to expenses,
+                "uploadIds" to uploadIds
+            ),
+            expect,
+            ::put
+        ).path("data")
+
+    private fun Holder.removeStatement(statementId: String): JsonNode =
+        call("/cash/statements/$statementId", token, emptyMap<String, Any>(), request = ::delete).path("data")
+
+    private fun Holder.settled(): List<Triple<TrnType, LocalDate, String>> =
+        trns(
+            TrnStatus.SETTLED
+        ).map { Triple(it.trnType, it.tradeDate, it.tradeAmount.stripTrailingZeros().toPlainString()) }
+
     private fun call(
         path: String,
         token: Jwt,
         body: Any,
-        expect: ResultMatcher = status().isOk
+        expect: ResultMatcher = status().isOk,
+        request: (String) -> MockHttpServletRequestBuilder = ::post
     ): JsonNode =
         objectMapper.readTree(
             mockMvc
                 .perform(
-                    post(path)
+                    request(path)
                         .with(jwt().jwt(token))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -741,5 +782,233 @@ class AccountStatementTest {
         holder.commit(shown, currency = "USD", expect = status().isBadRequest)
 
         assertThat(holder.trns(TrnStatus.SETTLED)).isEmpty()
+    }
+
+    @Test
+    fun `should replace the lines a statement posted with its closing balance and expenses`() {
+        val holder = Holder("ast-keep")
+        holder.commit(
+            line("1", "25.00", day(2)),
+            line("2", "300.00", day(1), credit = true),
+            adjustment = "5.00"
+        )
+        val own = holder.entry(TrnType.WITHDRAWAL, "40", day(4))
+
+        val kept = holder.keep("st-1", closingBalance = "812.50", expenses = "25.00")
+
+        assertThat(kept.path("removed").asInt()).isEqualTo(3)
+        assertThat(holder.settled()).containsExactlyInAnyOrder(
+            Triple(TrnType.WITHDRAWAL, own.tradeDate, "40"),
+            Triple(TrnType.WITHDRAWAL, closing, "25"),
+            Triple(TrnType.BALANCE, closing, "812.5")
+        )
+        assertThat(
+            holder
+                .preview(closingBalance = "812.50")
+                .path("balance")
+                .path("recorded")
+                .decimalValue()
+        ).isEqualByComparingTo("812.50")
+        assertThat(holder.trns(TrnStatus.SETTLED).mapNotNull { it.callerRef }.filter { it.provider == "STATEMENT" })
+            .hasSize(2)
+            .allMatch { it.batch == "st-1" }
+    }
+
+    @Test
+    fun `should keep what a statement settled when its lines go`() {
+        val holder = Holder("ast-keep-pay")
+        holder.payslip(day(3))
+        val pay = line("1", "8500.00", day(2), credit = true, salary = true)
+        val matched = holder.preview(pay)
+        holder.commit(pay + matched.payslip("1"), line("2", "20.00", day(1)))
+
+        val kept = holder.keep("st-1", closingBalance = "9000")
+
+        assertThat(kept.path("removed").asInt()).isEqualTo(1)
+        val legs = holder.trns(TrnStatus.SETTLED).filter { it.callerRef?.provider == PayslipLegs.PROVIDER }
+        assertThat(legs).isNotEmpty().allMatch { it.tradeDate == day(2) }
+        assertThat(holder.trns(TrnStatus.PROPOSED)).isEmpty()
+    }
+
+    @Test
+    fun `should hold one balance and one expenses entry however often a statement is saved`() {
+        val holder = Holder("ast-keep-again")
+        holder.keep("st-1", closingBalance = "100", expenses = "30")
+        holder.keep("st-1", closingBalance = "-20.50", expenses = "45.10")
+
+        assertThat(holder.settled()).containsExactlyInAnyOrder(
+            Triple(TrnType.WITHDRAWAL, closing, "45.1"),
+            Triple(TrnType.BALANCE, closing, "-20.5")
+        )
+
+        holder.keep("st-1", closingBalance = "0")
+
+        assertThat(holder.settled()).containsExactly(Triple(TrnType.BALANCE, closing, "0"))
+    }
+
+    @Test
+    fun `should put expenses that are more refunds than spend into the account`() {
+        val holder = Holder("ast-keep-refund")
+
+        holder.keep("st-1", closingBalance = "100", expenses = "-12.00")
+
+        assertThat(holder.settled()).contains(Triple(TrnType.DEPOSIT, closing, "12"))
+    }
+
+    @Test
+    fun `should not move today's balance for an older statement`() {
+        val holder = Holder("ast-keep-older")
+        holder.keep("st-2", closingBalance = "700", closingDate = closing)
+        holder.keep("st-1", closingBalance = "50", closingDate = day(31))
+
+        val balance = holder.preview().path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("700")
+    }
+
+    @Test
+    fun `should not match a line to another statement's expenses entry`() {
+        val holder = Holder("ast-keep-match")
+        holder.keep("st-1", closingBalance = "700", expenses = "25.00", closingDate = day(3))
+
+        assertThat(holder.preview(line("1", "25.00", day(2))).match("1")).isEqualTo("NEW")
+    }
+
+    @Test
+    fun `should match lines as new against an account read without the lines they are to replace`() {
+        val holder = Holder("ast-keep-replaced")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.commit(line("1", "25.00", day(2)), uploadId = "up-1")
+        val shown = line("1", "25.00", day(2))
+
+        assertThat(holder.preview(shown).match("1")).isEqualTo("RECORDED")
+
+        val preview = holder.preview(shown, replacedUploadIds = listOf("up-1"))
+
+        assertThat(preview.match("1")).isEqualTo("NEW")
+        assertThat(preview.path("balance").path("recorded").decimalValue()).isEqualByComparingTo("1000")
+    }
+
+    @Test
+    fun `should settle an entry from an upload posted before, but post nothing from it again`() {
+        val holder = Holder("ast-keep-settle")
+        val paid = day(3)
+        holder.commit(line("1", "8500.00", paid, credit = true), uploadId = "up-1")
+        holder.payslip(paid)
+        val shown = line("1", "8500.00", paid, credit = true, salary = true)
+        val preview = holder.preview(shown, replacedUploadIds = listOf("up-1"))
+        assertThat(preview.match("1")).isEqualTo("SETTLES")
+        val settles = line("1", "8500.00", paid, credit = true, settles = arrayOf(preview.payslip("1")))
+
+        holder.commit(settles, line("2", "5.00", paid), uploadId = "up-1", expect = status().isBadRequest)
+        assertThat(holder.trns(TrnStatus.PROPOSED)).isNotEmpty()
+
+        holder.commit(settles, uploadId = "up-1")
+        assertThat(holder.trns(TrnStatus.PROPOSED)).isEmpty()
+    }
+
+    @Test
+    fun `should remove only the statement's own entries when it is deleted`() {
+        val holder = Holder("ast-keep-delete")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.keep("st-1", closingBalance = "700", expenses = "25.00")
+        holder.keep("st-2", closingBalance = "650", closingDate = day(31))
+
+        assertThat(holder.removeStatement("st-1").path("removed").asInt()).isEqualTo(2)
+
+        assertThat(holder.settled()).containsExactlyInAnyOrder(
+            Triple(TrnType.DEPOSIT, day(20), "1000"),
+            Triple(TrnType.BALANCE, day(31), "650")
+        )
+        assertThat(holder.removeStatement("st-1").path("removed").asInt()).isZero()
+    }
+
+    @Test
+    fun `should keep a posted line the user has since made a trade`() {
+        val holder = Holder("ast-keep-edited")
+        holder.commit(line("1", "25.00", day(2)), line("2", "30.00", day(1)))
+        val posted = holder.trns(TrnStatus.SETTLED).first { it.tradeAmount.compareTo(BigDecimal("25")) == 0 }
+        trnService.patch(
+            holder.portfolio,
+            posted,
+            TrnInput(
+                callerRef = posted.callerRef ?: CallerRef(),
+                assetId = holder.cpf.id,
+                cashAssetId = holder.bank.id,
+                trnType = TrnType.BUY,
+                quantity = BigDecimal.ONE,
+                price = BigDecimal("25"),
+                tradeCurrency = SGD.code,
+                tradeAmount = BigDecimal("25"),
+                tradeDate = day(2),
+                status = TrnStatus.SETTLED
+            )
+        )
+
+        assertThat(
+            holder
+                .keep("st-1", closingBalance = "700")
+                .path("removed")
+                .asInt()
+        ).isEqualTo(1)
+        assertThat(holder.settled().map { it.first }).containsExactlyInAnyOrder(TrnType.BUY, TrnType.BALANCE)
+    }
+
+    @Test
+    fun `should refuse to set a balance while another portfolio holds money in the account`() {
+        val holder = Holder("ast-keep-two")
+        val other =
+            holder.helper.portfolio(PortfolioInput("AST-KEEP-TWO-B", "other", currency = SGD.code))
+        holder.commit(line("1", "25.00", day(2)))
+        val held = holder.entry(TrnType.DEPOSIT, "60", day(20), portfolio = other)
+
+        holder.keep("st-1", closingBalance = "700", expect = status().isBadRequest)
+
+        assertThat(holder.settled()).containsExactly(Triple(TrnType.WITHDRAWAL, day(2), "25"))
+
+        holder.entry(TrnType.WITHDRAWAL, "60", held.tradeDate, portfolio = other)
+        holder.keep("st-1", closingBalance = "700")
+    }
+
+    @Test
+    fun `should refuse a balance in another currency or dated in the future`() {
+        val holder = Holder("ast-keep-bad")
+
+        holder.keep("st-1", closingBalance = "700", currency = "USD", expect = status().isBadRequest)
+        holder.keep(
+            "st-1",
+            closingBalance = "700",
+            closingDate = dateUtils.date.plusDays(3),
+            expect = status().isBadRequest
+        )
+
+        assertThat(holder.settled()).isEmpty()
+    }
+
+    @Test
+    fun `should not touch another user's statement or posted lines`() {
+        val holder = Holder("ast-keep-mine")
+        holder.commit(line("1", "25.00", day(2)), uploadId = "shared-upload")
+        holder.keep("shared", closingBalance = "700", uploadIds = emptyList())
+        val before = holder.settled()
+        val other = Holder("ast-keep-theirs")
+
+        other.keep("shared", closingBalance = "10", uploadIds = listOf("shared-upload"))
+        assertThat(other.removeStatement("shared").path("removed").asInt()).isEqualTo(1)
+        call(
+            "/cash/statements/shared",
+            other.token,
+            mapOf(
+                "portfolioId" to holder.portfolio.id,
+                "cashAssetId" to holder.bank.id,
+                "currency" to SGD.code,
+                "closingDate" to closing.toString(),
+                "closingBalance" to "1"
+            ),
+            status().isNotFound,
+            ::put
+        )
+
+        assertThat(holder.settled()).containsExactlyInAnyOrderElementsOf(before)
     }
 }

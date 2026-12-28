@@ -12,7 +12,8 @@ import org.springframework.stereotype.Service
 @Transactional
 class AccountStatementService(
     private val payslipAccess: PayslipAccess,
-    private val trnRepository: TrnRepository
+    private val trnRepository: TrnRepository,
+    private val recordedEntries: RecordedEntries
 ) {
     fun preview(shown: ShownStatement): StatementPreview {
         val portfolio = payslipAccess.writablePortfolio(shown.portfolioId)
@@ -22,9 +23,13 @@ class AccountStatementService(
         StatementRules.checkPast(shown.lines.map { it.date } + closing)
         // An entry can sit a few days after the line it is, so past the closing date too.
         val until = closing.plusDays(StatementMatcher.WINDOW_DAYS)
+        val replaced =
+            recordedEntries.postedLines(shown.replacedUploadIds, portfolio, shown.cashAssetId).map { it.id }.toSet()
         val (settled, proposed) =
             listOf(TrnStatus.SETTLED, TrnStatus.PROPOSED).map { status ->
-                trnRepository.findByPortfolioIdAndCashAssetId(portfolio.id, shown.cashAssetId, until, status)
+                trnRepository
+                    .findByPortfolioIdAndCashAssetId(portfolio.id, shown.cashAssetId, until, status)
+                    .filter { it.id !in replaced }
             }
         val matched = StatementMatcher.match(shown.lines, AccountEntry.of(shown.cashAssetId, settled + proposed))
         val (recorded, unrecorded) = matched.partition { it.match == LineMatch.RECORDED }

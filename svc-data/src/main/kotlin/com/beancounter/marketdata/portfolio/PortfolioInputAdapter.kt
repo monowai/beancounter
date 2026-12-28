@@ -63,7 +63,8 @@ class PortfolioInputAdapter internal constructor(
     /**
      * [existing] replaced by [data]. A changed default broker must be one of the portfolio owner's
      * active brokers; one kept as it was stays, even if its broker was deactivated since.
-     * The same goes for the funding portfolio, see [verifyFundingPortfolio].
+     * The same goes for the funding portfolio, see [verifyFundingPortfolio]. Only the owner can
+     * clear that one: from anyone else none sent leaves the owner's choice as it is.
      */
     fun fromInput(
         data: PortfolioInput,
@@ -71,13 +72,15 @@ class PortfolioInputAdapter internal constructor(
     ): Portfolio {
         if (data.defaultBrokerId != existing.defaultBrokerId) verifyDefaultBroker(data, existing.owner)
         if (data.cashPortfolioId != existing.cashPortfolioId) verifyFundingPortfolio(data, existing.owner)
+        val fundingId =
+            data.cashPortfolioId ?: existing.cashPortfolioId?.takeUnless { fundingPortfolios.mayClear(existing) }
         return existing.copy(
             code = data.code.uppercase(Locale.getDefault()),
             name = data.name,
             active = data.active,
             currency = currencyService.getCode(data.currency),
             base = currencyService.getCode(data.base),
-            cashPortfolioId = data.cashPortfolioId,
+            cashPortfolioId = fundingId,
             defaultBrokerId = data.defaultBrokerId
         )
     }

@@ -265,38 +265,36 @@ internal class CsvImportControllerTest {
     }
 
     @Test
-    fun `should not import a row again when its cash is in a portfolio the caller can no longer change`() {
-        val funding =
-            BcMvcHelper(mockMvc, user("funder"))
-                .portfolio(PortfolioInput(code = "CSV-FUNDER", name = "Funding", currency = USD.code))
+    fun `should import a row and import it again when its cash is in a portfolio the caller cannot see`() {
+        val funding = helper.portfolio(PortfolioInput(code = "CSV-FUNDER", name = "Funding", currency = USD.code))
         val portfolio = portfolioRepository.save(portfolio("CSV-FUNDED").copy(cashPortfolioId = funding.id))
-        val share =
-            portfolioShareRepository.save(
-                PortfolioShare(
-                    portfolio = funding,
-                    sharedWith = portfolio.owner,
-                    createdBy = funding.owner,
-                    accessLevel = ShareAccessLevel.FULL,
-                    status = ShareStatus.ACTIVE
-                )
+        val adviser = user("adviser")
+        portfolioShareRepository.save(
+            PortfolioShare(
+                portfolio = portfolio,
+                sharedWith = BcMvcHelper(mockMvc, adviser).portfolio(PortfolioInput(code = "CSV-ADVISER")).owner,
+                createdBy = portfolio.owner,
+                accessLevel = ShareAccessLevel.FULL,
+                status = ShareStatus.ACTIVE
             )
-        val bought = bcRow(callerId = "FUNDED-1").toMutableList()
-        bought[bcHeaders.indexOf("CashAmount")] = "-500"
-        val import =
-            request(
-                portfolio,
-                record = true,
-                csvRows = listOf(bought),
-                csvMapping = null,
-                csvHeaders = bcHeaders
-            )
-        post(import).andExpect(status().isOk)
-        val leg = trnsOf(funding).single().id
+        )
 
-        portfolioShareRepository.save(share.copy(status = ShareStatus.REVOKED))
+        fun import(cashAmount: String) {
+            val bought = bcRow(callerId = "FUNDED-1").toMutableList()
+            bought[bcHeaders.indexOf("CashAmount")] = cashAmount
+            val rows = request(portfolio, true, listOf(bought), null, bcHeaders)
+            val answer =
+                post(rows, adviser)
+                    .andExpect(status().isOk)
+                    .andReturn()
+                    .response.contentAsString
+            assertThat(answer).doesNotContain(funding.code).doesNotContain(trnsOf(funding).map { it.id })
+        }
 
-        post(import).andExpect(status().isForbidden)
-        assertThat(trnsOf(funding).map { it.id }).containsExactly(leg)
+        import("-500")
+        assertThat(trnsOf(funding).single().tradeAmount).isEqualByComparingTo("500")
+        import("-400")
+        assertThat(trnsOf(funding).single().tradeAmount).isEqualByComparingTo("400")
     }
 
     @Test

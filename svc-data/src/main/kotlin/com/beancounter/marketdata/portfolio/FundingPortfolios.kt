@@ -24,4 +24,7 @@ class FundingPortfolios(
         id: String,
         owner: SystemUser
     ): Boolean = find(id, owner)?.let(accessControl::canWrite) ?: false
+
+    /** Whether the caller may leave [portfolio] without the funding portfolio it has: its owner alone. */
+    fun mayClear(portfolio: Portfolio): Boolean = accessControl.isOwner(portfolio)
 }

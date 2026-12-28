@@ -31,8 +31,8 @@ import java.math.BigDecimal
  *   credit types (SELL / DIVI / INCOME)     — W from trade.portfolio, D into master
  *
  * Grouping: each leg of the pair names its trade in [Trn.settlesTrnId], and stamps
- *           `provider = BC-AUTO`, `batch = parent.callerRef.callerId`. The unsettle /
- *           delete UI uses this to find and prompt the user to remove the cash legs.
+ *           `provider = BC-AUTO`, `batch = parent.callerRef.callerId`. Settling,
+ *           unsettling, editing or deleting the trade takes them along.
  *
  * Skip conditions (no transactions emitted; warnings may be returned):
  *   - non-trigger trnType — silent, no warning (auto-settle is opt-in via
@@ -51,7 +51,8 @@ import java.math.BigDecimal
  *
  * Re-save of a trade (in-place edit or settle): its existing pair (see [TradeCashLegs]) is
  * deleted and re-posted, so the legs always track the current
- * amount / date / currency / status (idempotent per parent — never duplicates).
+ * amount / date / currency / status (idempotent per parent — never duplicates). They track the
+ * owner's setting too: when the trade is skipped now, its earlier pair is deleted all the same.
  *
  * When it is not certain whose an older pair is, no pair is posted or deleted and a warning is returned.
  * A new trade never takes an older pair: it posts its own, with a warning when one has no trade.
@@ -79,6 +80,25 @@ class CashAutoSettleService(
         trade: Trn,
         before: Trn?
     ): AutoSettleResult {
+        // Reconcile: a pair that already exists for this parent (an edit re-saving
+        // a SETTLED trade) is replaced, so the legs track the current
+        // amount/date/currency — prevents both stale legs and a
+        // duplicated pair (idempotent per parent).
+        val (stale, doubt) =
+            before
+                ?.takeIf { autoSettles(it.trnType) || autoSettles(trade.trnType) }
+                ?.let { tradeCashLegs.of(trade, it) }
+                ?: CashLegs()
+        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
+        val result = transfer(trade)
+        val isNewPair = before == null && result.transactions.isNotEmpty()
+        val leftBehind = if (isNewPair) tradeCashLegs.leftBehind(trade) else emptyList()
+        if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
+        return result.copy(warnings = leftBehind + result.warnings, replaced = stale)
+    }
+
+    /** Posts [trade]'s pair to the funding portfolio its owner chose, or says why there is none. */
+    private fun transfer(trade: Trn): AutoSettleResult {
         val masterId = fundingPortfolioId(trade) ?: return AutoSettleResult()
 
         // A funding portfolio IS configured, so from here on a skip is
@@ -103,24 +123,15 @@ class CashAutoSettleService(
                 )
 
         val groupBatch = trade.callerRef?.callerId ?: return skipped(trade, "has no caller id")
-        // Reconcile: if a pair already exists for this parent (an edit re-saving
-        // a SETTLED trade), delete it before re-posting so the legs track the
-        // current amount/date/currency — prevents both stale legs and a
-        // duplicated pair (idempotent per parent).
-        val (stale, doubt) = before?.let { tradeCashLegs.of(trade, it) } ?: CashLegs()
-        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
-        val leftBehind = if (before == null) tradeCashLegs.leftBehind(trade) else emptyList()
-        val posted = post(trade, master, cashAsset, groupBatch, stale)
-        return posted.copy(warnings = leftBehind + posted.warnings)
+        return post(trade, master, cashAsset, groupBatch)
     }
 
-    /** Posts [trade]'s pair between its portfolio and [master], in place of the [stale] one. */
+    /** Posts [trade]'s pair between its portfolio and [master]. */
     private fun post(
         trade: Trn,
         master: Portfolio,
         cashAsset: Asset,
-        groupBatch: String,
-        stale: List<Trn>
+        groupBatch: String
     ): AutoSettleResult {
         val isDebit = trade.trnType in cashDebitTypes
         val ccy = trade.cashCurrency?.code ?: cashAsset.market.currency.code
@@ -129,20 +140,18 @@ class CashAutoSettleService(
         // both ledgers balanced. When the master has never held this currency the
         // withdrawal overdraws it (negative balance) — warn, but don't drop the
         // leg and leave the trade portfolio silently unbalanced.
-        val warnings = mutableListOf<String>()
-        if (isDebit && !masterHasCashHistory(master.id, cashAsset.id)) {
-            warnings +=
-                "Cash portfolio ${master.code} has no prior $ccy balance; " +
-                "auto-settle will overdraw it"
-            log.warn("auto_settle_overdraw: trade={} master={} ccy={}", trade.id, master.code, ccy)
-        }
+        val overdraft =
+            if (isDebit && !masterHasCashHistory(master.id, cashAsset.id)) {
+                log.warn("auto_settle_overdraw: trade={} master={} ccy={}", trade.id, master.code, ccy)
+                Overdraft(master, ccy)
+            } else {
+                null
+            }
 
         val amount = trade.cashAmount.abs()
 
         val fromPortfolio = if (isDebit) master else trade.portfolio
         val toPortfolio = if (isDebit) trade.portfolio else master
-
-        if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
 
         fun leg(type: TrnType) =
             cashLegInput(
@@ -173,7 +182,7 @@ class CashAutoSettleService(
             saved[1].id,
             groupBatch
         )
-        return AutoSettleResult(transactions = saved, warnings = warnings, replaced = stale)
+        return AutoSettleResult(transactions = saved, overdraft = overdraft)
     }
 
     /**
@@ -217,12 +226,6 @@ class CashAutoSettleService(
         val found = tradeCashLegs.of(parent)
         if (found.legs.isNotEmpty()) trnRepository.deleteAll(found.legs)
         return found
-    }
-
-    /** The funding portfolio a write of [trade] would post a cash leg to, null when it would post none. */
-    fun postsTo(trade: Trn): Portfolio? {
-        if (trade.cashAsset == null || trade.cashAmount.signum() == 0) return null
-        return fundingPortfolioId(trade)?.let { fundingPortfolios.find(it, trade.portfolio.owner) }
     }
 
     /**
@@ -279,12 +282,23 @@ class CashAutoSettleService(
 /**
  * [transactions] are the legs just posted; [replaced] the stale legs deleted to make way
  * for them. Both sets are cash the re-sync moved, possibly in the funding portfolio.
+ * [overdraft] is set when they overdraw it, and is only for those who can view that portfolio.
  */
 data class AutoSettleResult(
     val transactions: List<Trn> = emptyList(),
     val warnings: List<String> = emptyList(),
-    val replaced: List<Trn> = emptyList()
+    val replaced: List<Trn> = emptyList(),
+    val overdraft: Overdraft? = null
 ) {
     /** Every cash leg the re-sync wrote or removed. */
     val cashLegs: List<Trn> get() = replaced + transactions
+}
+
+/** A funding [portfolio] that paid in [currency], of which it never held any. */
+data class Overdraft(
+    val portfolio: Portfolio,
+    val currency: String
+) {
+    val warning: String
+        get() = "Cash portfolio ${portfolio.code} has no prior $currency balance; auto-settle will overdraw it"
 }

@@ -8,6 +8,7 @@ import com.beancounter.common.model.ShareAccessLevel
 import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.registration.SystemUserService
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 
 /**
@@ -27,6 +28,10 @@ class PortfolioAccessControl(
             systemUserService.getOrThrow(),
             portfolio
         )
+
+    /** As [canView], and false when there is no caller, as on a stream consumer's thread. */
+    fun callerCanView(portfolio: Portfolio): Boolean =
+        SecurityContextHolder.getContext().authentication != null && canView(portfolio)
 
     fun isViewable(
         systemUser: SystemUser,
@@ -51,10 +56,13 @@ class PortfolioAccessControl(
         return portfolio
     }
 
+    /** Whether the caller is [portfolio]'s owner, or SYSTEM. */
+    fun isOwner(portfolio: Portfolio): Boolean = allows(systemUserService.getOrThrow(), portfolio) { false }
+
     /** As [requireWrite], for what only the owner (or SYSTEM) may do. */
     fun requireOwner(portfolio: Portfolio): Portfolio {
         requireWrite(portfolio)
-        if (!allows(systemUserService.getOrThrow(), portfolio) { false }) {
+        if (!isOwner(portfolio)) {
             throw ForbiddenException("Only its owner can delete portfolio ${portfolio.code}")
         }
         return portfolio

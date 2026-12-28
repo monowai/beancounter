@@ -110,20 +110,18 @@ class TrnService(
     }
 
     /**
-     * Delete one trn and surface its auto-settled siblings (without cascading).
-     * The UI uses [TrnDeleteResponse.siblings] to prompt the user before
-     * issuing follow-up DELETEs for the W+D cash legs. Refused (403) while one of them is in a
-     * portfolio the caller may not change: the trade would leave cash there they cannot clear.
+     * Delete one trn and, with it, its auto-settled cash legs, wherever the portfolio's owner had
+     * them posted (see [TrnChangeEffects.requireWriteToCashLegs] for the one that is refused).
+     * [TrnDeleteResponse.siblings] names those the caller can view.
      */
     fun deleteWithSiblings(trnId: String): TrnDeleteResponse {
         val parent = trnRepository.getOrThrow(trnId)
         writablePortfolios.check(parent.portfolio, "Transaction not found: $trnId")
         refusePayslipLeg(parent)
-        trnChangeEffects.requireWriteToCashLegs(listOf(parent))
-        val (siblings, warnings) = trnChangeEffects.cashLegs(parent)
+        val (siblings, warnings) = trnChangeEffects.dropCashLegs(parent)
         trnRepository.delete(parent)
-        trnChangeEffects.invalidate(parent.portfolio.id, parent.tradeDate)
-        return TrnDeleteResponse(listOf(parent.id), siblings.map { it.id }, warnings)
+        trnChangeEffects.invalidate(parent.portfolio.id, listOf(parent), siblings)
+        return TrnDeleteResponse(listOf(parent.id), trnChangeEffects.viewable(siblings), warnings)
     }
 
     fun patch(
@@ -149,8 +147,8 @@ class TrnService(
 
     /**
      * Update [existing] from [trnInput]. It does not check access to [portfolio]: the caller must
-     * have found [existing] within it, so it stays internal to this module. The edit is refused
-     * (403) unless every portfolio its cash legs are in, or go to, may be changed.
+     * have found [existing] within it, so it stays internal to this module. Its cash legs follow,
+     * as [TrnChangeEffects.requireWriteToCashLegs] says.
      */
     internal fun patch(
         portfolio: Portfolio,
@@ -164,7 +162,7 @@ class TrnService(
                 trnInput,
                 existing
             )
-        trnChangeEffects.requireWriteToCashLegs(listOf(before), trn)
+        trnChangeEffects.requireWriteToCashLegs(listOf(before))
         trnRepository.save(trn)
         // Re-sync the compensating cash transfer to the edited values — reconcile
         // deletes any stale pair and re-posts so the legs track the new

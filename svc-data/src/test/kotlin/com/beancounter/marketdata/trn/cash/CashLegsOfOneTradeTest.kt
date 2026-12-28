@@ -260,6 +260,7 @@ class CashLegsOfOneTradeTest {
 
         val legs = ann.legs("100").map { it.id }
         assertThat(ann.delete(trade)).containsExactlyInAnyOrderElementsOf(legs)
+        assertThat(ann.legs("100")).isEmpty()
         assertPair(bob, "500")
     }
 
@@ -277,7 +278,10 @@ class CashLegsOfOneTradeTest {
         ann.edit(second, "220")
         assertPair(ann, "100", TrnStatus.PROPOSED)
         assertPair(ann, "220")
-        assertThat(ann.delete(first)).containsExactlyInAnyOrderElementsOf(ann.legs("100").map { it.id })
+        val legs = ann.legs("100").map { it.id }
+        assertThat(ann.delete(first)).containsExactlyInAnyOrderElementsOf(legs)
+        assertThat(ann.legs("100")).isEmpty()
+        assertPair(ann, "220")
     }
 
     @Test

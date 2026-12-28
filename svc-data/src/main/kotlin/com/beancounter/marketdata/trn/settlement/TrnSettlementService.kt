@@ -10,6 +10,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.cash.AutoSettleResult
 import com.beancounter.marketdata.cash.CASH
 import com.beancounter.marketdata.cash.CashLegs
 import com.beancounter.marketdata.portfolio.WritablePortfolios
@@ -52,7 +53,8 @@ class TrnSettlementService(
 
     /**
      * Settle transactions by updating their status from PROPOSED to SETTLED. Refused (403) as a
-     * whole, before any is settled, unless the caller may change each portfolio with a cash leg of theirs.
+     * whole, before any is settled, when the caller may not move the cash of one of them (see
+     * [TrnChangeEffects.requireWriteToCashLegs]).
      */
     fun settleTransactions(
         portfolioId: String,
@@ -68,8 +70,11 @@ class TrnSettlementService(
         val settled = due.mapNotNull { settleWithCash(portfolio, it) }
         log.info("Settled {} transactions for portfolio {}", settled.size, portfolio.code)
         val trns = settled.map { it.trn }
-        trnChangeEffects.invalidate(portfolio.id, trns, settled.flatMap { it.cashLegs })
-        return TrnSaveResult(trnPostProcessor.postProcess(trns).toList(), settled.flatMap { it.warnings })
+        trnChangeEffects.invalidate(portfolio.id, trns, settled.flatMap { it.cash.cashLegs })
+        return TrnSaveResult(
+            trnPostProcessor.postProcess(trns).toList(),
+            settled.flatMap { trnChangeEffects.warnings(it.cash) }
+        )
     }
 
     /** The transactions of [portfolio] among [trnIds] that are [status]. Any other is left out, with a warning. */
@@ -89,10 +94,10 @@ class TrnSettlementService(
     /**
      * Toggle a trn from SETTLED to PROPOSED. Its auto-emitted cash legs revert to
      * PROPOSED when its type auto-settles, and are deleted when it does not (see the per-trn
-     * [unsettle]). Either way the caller must be able to change the legs' portfolios (403 otherwise,
-     * and nothing changes). `siblings` reports the ids of the
-     * legs reverted or deleted: after a delete they no longer exist, and say only what to
-     * refresh. Both portfolios the legs were in are invalidated here.
+     * [unsettle]). Either way they follow the trn, or nothing changes (403), as
+     * [TrnChangeEffects.requireWriteToCashLegs] says. `siblings` reports the ids of the
+     * legs reverted or deleted that the caller can view: after a delete they no longer exist, and
+     * say only what to refresh. Both portfolios the legs were in are invalidated here.
      *
      * Idempotency: calling unsettle on a trn that isn't SETTLED throws — there's
      * no useful "transition to PROPOSED from PROPOSED" semantic.
@@ -106,7 +111,11 @@ class TrnSettlementService(
         trnChangeEffects.requireWriteToCashLegs(listOf(parent))
         val (siblings, warnings) = unsettle(parent)
         trnChangeEffects.invalidate(parent.portfolio.id, listOf(parent), siblings)
-        return TrnStatusUpdateResponse(updated = parent, siblings = siblings.map { it.id }, warnings = warnings)
+        return TrnStatusUpdateResponse(
+            updated = parent,
+            siblings = trnChangeEffects.viewable(siblings),
+            warnings = warnings
+        )
     }
 
     /**
@@ -114,8 +123,9 @@ class TrnSettlementService(
      * [settleTransactions]. Each SETTLED trn flows through the same per-trn
      * [unsettle] core (cash-leg cascade) as the single path, so behaviour is
      * identical regardless of UI. Non-SETTLED / missing ids are skipped with a
-     * log, never aborting the batch. One case does abort it: a trn with a cash leg in a portfolio
-     * the caller may not change. The batch is then refused (403) before any trn is unsettled.
+     * log, never aborting the batch. One case does abort it: a trn whose cash the caller may not
+     * move ([TrnChangeEffects.requireWriteToCashLegs]). The batch is then refused (403) before any
+     * trn is unsettled.
      */
     fun unsettleTransactions(
         portfolioId: String,
@@ -182,7 +192,7 @@ class TrnSettlementService(
         trnRepository.save(trn)
         val cash = trnChangeEffects.syncCash(trn, before)
         cash.warnings.forEach { log.warn("Auto-settle cash for {}: {}", trn.id, it) }
-        return Settled(trn, cash.cashLegs, cash.warnings)
+        return Settled(trn, cash)
     }
 
     /**
@@ -209,8 +219,8 @@ class TrnSettlementService(
      * A trn whose type does not auto-settle is the exception: nothing would settle its
      * legs again, so they are deleted, and the deleted legs are returned. Only a payslip
      * salary has such legs, emitted while salary was recorded as INCOME and swept to the
-     * funding portfolio. Deleting them needs write access to the trn's portfolio and to each
-     * leg's portfolio (403 otherwise): only the trn's was checked to reach here.
+     * funding portfolio. Deleting them asks for access as [TrnChangeEffects.dropCashLegs] says: only
+     * the trn's own portfolio was checked to reach here.
      */
     fun unsettle(trn: Trn): CashLegs {
         val siblings =
@@ -240,9 +250,8 @@ class TrnSettlementService(
     }
 }
 
-/** A settled trn, the cash legs its settle wrote or removed, and what its owner should know of them. */
+/** A settled trn, and what its settle did to its cash. */
 private data class Settled(
     val trn: Trn,
-    val cashLegs: List<Trn>,
-    val warnings: List<String>
+    val cash: AutoSettleResult
 )

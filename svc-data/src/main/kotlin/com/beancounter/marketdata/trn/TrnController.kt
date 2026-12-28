@@ -267,7 +267,7 @@ class TrnController(
                 description = "Transaction updated successfully"
             ), ApiResponse(
                 responseCode = "403",
-                description = "The transaction or its cash is in a portfolio the caller cannot change"
+                description = "The transaction, or cash not posted with it, is in a portfolio the caller cannot change"
             ), ApiResponse(
                 responseCode = "404",
                 description = "Transaction not found"
@@ -358,7 +358,7 @@ class TrnController(
                 description = "Transaction deleted successfully"
             ), ApiResponse(
                 responseCode = "403",
-                description = "The transaction or its cash is in a portfolio the caller cannot change"
+                description = "The transaction, or cash not posted with it, is in a portfolio the caller cannot change"
             ), ApiResponse(
                 responseCode = "404",
                 description = "Transaction not found"

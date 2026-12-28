@@ -7,6 +7,7 @@ import com.beancounter.marketdata.cash.AutoSettleResult
 import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.cash.CashLegs
 import com.beancounter.marketdata.cash.TradeCashLegs
+import com.beancounter.marketdata.cash.isCashLegOf
 import com.beancounter.marketdata.portfolio.PortfolioAccessControl
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -36,7 +37,7 @@ class TrnChangeEffects(
     ): List<String> {
         val synced = trns.map { syncCash(it, before) }
         invalidate(portfolioId, trns, synced.flatMap { it.cashLegs })
-        return synced.flatMap { it.warnings }
+        return synced.flatMap(::warnings)
     }
 
     /**
@@ -49,21 +50,32 @@ class TrnChangeEffects(
         before: Trn?
     ): AutoSettleResult = cashAutoSettleService.emitCompensatingTransfer(trn, before)
 
+    /** What to tell the caller of [cash]: of the funding portfolio itself, only when they can view it. */
+    fun warnings(cash: AutoSettleResult): List<String> =
+        cash.warnings +
+            listOfNotNull(cash.overdraft?.takeIf { portfolioAccessControl.callerCanView(it.portfolio) }?.warning)
+
+    /** The ids of those [cashLegs] that are in a portfolio the caller can view. */
+    fun viewable(cashLegs: Collection<Trn>): List<String> =
+        cashLegs.filter { portfolioAccessControl.callerCanView(it.portfolio) }.map { it.id }
+
     /** The auto-settled cash legs of [trn]. */
     fun cashLegs(trn: Trn): CashLegs = tradeCashLegs.of(trn)
 
     /**
-     * Refused (403) unless the caller may change every portfolio that holds a cash leg of [trns]: a
-     * leg moves with its transaction. [edited] is one of them as it is about to be saved: the
-     * portfolio its new cash goes to is asked for too. Asked before the first of them is changed.
+     * The one check on the cash of [trns], whose own portfolios the caller may change. A leg
+     * auto-settle posted for its trade ([isCashLegOf]) follows that trade to wherever the
+     * portfolio's owner chose, so it asks for nothing more. Any other cash entry that would move
+     * with one of them, as an older leg that does not name its trade, needs write access to the
+     * portfolio it is in (403 otherwise). Asked before the first of [trns] is changed.
      */
-    fun requireWriteToCashLegs(
-        trns: Collection<Trn>,
-        edited: Trn? = null
-    ) {
-        val holding = trns.flatMap { cashLegs(it).legs }.map { it.portfolio }
-        val receiving = edited?.let(cashAutoSettleService::postsTo)
-        if (!(holding + listOfNotNull(receiving)).distinctBy { it.id }.all(portfolioAccessControl::canWrite)) {
+    fun requireWriteToCashLegs(trns: Collection<Trn>) {
+        val holding =
+            trns
+                .flatMap { trn -> cashLegs(trn).legs.filterNot { it.isCashLegOf(trn) } }
+                .map { it.portfolio }
+                .distinctBy { it.id }
+        if (!holding.all(portfolioAccessControl::canWrite)) {
             throw ForbiddenException("Cash of this transaction is in a portfolio you cannot change")
         }
     }

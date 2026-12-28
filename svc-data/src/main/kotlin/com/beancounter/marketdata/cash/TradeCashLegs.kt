@@ -138,6 +138,10 @@ class TradeCashLegs(
     }
 }
 
+/** Whether this is an entry auto-settle posted for [trade], and that says so. */
+internal fun Trn.isCashLegOf(trade: Trn): Boolean =
+    callerRef?.provider == CallerRef.AUTO_SETTLE && settlesTrnId == trade.id
+
 internal fun sameOwner(
     one: Trn,
     other: Trn

@@ -30,6 +30,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpServletResponse
@@ -39,6 +40,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import java.math.BigDecimal
@@ -101,18 +103,26 @@ class FundingPortfolioTest {
         fun has(code: String) = BcMvcHelper.portfolios(mockMvc, token).any { it.code == code }
 
         /** Records an expense of 100 in [portfolio]. */
-        fun spend(portfolio: Portfolio): TrnResponse {
-            val body = helper.postTrn(TrnRequest(portfolio.id, listOf(expense(portfolio)))).response.contentAsString
-            return objectMapper.readValue(body, TrnResponse::class.java)
-        }
+        fun post(portfolio: Portfolio): MockHttpServletResponse =
+            send(post(TRNS_ROOT), TrnRequest(portfolio.id, listOf(expense(portfolio))))
 
-        /** Makes the expense [trnId] in [portfolio] one of [amount]. */
+        fun spend(portfolio: Portfolio): TrnResponse =
+            objectMapper.readValue(post(portfolio).contentAsString, TrnResponse::class.java)
+
+        fun read(path: String): MockHttpServletResponse =
+            mockMvc.perform(get(path).with(jwt().jwt(token))).andReturn().response
+
+        /** Makes the expense [trnId] in [portfolio] one of [amount], or a [type]. */
         fun edit(
             portfolio: Portfolio,
             trnId: String,
-            amount: BigDecimal
+            amount: BigDecimal,
+            type: TrnType = TrnType.EXPENSE
         ): MockHttpServletResponse =
-            send(patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId), expense(portfolio, amount))
+            send(
+                patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId),
+                expense(portfolio, amount).copy(trnType = type)
+            )
 
         fun delete(trnId: String): MockHttpServletResponse =
             mockMvc.perform(delete("$TRNS_ROOT/{trnId}", trnId).with(jwt().jwt(token))).andReturn().response
@@ -185,8 +195,6 @@ class FundingPortfolioTest {
         fundingId: String
     ): Portfolio = portfolioRepository.save(portfolio.copy(cashPortfolioId = fundingId))
 
-    private fun statuses() = trnRepository.findAll().associate { it.id to it.status }
-
     private fun ledger() =
         trnRepository.findAll().associate {
             it.id to
@@ -204,6 +212,18 @@ class FundingPortfolioTest {
         assertThat(response.status).`as`(response.contentAsString).isEqualTo(403)
         assertThat(response.contentAsString).doesNotContain(hidden.code)
     }
+
+    private fun tradeIn(saved: MockHttpServletResponse): String {
+        assertThat(saved.status).`as`(saved.contentAsString).isEqualTo(200)
+        return objectMapper
+            .readValue(saved.contentAsString, TrnResponse::class.java)
+            .data.trns
+            .single()
+            .id
+    }
+
+    private fun entryIdsIn(portfolio: Portfolio) =
+        trnRepository.findAll().filter { it.portfolio.id == portfolio.id }.map { it.id }
 
     private fun entriesIn(portfolio: Portfolio) =
         trnRepository.findAll().filter { it.portfolio.id == portfolio.id }.map { it.trnType }
@@ -328,82 +348,241 @@ class FundingPortfolioTest {
         assertThat(entriesIn(invest)).containsExactlyInAnyOrder(TrnType.EXPENSE, TrnType.DEPOSIT)
     }
 
-    @Test
-    fun `should settle and unsettle a trade only while every portfolio with its cash may be changed`() {
-        val ann = Holder()
-        val bob = Holder()
-        val invest = fundedBy(ann.created(null), bob.funding.id)
-        val shared = share(bob.funding, invest.owner)
-        val (first, second) =
-            List(2) {
-                ann
-                    .spend(invest)
-                    .data.trns
-                    .single()
-                    .id
-            }
-        assertThat(ann.settle(invest, listOf(first)).status).isEqualTo(200)
-        val before = statuses()
-
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
-
-        listOf(
-            ann.unsettle(first),
-            ann.settle(invest, listOf(first), "unsettle"),
-            ann.settle(invest, listOf(second))
-        ).forEach { assertRefused(it, bob.funding) }
-        assertThat(statuses()).isEqualTo(before)
-
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.ACTIVE))
-        assertThat(ann.settle(invest, listOf(second)).status).isEqualTo(200)
-        assertThat(ann.unsettle(first).status).isEqualTo(200)
-    }
-
-    @Test
-    fun `should edit and delete a trade only while every portfolio with its cash may be changed`() {
-        val ann = Holder()
-        val bob = Holder()
-        val invest = fundedBy(ann.created(null), bob.funding.id)
-        val shared = share(bob.funding, invest.owner)
-        val trade =
-            ann
-                .spend(invest)
-                .data.trns
-                .single()
-                .id
-        val before = ledger()
-
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
-
-        assertRefused(ann.edit(invest, trade, BigDecimal("50")), bob.funding)
-        assertRefused(ann.delete(trade), bob.funding)
-        assertThat(ledger()).isEqualTo(before)
-
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.ACTIVE))
-        assertThat(ann.edit(invest, trade, BigDecimal("50")).status).isEqualTo(200)
-        assertThat(entriesIn(bob.funding)).containsExactly(TrnType.WITHDRAWAL)
-        assertThat(ann.delete(trade).status).isEqualTo(200)
-    }
-
-    @Test
-    fun `should post cash for an edited trade only to a portfolio the editor may change`() {
+    /** A client whose trades in [invest] are paid for from [Holder.funding], and an adviser with full access to [invest]. */
+    private inner class Advised {
         val client = Holder()
         val adviser = Holder()
-        val unfunded = client.created(null)
-        val trade =
-            client
-                .spend(unfunded)
-                .data.trns
+        val invest = client.created(client.funding.id)
+
+        init {
+            share(invest, adviser.funding.owner)
+        }
+
+        /** What an answer the adviser gets must not hold: the funding portfolio and its entries. */
+        fun assertHidden(response: MockHttpServletResponse) {
+            val entries = trnRepository.findAll().filter { it.portfolio.id == client.funding.id }.map { it.id }
+            assertThat(response.contentAsString)
+                .doesNotContain(listOf(client.funding.code, "overdraw") + entries)
+        }
+    }
+
+    private fun legsOf(tradeId: String) =
+        trnRepository
+            .findBySettlesTrnId(tradeId)
+            .associate { it.portfolio.id to "${it.trnType} ${it.status} ${it.tradeAmount.toBigInteger()}" }
+
+    @Test
+    fun `should let a trade's cash follow the owner's setting for whoever may change the trade`() {
+        val advised = Advised()
+        val (client, adviser, invest) = Triple(advised.client, advised.adviser, advised.invest)
+
+        fun assertLegs(
+            tradeId: String,
+            terms: String
+        ) = assertThat(legsOf(tradeId))
+            .isEqualTo(mapOf(client.funding.id to "WITHDRAWAL $terms", invest.id to "DEPOSIT $terms"))
+
+        fun accepted(response: MockHttpServletResponse) {
+            assertThat(response.status).`as`(response.contentAsString).isEqualTo(200)
+            advised.assertHidden(response)
+        }
+        val saved = adviser.post(invest)
+        accepted(saved)
+        val trade = tradeIn(saved)
+        assertLegs(trade, "PROPOSED 100")
+
+        accepted(adviser.settle(invest, listOf(trade)))
+        assertLegs(trade, "SETTLED 100")
+        accepted(adviser.settle(invest, listOf(trade), "unsettle"))
+        assertLegs(trade, "PROPOSED 100")
+        accepted(adviser.settle(invest, listOf(trade)))
+        accepted(adviser.unsettle(trade))
+        assertLegs(trade, "PROPOSED 100")
+        accepted(adviser.edit(invest, trade, BigDecimal("50")))
+        assertLegs(trade, "PROPOSED 50")
+
+        val fundingLegs = entryIdsIn(client.funding)
+        val deleted = adviser.delete(trade)
+        accepted(deleted)
+        assertThat(deleted.contentAsString).doesNotContain(fundingLegs)
+        assertThat(entriesIn(client.funding) + entriesIn(invest)).isEmpty()
+    }
+
+    @Test
+    fun `should tell of the funding portfolio only those who can view it`() {
+        val advised = Advised()
+
+        advised.assertHidden(advised.adviser.post(advised.invest))
+        assertThat(
+            advised.client
+                .spend(advised.invest)
+                .warnings
                 .single()
-                .id
-        val invest = fundedBy(unfunded, client.funding.id)
-        share(invest, adviser.funding.owner)
+        ).contains(advised.client.funding.code)
+
+        share(advised.client.funding, advised.adviser.funding.owner, ShareAccessLevel.VIEW)
+        val seen = advised.adviser.post(advised.invest)
+        assertThat(seen.contentAsString).contains(advised.client.funding.code)
+        val trade = tradeIn(seen)
+        advised.adviser.settle(advised.invest, listOf(trade))
+        val legs = trnRepository.findBySettlesTrnId(trade).map { it.id }
+        assertThat(legs).hasSize(2)
+        assertThat(advised.adviser.unsettle(trade).contentAsString).contains(legs)
+        assertThat(advised.adviser.delete(trade).contentAsString).contains(legs)
+    }
+
+    @Test
+    fun `should not reach the funding portfolio itself through a portfolio it funds`() {
+        val advised = Advised()
+        val adviser = advised.adviser
+        val funding = advised.client.funding
+        val trade = tradeIn(adviser.post(advised.invest))
+        val leg = entryIdsIn(funding).single()
         val before = ledger()
 
-        assertRefused(adviser.edit(invest, trade, BigDecimal("50")), client.funding)
+        val answers =
+            listOf(
+                adviser.read("$PORTFOLIO_ROOT/${funding.id}"),
+                adviser.read("$TRNS_ROOT/portfolio/${funding.id}"),
+                adviser.read("$TRNS_ROOT/$leg"),
+                adviser.post(funding),
+                adviser.edit(funding, leg, BigDecimal("1")),
+                adviser.edit(advised.invest, leg, BigDecimal("1")),
+                adviser.delete(leg),
+                adviser.settle(funding, listOf(leg)),
+                adviser.settle(funding, listOf(leg), "unsettle"),
+                adviser.unsettle(leg)
+            )
+        assertThat(answers.map { it.status }).containsOnly(404)
+        answers.forEach { assertThat(it.contentAsString).doesNotContain(funding.code) }
+        // Asked for through the portfolio they may change, it is not there.
+        adviser.settle(advised.invest, listOf(leg))
         assertThat(ledger()).isEqualTo(before)
 
-        assertThat(client.edit(invest, trade, BigDecimal("50")).status).isEqualTo(200)
-        assertThat(entriesIn(client.funding)).containsExactly(TrnType.WITHDRAWAL)
+        assertThat(adviser.settle(advised.invest, listOf(trade)).status).isEqualTo(200)
+    }
+
+    @ParameterizedTest
+    @CsvSource("VIEW,403", ",404")
+    fun `should not let a trade be changed by those who may not change its portfolio`(
+        level: ShareAccessLevel?,
+        expected: Int
+    ) {
+        val advised = Advised()
+        val other = Holder()
+        level?.let { share(advised.invest, other.funding.owner, it) }
+        // Access to the funding portfolio alone does not reach the trades it pays for.
+        share(advised.client.funding, other.funding.owner)
+        val trade = tradeIn(advised.client.post(advised.invest))
+        val before = ledger()
+
+        val answers =
+            listOf(
+                other.post(advised.invest),
+                other.edit(advised.invest, trade, BigDecimal("50")),
+                other.settle(advised.invest, listOf(trade)),
+                other.settle(advised.invest, listOf(trade), "unsettle"),
+                other.unsettle(trade),
+                other.delete(trade)
+            )
+
+        assertThat(answers.map { it.status }).containsOnly(expected)
+        assertThat(ledger()).isEqualTo(before)
+    }
+
+    @Test
+    fun `should move a trade's cash when its owner chose another funding portfolio since`() {
+        val advised = Advised()
+        val second = advised.client.created(null)
+        val trade = tradeIn(advised.client.post(advised.invest))
+        advised.client.update(advised.invest, second.id)
+
+        assertThat(advised.adviser.settle(advised.invest, listOf(trade)).status).isEqualTo(200)
+
+        assertThat(entriesIn(advised.client.funding)).isEmpty()
+        assertThat(legsOf(trade)).containsEntry(second.id, "WITHDRAWAL SETTLED 100").hasSize(2)
+
+        advised.client.update(advised.invest, null)
+        assertThat(advised.adviser.unsettle(trade).status).isEqualTo(200)
+        assertThat(legsOf(trade)).containsEntry(second.id, "WITHDRAWAL PROPOSED 100").hasSize(2)
+
+        assertThat(advised.adviser.edit(advised.invest, trade, BigDecimal("50")).status).isEqualTo(200)
+        assertThat(entriesIn(second)).isEmpty()
+        assertThat(entriesIn(advised.invest)).containsExactly(TrnType.EXPENSE)
+    }
+
+    @Test
+    fun `should take back a trade's cash when the owner may not use the funding portfolio any more`() {
+        val ann = Holder()
+        val bob = Holder()
+        val invest = fundedBy(ann.created(null), bob.funding.id)
+        val shared = share(bob.funding, invest.owner)
+        val trade = tradeIn(ann.post(invest))
+        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+
+        val settled = ann.settle(invest, listOf(trade))
+
+        assertThat(settled.status).isEqualTo(200)
+        assertThat(settled.contentAsString).contains("auto-settle skipped").doesNotContain(bob.funding.code)
+        assertThat(entriesIn(bob.funding)).isEmpty()
+        assertThat(entriesIn(invest)).containsExactly(TrnType.EXPENSE)
+    }
+
+    @Test
+    fun `should take back a trade's cash when an edit makes it a type that moves none there`() {
+        val ann = Holder()
+        val invest = ann.created(ann.funding.id)
+        val trade = tradeIn(ann.post(invest))
+
+        assertThat(ann.edit(invest, trade, BigDecimal("100"), TrnType.WITHDRAWAL).status).isEqualTo(200)
+
+        assertThat(entriesIn(ann.funding)).isEmpty()
+        assertThat(entriesIn(invest)).containsExactly(TrnType.WITHDRAWAL)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["no trade named", "other provider"])
+    fun `should ask for access to a cash entry that was not posted for the trade`(entry: String) {
+        val advised = Advised()
+        val adviser = advised.adviser
+        val invest = advised.invest
+        val (plain, linked) = List(2) { tradeIn(adviser.post(invest)) }
+        trnRepository.saveAll(
+            trnRepository.findBySettlesTrnId(linked).onEach {
+                if (entry == "no trade named") {
+                    it.settlesTrnId = null
+                } else {
+                    it.callerRef = CallerRef("TEST", it.callerRef!!.batch, it.callerRef!!.callerId)
+                }
+            }
+        )
+        val before = ledger()
+
+        listOf(
+            adviser.settle(invest, listOf(plain, linked)),
+            adviser.edit(invest, linked, BigDecimal("50")),
+            adviser.delete(linked)
+        ).forEach { assertRefused(it, advised.client.funding) }
+        assertThat(ledger()).isEqualTo(before)
+
+        assertThat(advised.client.settle(invest, listOf(plain)).status).isEqualTo(200)
+        assertThat(adviser.delete(plain).status).isEqualTo(200)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `should leave the owner's funding portfolio as it is when an adviser saves another field`(sent: Boolean) {
+        val advised = Advised()
+        val funding = advised.client.funding.id
+
+        val response = advised.adviser.update(advised.invest, funding.takeIf { sent }, "Renamed")
+
+        assertThat(response.status).isEqualTo(200)
+        val saved = objectMapper.readValue(response.contentAsString, PortfolioResponse::class.java).data
+        assertThat(saved.name).isEqualTo("Renamed")
+        assertThat(saved.cashPortfolioId).isEqualTo(funding)
+        assertThat(fundingOf(advised.invest)).isEqualTo(funding)
+        assertThat(advised.adviser.update(advised.invest, advised.adviser.funding.id).status).isEqualTo(400)
+        assertThat(fundingOf(advised.invest)).isEqualTo(funding)
     }
 }

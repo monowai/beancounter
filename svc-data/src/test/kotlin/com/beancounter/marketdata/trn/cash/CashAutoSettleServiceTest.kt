@@ -917,7 +917,7 @@ class CashAutoSettleServiceTest {
     }
 
     @Test
-    fun `delete returns sibling ids without auto-cascading`() {
+    fun `delete takes the cash pair with the trade and reports its ids`() {
         mockAuthConfig.login(testUser, systemUserService)
         val buy = buildBuy(invest, BigDecimal("-1500"))
         val siblingIdsBefore = findAutoSiblings(buy).map { it.id }
@@ -928,9 +928,8 @@ class CashAutoSettleServiceTest {
         assertThat(deleteResponse.data).containsExactly(buy.id)
         assertThat(deleteResponse.siblings).containsExactlyInAnyOrderElementsOf(siblingIdsBefore)
 
-        // Siblings still exist — server did NOT cascade. UI will issue follow-up deletes.
-        assertThat(trnRepository.findById(siblingIdsBefore[0]).isPresent).isTrue()
-        assertThat(trnRepository.findById(siblingIdsBefore[1]).isPresent).isTrue()
+        // The cash follows its trade: none is left in either portfolio.
+        assertThat(trnRepository.findAllById(siblingIdsBefore)).isEmpty()
     }
 
     @Test

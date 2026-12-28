@@ -5,8 +5,8 @@ package com.beancounter.common.contracts
  *
  * [siblings] are auto-settled transactions (typically the WITHDRAWAL +
  * DEPOSIT cash legs emitted alongside the parent trade) that share the
- * parent's group key. The UI prompts the user before deleting them; the
- * server does NOT auto-cascade.
+ * parent's group key. The server deleted them with the parent; only those in a
+ * portfolio the caller can view are named, and say only what to refresh.
  */
 data class TrnDeleteResponse(
     override val data: Collection<String> = arrayListOf(),

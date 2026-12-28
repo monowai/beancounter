@@ -17,6 +17,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.whenever
@@ -240,6 +242,29 @@ class SectorExposureServiceTest {
         assertThat(result.exposures).hasSize(1)
         assertThat(result.exposures.first().sector).isEqualTo(AssetCategory.REPORT_CASH)
         assertThat(result.exposures.first().marketValue).isEqualByComparingTo(BigDecimal("2000.00"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Property", "Retirement Fund", "Mutual Fund", "Other"])
+    fun `should show what has no sector as unclassified`(category: String) {
+        val positions = createPositionsWithAsset(createAssetWithCategory("HELD", category), BigDecimal("2000.00"))
+
+        val exposure = sectorExposureService.calculateSectorExposure(positions).exposures.single()
+
+        assertThat(exposure.sector).isEqualTo(ClassificationItem.UNCLASSIFIED)
+        assertThat(exposure.marketValue).isEqualByComparingTo("2000")
+    }
+
+    @Test
+    fun `should show the part of an ETF that its weights leave out as unclassified`() {
+        val etf = createAssetWithCategory("VTI", AssetCategory.REPORT_ETF)
+        whenever(marketDataClient.getExposures(etf.id))
+            .thenReturn(listOf(createAssetExposure(etf, "Energy", BigDecimal("80.00"))))
+
+        val result = sectorExposureService.calculateSectorExposure(createPositionsWithAsset(etf, BigDecimal("1000")))
+
+        assertThat(result.exposures.associate { it.sector to it.marketValue?.toInt() })
+            .containsExactlyInAnyOrderEntriesOf(mapOf("Energy" to 800, ClassificationItem.UNCLASSIFIED to 200))
     }
 
     @Test

@@ -24,7 +24,8 @@ import java.math.RoundingMode
  *
  * - ETFs: Uses weighted sector allocations from stored exposures
  * - Equities: Uses 100% allocation to classified sector
- * - Other: Groups by report category as "Unclassified"
+ * - Cash: a group of its own, as on the holdings page
+ * - Whatever has no sector, and the part of an ETF its weights leave out: "Unclassified"
  */
 @Service
 class SectorExposureService(
@@ -76,15 +77,16 @@ class SectorExposureService(
         )
     }
 
-    /** [value] by sector: an ETF's by its weights, an equity's in its own, anything else's in its category. */
+    /** [value] by sector: an ETF's by its weights, an equity's in its own, cash as cash. */
     private fun sectorsOf(
         asset: Asset,
         value: BigDecimal?
     ): List<Pair<String, BigDecimal?>> =
-        when (val category = asset.effectiveReportCategory) {
+        when (asset.effectiveReportCategory) {
             AssetCategory.REPORT_ETF -> etfSectors(asset.id, value)
             AssetCategory.REPORT_EQUITY -> listOf(equitySector(asset.id) to value)
-            else -> listOf(category to value)
+            AssetCategory.REPORT_CASH -> listOf(AssetCategory.REPORT_CASH to value)
+            else -> listOf(ClassificationItem.UNCLASSIFIED to value)
         }
 
     private fun etfSectors(
@@ -98,10 +100,14 @@ class SectorExposureService(
                 log.warn("Failed to fetch exposures for ETF $assetId: ${e.message}")
                 emptyList()
             }
-        if (exposures.isEmpty()) return listOf(ClassificationItem.UNCLASSIFIED to value)
-        return exposures.map {
-            it.item.name to value?.multiply(it.weight)?.divide(HUNDRED, WEIGHTED_VALUE_SCALE, RoundingMode.HALF_UP)
-        }
+        val unclassified = HUNDRED.subtract(exposures.sumOf { it.weight }).max(BigDecimal.ZERO)
+        return exposures
+            .map { it.item.name to it.weight }
+            .plus(ClassificationItem.UNCLASSIFIED to unclassified)
+            .filter { (_, weight) -> weight.signum() != 0 }
+            .map { (sector, weight) ->
+                sector to value?.multiply(weight)?.divide(HUNDRED, WEIGHTED_VALUE_SCALE, RoundingMode.HALF_UP)
+            }
     }
 
     private fun equitySector(assetId: String): String =

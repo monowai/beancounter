@@ -85,6 +85,34 @@ class CostBasisReliefTest {
     }
 
     @Test
+    fun `should lose the whole cost of shares sold for nothing`() {
+        val positions = Positions(portfolio)
+        positions.apply(TrnType.BUY, "100", "1000")
+        val partly = positions.apply(TrnType.SELL, "40")
+
+        assertCost(partly.trade(), "600", "10")
+        assertThat(partly.trade().realisedGain).isEqualByComparingTo("-400")
+
+        val closed = positions.apply(TrnType.SELL, "60")
+
+        assertThat(closed.quantityValues.hasPosition()).isFalse()
+        assertCost(closed.trade(), "0", "0")
+        assertThat(closed.trade().realisedGain).isEqualByComparingTo("-1000")
+        assertThat(closed.base().realisedGain).isEqualByComparingTo("-2000")
+        assertThat(closed.inPortfolio().realisedGain).isEqualByComparingTo("-3000")
+    }
+
+    @Test
+    fun `should take a disposal of no shares as gain and leave the cost`() {
+        val positions = Positions(portfolio)
+        positions.apply(TrnType.BUY, "100", "1000")
+        val position = positions.apply(TrnType.SELL, "0", "5")
+
+        assertCost(position.trade(), "1000", "10")
+        assertThat(position.trade().realisedGain).isEqualByComparingTo("5")
+    }
+
+    @Test
     fun `disposal without an amount should still relieve cost`() {
         val positions = Positions(portfolio)
         positions.apply(TrnType.BUY, "100", "1000")
@@ -93,6 +121,21 @@ class CostBasisReliefTest {
         assertCost(position.trade(), "600", "10")
         assertCost(position.base(), "1200", "20")
         assertThat(position.trade().realisedGain).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should transfer out at cost, returning what the shares cost, when no amount is given`() {
+        val positions = Positions(portfolio)
+        positions.apply(TrnType.BUY, "100", "1000")
+        val partly = positions.apply(TrnType.REDUCE, "40")
+
+        assertThat(partly.cashFlowsIn(Position.In.TRADE).cashFlows.map { it.amount }).containsExactly(400.0)
+        assertThat(partly.cashFlowsIn(Position.In.BASE).cashFlows.map { it.amount }).containsExactly(800.0)
+
+        val closed = positions.apply(TrnType.REDUCE, "60")
+
+        assertThat(closed.trade().realisedGain).isEqualByComparingTo("0")
+        assertThat(closed.cashFlowsIn(Position.In.TRADE).cashFlows.map { it.amount }).containsExactly(400.0, 600.0)
     }
 
     @Test

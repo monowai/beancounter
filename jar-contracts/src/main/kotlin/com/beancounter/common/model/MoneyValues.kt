@@ -47,12 +47,18 @@ data class MoneyValues(
     var totalGain: BigDecimal = BigDecimal.ZERO
     var gainOnDay: BigDecimal = BigDecimal.ZERO
 
-    /** A disposal of [disposed] out of the [held] quantity takes its share of the cost with it. */
+    /**
+     * A disposal of [disposed] out of the [held] quantity takes its share of the cost with it.
+     *
+     * @return the cost that left
+     */
     fun relieveCost(
         disposed: BigDecimal,
         held: BigDecimal
-    ) {
-        costBasis = costBasis.subtract(MathUtils.divide(costBasis.multiply(disposed), held))
+    ): BigDecimal {
+        val relieved = MathUtils.divide(costBasis.multiply(disposed), held)
+        costBasis = costBasis.subtract(relieved)
+        return relieved
     }
 
     fun resetCosts() {

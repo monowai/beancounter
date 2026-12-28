@@ -25,6 +25,7 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.marketvalue.FxUtils
@@ -78,7 +79,7 @@ class ReturnCurrencyTest {
     ): Positions {
         val positions = Positions(portfolio, asAt = today.toString())
         val accumulator =
-            Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour())))
+            Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ReduceBehaviour())))
         trns.forEach { accumulator.accumulate(it, positions) }
         return valuation(closes, rates).value(positions, listOf(mock()))
     }
@@ -205,5 +206,38 @@ class ReturnCurrencyTest {
         assertThat(trade.marketValue).isEqualByComparingTo("102000")
         assertThat(trade.purchases).isEqualByComparingTo("80000")
         assertThat(trade.gain).isEqualByComparingTo("22000")
+    }
+
+    private fun disposed(type: TrnType): Positions {
+        val portfolio = Portfolio("P", currency = USD, base = USD)
+        val bought = buy(portfolio, usAsset, USD, "10000")
+        val out =
+            bought.copy(
+                trnType = type,
+                tradeDate = bought.tradeDate.plusYears(1),
+                tradeAmount = BigDecimal.ZERO,
+                price = BigDecimal.ZERO
+            )
+        return valued(portfolio, listOf(bought, out), mapOf(usAsset to "0"))
+    }
+
+    @Test
+    fun `should return minus one hundred percent on shares sold for nothing`() {
+        val positions = disposed(TrnType.SELL)
+
+        val holding = positions.getOrThrow(usAsset).getMoneyValues(Position.In.TRADE)
+        assertThat(holding.totalGain).isEqualByComparingTo("-10000")
+        assertThat(holding.roi).isEqualByComparingTo("-1")
+        assertThat(holding.irr).isEqualByComparingTo("-1")
+        assertThat(positions.totals.getValue(Position.In.BASE).irr).isEqualByComparingTo("-1")
+    }
+
+    @Test
+    fun `should return nothing on shares transferred out with no stated value`() {
+        val positions = disposed(TrnType.REDUCE)
+
+        val holding = positions.getOrThrow(usAsset).getMoneyValues(Position.In.TRADE)
+        assertThat(holding.totalGain).isEqualByComparingTo("0")
+        assertThat(holding.irr.toDouble()).isCloseTo(0.0, within(0.0005))
     }
 }

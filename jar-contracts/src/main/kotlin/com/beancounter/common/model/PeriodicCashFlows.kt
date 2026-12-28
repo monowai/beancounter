@@ -60,7 +60,8 @@ class PeriodicCashFlows {
                 firstTransactionDate = it.tradeDate
             }
             val amount = MathUtils.nullSafe(MathUtils.multiply(it.returned, rate)).toDouble()
-            if (amount != 0.0) {
+            // A sale for nothing is still when the money put in stopped being held.
+            if (amount != 0.0 || it.trnType == TrnType.SELL) {
                 // Dated when the cost was paid: an ADD's cost date can precede its trade date.
                 cashFlows.add(
                     CashFlow(

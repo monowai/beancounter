@@ -34,7 +34,11 @@ class AccountStatementService(
         val matched = StatementMatcher.match(shown.lines, AccountEntry.of(shown.cashAssetId, settled + proposed))
         val (recorded, unrecorded) = matched.partition { it.match == LineMatch.RECORDED }
         val counted = recorded.flatMap { it.entries }.flatMap { it.trns }.toSet()
-        val ledger = AccountLedger(shown.cashAssetId, settled.filter { it.tradeDate <= closing || it in counted })
+        val ledger =
+            AccountLedger(
+                shown.cashAssetId,
+                settled.filter { AccountEntry.postedOn(it) <= closing || it in counted }
+            )
         val added = unrecorded.map { it.line }.filter { ledger.moves(it.date) }
         return StatementPreview(
             lines = matched.map { LinePreview(it.line.id, it.match, it.entries.map(AccountEntry::candidate)) },

@@ -51,7 +51,9 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /**
  * A bank account statement previewed against, and recorded into, a cash account, through MockMvc
@@ -127,6 +129,7 @@ class AccountStatementTest {
             status: TrnStatus = TrnStatus.SETTLED,
             callerRef: CallerRef = CallerRef(),
             settlesTo: Asset = bank,
+            settleDate: LocalDate? = null,
             asset: Asset = bank,
             portfolio: Portfolio = this.portfolio,
             cashAmount: String =
@@ -153,6 +156,7 @@ class AccountStatementTest {
                     tradeAmount = value,
                     cashAmount = BigDecimal(cashAmount),
                     tradeDate = date,
+                    settleDate = settleDate,
                     status = status
                 )
             return trnService.save(portfolio, TrnRequest(portfolio.id, listOf(input))).single()
@@ -392,6 +396,36 @@ class AccountStatementTest {
             .isEqualTo("NEW")
         assertThat(holder.preview(line("1", "920.15", day(12))).match("1")).describedAs("too far").isEqualTo("NEW")
     }
+
+    @Test
+    fun `should find the cash leg of a Friday trade the bank paid after the weekend`() {
+        val holder = Holder("ast-weekend")
+        val friday = closing.minusDays(7).with(TemporalAdjusters.previousOrSame(DayOfWeek.FRIDAY))
+        val tuesday = friday.plusDays(4)
+        val leg = { id: String -> CallerRef(CashAutoSettleService.AUTO_PROVIDER, "trade-$id", "leg-$id") }
+        holder.entry(TrnType.WITHDRAWAL, "1000", friday, callerRef = leg("1"), settleDate = tuesday)
+        // An older leg has no settle date.
+        holder.entry(TrnType.WITHDRAWAL, "2000", friday, callerRef = leg("2"))
+
+        val preview = holder.preview(line("1", "1000.00", tuesday), line("2", "2000.00", tuesday))
+
+        assertThat(listOf("1", "2").map { preview.match(it) }).containsExactly("RECORDED", "RECORDED")
+        assertThat(recorded(preview)).isEqualByComparingTo("-3000")
+    }
+
+    @Test
+    fun `should leave cash the bank pays after the statement closes out of its balance`() {
+        val holder = Holder("ast-unsettled")
+        val leg = CallerRef(CashAutoSettleService.AUTO_PROVIDER, "trade", "leg")
+        holder.entry(TrnType.WITHDRAWAL, "1000", day(1), callerRef = leg, settleDate = closing.plusDays(1))
+        holder.entry(TrnType.WITHDRAWAL, "18.40", day(3))
+
+        val preview = holder.preview(line("1", "18.40", day(3)))
+
+        assertThat(recorded(preview)).isEqualByComparingTo("-18.40")
+    }
+
+    private fun recorded(preview: JsonNode): BigDecimal = preview.path("balance").path("recorded").decimalValue()
 
     @Test
     fun `should find a settled payslip by its net pay`() {

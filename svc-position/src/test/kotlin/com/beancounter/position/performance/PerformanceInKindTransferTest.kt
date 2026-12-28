@@ -216,8 +216,11 @@ class PerformanceInKindTransferTest {
             trade(TrnType.BUY, bought, quantity = "100", price = "100.30", settledInPortfolio = true)
                 .copy(callerRef = CallerRef("BC", "", "purchase-1"))
         val leg =
-            deposit(settled, "10030")
-                .copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, "purchase-1", "leg-1"), status = legStatus)
+            deposit(bought, "10030").copy(
+                settleDate = settled,
+                callerRef = CallerRef(CallerRef.AUTO_SETTLE, "purchase-1", "leg-1"),
+                status = legStatus
+            )
         givenTrns(inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "100"), purchase, leg)
         givenPrices { "100" }
         return performanceService.calculate(portfolio, 12).data.series
@@ -232,7 +235,7 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should bring a purchase's cash in on the day it was bought, not the day it settled`() {
+    fun `should value a purchase that has not settled with the cash that paid for it`() {
         // Bought on the last of a month and settled on the 2nd: the portfolio is valued on the 1st between.
         val firstOfMonth = today.minusMonths(3).withDayOfMonth(1)
         val series = purchaseFundedOn(settled = firstOfMonth.plusDays(1), bought = firstOfMonth.minusDays(1))

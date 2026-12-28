@@ -1,0 +1,183 @@
+package com.beancounter.marketdata.cash
+
+import org.assertj.core.api.Assertions.assertThat
+import org.h2.jdbcx.JdbcDataSource
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.core.JdbcTemplate
+import java.nio.charset.StandardCharsets
+import java.sql.Date
+import java.time.LocalDate
+
+/**
+ * Applies the migration that dates auto-settle legs on their trade's date to minimal H2 `trn` and
+ * `portfolio` tables, in the MySQL mode the service tests run in and in PostgreSQL mode. Only a leg
+ * that is sure to be one trade's moves. Every case applies the file twice: the second run must
+ * change nothing.
+ */
+class AutoSettleLegDateMigrationTest {
+    private val traded = LocalDate.of(2026, 3, 6)
+    private val settled = LocalDate.of(2026, 3, 10)
+
+    private val statements: List<String> by lazy {
+        val resource = ClassPathResource("db/migration/V70__auto_settle_legs_on_trade_date.sql")
+        assertThat(resource.exists()).isTrue()
+        resource.inputStream
+            .bufferedReader(StandardCharsets.UTF_8)
+            .use { it.readLines() }
+            .filterNot { it.trim().startsWith("--") }
+            .joinToString("\n")
+            .split(";")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
+
+    /** Owner "ann" keeps cash in "ann-cash"; "bob" in "bob-cash". */
+    private fun database(mode: String): JdbcTemplate {
+        val dataSource =
+            JdbcDataSource().apply {
+                setUrl("jdbc:h2:mem:auto-settle-date-${System.nanoTime()};MODE=$mode;DB_CLOSE_DELAY=-1")
+                user = "sa"
+                password = ""
+            }
+        val db = JdbcTemplate(dataSource)
+        db.execute("CREATE TABLE portfolio (id VARCHAR(255) PRIMARY KEY, owner_id VARCHAR(255))")
+        db.execute(
+            "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, provider VARCHAR(255), batch VARCHAR(255), " +
+                "caller_id VARCHAR(255), portfolio_id VARCHAR(255), trade_date DATE, settle_date DATE, " +
+                "CONSTRAINT uk_trn_caller UNIQUE (provider, batch, caller_id))"
+        )
+        listOf("ann", "bob").forEach { owner ->
+            listOf(owner, "$owner-other", "$owner-cash").forEach {
+                db.update("INSERT INTO portfolio (id, owner_id) VALUES (?, ?)", it, owner)
+            }
+        }
+        return db
+    }
+
+    private fun JdbcTemplate.trade(
+        id: String,
+        callerId: String,
+        portfolio: String = "ann",
+        date: LocalDate = traded,
+        provider: String? = "BC"
+    ) = insert(id, provider, "batch-$id", callerId, portfolio, date, settled)
+
+    /** The pair of the trade [callerId]: [id]-own in the trade's portfolio, [id]-cash in the funding one. */
+    private fun JdbcTemplate.pair(
+        id: String,
+        callerId: String,
+        own: String = "ann",
+        cash: String = "ann-cash",
+        date: LocalDate = settled
+    ) {
+        insert("$id-own", "BC-AUTO", callerId, "$id-own", own, date, null)
+        insert("$id-cash", "BC-AUTO", callerId, "$id-cash", cash, date, null)
+    }
+
+    private fun JdbcTemplate.insert(
+        id: String,
+        provider: String?,
+        batch: String,
+        callerId: String,
+        portfolio: String,
+        date: LocalDate,
+        settles: LocalDate?
+    ) = update(
+        "INSERT INTO trn (id, provider, batch, caller_id, portfolio_id, trade_date, settle_date) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        id,
+        provider,
+        batch,
+        callerId,
+        portfolio,
+        Date.valueOf(date),
+        settles?.let(Date::valueOf)
+    )
+
+    private fun JdbcTemplate.migrateTwice() {
+        statements.forEach { execute(it) }
+        val once = rows()
+        statements.forEach { execute(it) }
+        assertThat(rows()).isEqualTo(once)
+    }
+
+    /** Each row's trade date and settle date. */
+    private fun JdbcTemplate.rows(): Map<String, Pair<LocalDate, LocalDate?>> =
+        queryForList("SELECT id, trade_date, settle_date FROM trn").associate {
+            it["ID"].toString() to ((it["TRADE_DATE"] as Date).toLocalDate() to (it["SETTLE_DATE"] as Date?)?.toLocalDate())
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should move both legs to the trade date and keep the day they settled`(mode: String) {
+        val db = database(mode)
+        db.trade("buy", "c1")
+        db.pair("buy", "c1")
+        db.trade("no-provider", "c2", provider = null)
+        db.pair("no-provider", "c2")
+
+        db.migrateTwice()
+
+        assertThat(db.rows().filterKeys { it.endsWith("-own") || it.endsWith("-cash") })
+            .hasSize(4)
+            .allSatisfy { _, dates -> assertThat(dates).isEqualTo(traded to settled) }
+        assertThat(db.rows().getValue("buy")).isEqualTo(traded to settled)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should date each owner's legs by that owner's trade when they share a caller id`(mode: String) {
+        val db = database(mode)
+        db.trade("ann-buy", "shared")
+        db.pair("ann-buy", "shared")
+        db.trade("bob-buy", "shared", "bob", traded.minusDays(30))
+        db.pair("bob-buy", "shared", "bob", "bob-cash")
+
+        db.migrateTwice()
+
+        val rows = db.rows()
+        assertThat(rows.getValue("ann-buy-own")).isEqualTo(traded to settled)
+        assertThat(rows.getValue("ann-buy-cash")).isEqualTo(traded to settled)
+        assertThat(rows.getValue("bob-buy-own")).isEqualTo(traded.minusDays(30) to settled)
+        assertThat(rows.getValue("bob-buy-cash")).isEqualTo(traded.minusDays(30) to settled)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should leave every leg that is not sure to be one trade's`(mode: String) {
+        val db = database(mode)
+        db.pair("no-trade", "gone")
+        db.trade("bob-only", "bobs", "bob")
+        db.pair("bob-only", "bobs")
+        db.trade("first", "twice")
+        db.trade("second", "twice", "ann-other", traded.minusDays(1))
+        db.pair("twice", "twice")
+        db.trade("moved-away", "elsewhere", "ann-other")
+        db.pair("elsewhere", "elsewhere")
+        db.trade("two-owners", "split")
+        db.pair("two-owners", "split", cash = "bob-cash")
+        db.insert("half", "BC-AUTO", "half", "half", "ann", settled, null)
+        db.trade("half-trade", "half")
+        val before = db.rows()
+
+        db.migrateTwice()
+
+        assertThat(db.rows()).isEqualTo(before)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should leave a leg already on the trade date and one that is not auto-settled`(mode: String) {
+        val db = database(mode)
+        db.trade("buy", "c1")
+        db.pair("buy", "c1", date = traded)
+        db.insert("by-hand", "BC", "c1", "by-hand", "ann", settled, null)
+        val before = db.rows()
+
+        db.migrateTwice()
+
+        assertThat(db.rows()).isEqualTo(before)
+    }
+}

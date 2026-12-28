@@ -769,6 +769,75 @@ class CashAutoSettleServiceTest {
     }
 
     @Test
+    fun `a trade settling two days later moves the cash of both portfolios on its trade date`() {
+        mockAuthConfig.login(testUser, systemUserService)
+        val traded = LocalDate.now().minusDays(6)
+        val settles = traded.plusDays(2)
+        val before = cashAt(master, traded) + cashAt(invest, traded)
+
+        val buy = buildBuy(invest, BigDecimal("-1000"), tradeDate = traded, settleDate = settles)
+
+        assertLegsDated(buy, traded, settles)
+        listOf(traded, traded.plusDays(1), settles).forEach { date ->
+            // One share at 1,000: what the shares are worth is what the cash went down by.
+            assertThat(cashAt(invest, date)).describedAs("invest on $date").isEqualByComparingTo("0")
+            assertThat(cashAt(master, date) + cashAt(invest, date) + BigDecimal("1000"))
+                .describedAs("both together on $date")
+                .isEqualByComparingTo(before)
+        }
+    }
+
+    @Test
+    fun `cash legs keep the trade date when the trade is settled, unsettled or edited`() {
+        mockAuthConfig.login(testUser, systemUserService)
+        val traded = LocalDate.now().minusDays(6)
+        val settles = traded.plusDays(2)
+        val buy = buildBuy(invest, BigDecimal("-1000"), TrnStatus.PROPOSED, traded, settles)
+        assertLegsDated(buy, traded, settles)
+
+        trnSettlementService.settleTransactions(invest.id, listOf(buy.id))
+        assertLegsDated(buy, traded, settles)
+
+        trnSettlementService.unsettle(buy.id)
+        assertLegsDated(buy, traded, settles)
+
+        val moved = traded.plusDays(1)
+        trnService.patch(
+            invest,
+            buy.id,
+            TrnInput(
+                assetId = aaplAsset.id,
+                cashAssetId = usdCashAsset.id,
+                trnType = TrnType.BUY,
+                quantity = BigDecimal.ONE,
+                price = BigDecimal("1000"),
+                tradeAmount = BigDecimal("1000"),
+                tradeCurrency = "USD",
+                cashCurrency = "USD",
+                cashAmount = BigDecimal("-1000"),
+                tradeCashRate = BigDecimal.ONE,
+                tradeDate = moved,
+                settleDate = settles,
+                status = TrnStatus.SETTLED
+            )
+        )
+        assertLegsDated(buy, moved, settles)
+    }
+
+    @Test
+    fun `backfill dates the legs it adds on the trade date`() {
+        mockAuthConfig.login(testUser, systemUserService)
+        val traded = LocalDate.now().minusDays(6)
+        val settles = traded.plusDays(2)
+        val buy = buildBuy(invest, BigDecimal("-1000"), TrnStatus.PROPOSED, traded, settles)
+        trnRepository.deleteAll(findAutoSiblings(buy))
+
+        AutoSettleBackfill(trnRepository, autoSettleService).run()
+
+        assertLegsDated(buy, traded, settles)
+    }
+
+    @Test
     fun `settling a trade with no funding link invalidates only its own portfolio`() {
         mockAuthConfig.login(testUser, systemUserService)
         val tradeDate = LocalDate.now().minusDays(1)
@@ -1037,7 +1106,8 @@ class CashAutoSettleServiceTest {
         cashAmount: BigDecimal,
         status: TrnStatus = TrnStatus.SETTLED,
         // A trade settles on its market's clock, not the JVM's.
-        tradeDate: LocalDate = LocalDate.now(aaplAsset.market.timezone.toZoneId())
+        tradeDate: LocalDate = LocalDate.now(aaplAsset.market.timezone.toZoneId()),
+        settleDate: LocalDate? = null
     ): Trn =
         trnService
             .save(
@@ -1057,11 +1127,32 @@ class CashAutoSettleServiceTest {
                             cashAmount = cashAmount,
                             tradeCashRate = BigDecimal.ONE,
                             tradeDate = tradeDate,
+                            settleDate = settleDate,
                             status = status
                         )
                     )
                 )
             ).single()
+
+    /** The settled USD [portfolio] holds at the end of [date]. */
+    private fun cashAt(
+        portfolio: Portfolio,
+        date: LocalDate
+    ): BigDecimal =
+        trnRepository
+            .findByPortfolioIdAndCashAssetId(portfolio.id, usdCashAsset.id, date, TrnStatus.SETTLED)
+            .sumOf { it.cashAmount }
+
+    private fun assertLegsDated(
+        trade: Trn,
+        traded: LocalDate,
+        settles: LocalDate
+    ) {
+        assertThat(findAutoSiblings(trade)).hasSize(2).allSatisfy {
+            assertThat(it.tradeDate).isEqualTo(traded)
+            assertThat(it.settleDate).isEqualTo(settles)
+        }
+    }
 
     /** The producer was asked for exactly these TRANSACTION invalidations, in this order. */
     private fun verifyInvalidated(vararg expected: Pair<String, LocalDate>) {

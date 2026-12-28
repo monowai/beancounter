@@ -44,6 +44,8 @@ import java.math.BigDecimal
  *     funding but the trade can't be settled (e.g. #1040: brokerId set but
  *     no settlement account/currency resolved a cash asset)
  *
+ * Leg dates mirror the parent trade: it moves its cash on its trade date, so both legs do too.
+ *
  * Leg status mirrors the parent trade: a PROPOSED trade emits PROPOSED legs
  * (no settled cash impact), a SETTLED trade emits SETTLED legs.
  *
@@ -113,7 +115,6 @@ class CashAutoSettleService(
                     warnings = warnings + "Trade ${trade.id} missing callerId; auto-settle skipped"
                 )
         val amount = trade.cashAmount.abs()
-        val tradeDate = trade.settleDate ?: trade.tradeDate
 
         val fromPortfolio = if (isDebit) master else trade.portfolio
         val toPortfolio = if (isDebit) trade.portfolio else master
@@ -131,7 +132,8 @@ class CashAutoSettleService(
                 trnType = type,
                 amount = amount,
                 currency = ccy,
-                tradeDate = tradeDate,
+                tradeDate = trade.tradeDate,
+                settleDate = trade.settleDate,
                 // Legs mirror the parent trade's status so settled/proposed move
                 // in sync — a PROPOSED trade carries PROPOSED cash legs (no settled
                 // cash impact), a SETTLED trade carries SETTLED legs.

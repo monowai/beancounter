@@ -32,7 +32,8 @@ import java.math.BigDecimal
  *
  * Grouping: each leg of the pair names its trade in [Trn.settlesTrnId], and stamps
  *           `provider = BC-AUTO`, `batch = parent.callerRef.callerId`. Settling,
- *           unsettling, editing or deleting the trade takes them along.
+ *           unsettling or editing the trade takes them along; deleting it surfaces them
+ *           for the person to delete (see [com.beancounter.marketdata.trn.TrnService.deleteWithSiblings]).
  *
  * Skip conditions (no transactions emitted; warnings may be returned):
  *   - non-trigger trnType — silent, no warning (auto-settle is opt-in via
@@ -51,8 +52,8 @@ import java.math.BigDecimal
  *
  * Re-save of a trade (in-place edit or settle): its existing pair (see [TradeCashLegs]) is
  * deleted and re-posted, so the legs always track the current
- * amount / date / currency / status (idempotent per parent — never duplicates). They track the
- * owner's setting too: when the trade is skipped now, its earlier pair is deleted all the same.
+ * amount / date / currency / status (idempotent per parent — never duplicates).
+ * When the trade is skipped now, its earlier pair stays as it was.
  *
  * When it is not certain whose an older pair is, no pair is posted or deleted and a warning is returned.
  * A new trade never takes an older pair: it posts its own, with a warning when one has no trade.
@@ -80,25 +81,6 @@ class CashAutoSettleService(
         trade: Trn,
         before: Trn?
     ): AutoSettleResult {
-        // Reconcile: a pair that already exists for this parent (an edit re-saving
-        // a SETTLED trade) is replaced, so the legs track the current
-        // amount/date/currency — prevents both stale legs and a
-        // duplicated pair (idempotent per parent).
-        val (stale, doubt) =
-            before
-                ?.takeIf { autoSettles(it.trnType) || autoSettles(trade.trnType) }
-                ?.let { tradeCashLegs.of(trade, it) }
-                ?: CashLegs()
-        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
-        val result = transfer(trade)
-        val isNewPair = before == null && result.transactions.isNotEmpty()
-        val leftBehind = if (isNewPair) tradeCashLegs.leftBehind(trade) else emptyList()
-        if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
-        return result.copy(warnings = leftBehind + result.warnings, replaced = stale)
-    }
-
-    /** Posts [trade]'s pair to the funding portfolio its owner chose, or says why there is none. */
-    private fun transfer(trade: Trn): AutoSettleResult {
         val masterId = fundingPortfolioId(trade) ?: return AutoSettleResult()
 
         // A funding portfolio IS configured, so from here on a skip is
@@ -123,15 +105,23 @@ class CashAutoSettleService(
                 )
 
         val groupBatch = trade.callerRef?.callerId ?: return skipped(trade, "has no caller id")
-        return post(trade, master, cashAsset, groupBatch)
+        // Reconcile: if a pair already exists for this parent (an edit re-saving
+        // a SETTLED trade), delete it before re-posting so the legs track the
+        // current amount/date/currency — prevents both stale legs and a
+        // duplicated pair (idempotent per parent).
+        val (stale, doubt) = before?.let { tradeCashLegs.of(trade, it) } ?: CashLegs()
+        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
+        val leftBehind = if (before == null) tradeCashLegs.leftBehind(trade) else emptyList()
+        return post(trade, master, cashAsset, groupBatch, stale).copy(warnings = leftBehind)
     }
 
-    /** Posts [trade]'s pair between its portfolio and [master]. */
+    /** Posts [trade]'s pair between its portfolio and [master], in place of the [stale] one. */
     private fun post(
         trade: Trn,
         master: Portfolio,
         cashAsset: Asset,
-        groupBatch: String
+        groupBatch: String,
+        stale: List<Trn>
     ): AutoSettleResult {
         val isDebit = trade.trnType in cashDebitTypes
         val ccy = trade.cashCurrency?.code ?: cashAsset.market.currency.code
@@ -152,6 +142,8 @@ class CashAutoSettleService(
 
         val fromPortfolio = if (isDebit) master else trade.portfolio
         val toPortfolio = if (isDebit) trade.portfolio else master
+
+        if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
 
         fun leg(type: TrnType) =
             cashLegInput(
@@ -182,7 +174,7 @@ class CashAutoSettleService(
             saved[1].id,
             groupBatch
         )
-        return AutoSettleResult(transactions = saved, overdraft = overdraft)
+        return AutoSettleResult(transactions = saved, replaced = stale, overdraft = overdraft)
     }
 
     /**

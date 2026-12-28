@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.contracts.PortfolioResponse
 import com.beancounter.common.contracts.PortfoliosRequest
 import com.beancounter.common.contracts.PortfoliosResponse
+import com.beancounter.common.contracts.TrnDeleteResponse
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.input.PortfolioInput
@@ -30,6 +31,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
@@ -112,17 +114,13 @@ class FundingPortfolioTest {
         fun read(path: String): MockHttpServletResponse =
             mockMvc.perform(get(path).with(jwt().jwt(token))).andReturn().response
 
-        /** Makes the expense [trnId] in [portfolio] one of [amount], or a [type]. */
+        /** Makes the expense [trnId] in [portfolio] one of [amount]. */
         fun edit(
             portfolio: Portfolio,
             trnId: String,
-            amount: BigDecimal,
-            type: TrnType = TrnType.EXPENSE
+            amount: BigDecimal
         ): MockHttpServletResponse =
-            send(
-                patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId),
-                expense(portfolio, amount).copy(trnType = type)
-            )
+            send(patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId), expense(portfolio, amount))
 
         fun delete(trnId: String): MockHttpServletResponse =
             mockMvc.perform(delete("$TRNS_ROOT/{trnId}", trnId).with(jwt().jwt(token))).andReturn().response
@@ -401,11 +399,46 @@ class FundingPortfolioTest {
         accepted(adviser.edit(invest, trade, BigDecimal("50")))
         assertLegs(trade, "PROPOSED 50")
 
-        val fundingLegs = entryIdsIn(client.funding)
+        val hidden = entryIdsIn(client.funding).single()
         val deleted = adviser.delete(trade)
         accepted(deleted)
-        assertThat(deleted.contentAsString).doesNotContain(fundingLegs)
-        assertThat(entriesIn(client.funding) + entriesIn(invest)).isEmpty()
+        assertThat(deleted.contentAsString).doesNotContain(hidden)
+        assertThat(entriesIn(client.funding)).isEmpty()
+        // The leg in the portfolio they may change is theirs to delete or keep.
+        assertThat(entriesIn(invest)).containsExactly(TrnType.DEPOSIT)
+        assertDeleted(deleted, listOf(trade), entryIdsIn(invest))
+        assertThat(adviser.delete(entryIdsIn(invest).single()).status).isEqualTo(200)
+        assertThat(entriesIn(invest)).isEmpty()
+    }
+
+    private fun assertDeleted(
+        response: MockHttpServletResponse,
+        gone: List<String>,
+        kept: List<String>
+    ) {
+        val answer = objectMapper.readValue(response.contentAsString, TrnDeleteResponse::class.java)
+        assertThat(answer.data).containsExactlyInAnyOrderElementsOf(gone)
+        assertThat(answer.siblings).containsExactlyInAnyOrderElementsOf(kept)
+        assertThat(trnRepository.findAllById(gone)).isEmpty()
+        assertThat(trnRepository.findAllById(kept)).hasSameSizeAs(kept)
+    }
+
+    @ParameterizedTest
+    @EnumSource(ShareAccessLevel::class)
+    fun `should delete with a trade only the cash legs the caller may view but not change`(level: ShareAccessLevel) {
+        val advised = Advised()
+        share(advised.client.funding, advised.adviser.funding.owner, level)
+        val trade = tradeIn(advised.adviser.post(advised.invest))
+        val inFunding = entryIdsIn(advised.client.funding)
+        val inInvest = entryIdsIn(advised.invest) - trade
+
+        val deleted = advised.adviser.delete(trade)
+
+        if (level == ShareAccessLevel.FULL) {
+            assertDeleted(deleted, listOf(trade), inInvest + inFunding)
+        } else {
+            assertDeleted(deleted, inFunding + trade, inInvest)
+        }
     }
 
     @Test
@@ -428,7 +461,6 @@ class FundingPortfolioTest {
         val legs = trnRepository.findBySettlesTrnId(trade).map { it.id }
         assertThat(legs).hasSize(2)
         assertThat(advised.adviser.unsettle(trade).contentAsString).contains(legs)
-        assertThat(advised.adviser.delete(trade).contentAsString).contains(legs)
     }
 
     @Test
@@ -506,13 +538,15 @@ class FundingPortfolioTest {
         assertThat(advised.adviser.unsettle(trade).status).isEqualTo(200)
         assertThat(legsOf(trade)).containsEntry(second.id, "WITHDRAWAL PROPOSED 100").hasSize(2)
 
-        assertThat(advised.adviser.edit(advised.invest, trade, BigDecimal("50")).status).isEqualTo(200)
-        assertThat(entriesIn(second)).isEmpty()
-        assertThat(entriesIn(advised.invest)).containsExactly(TrnType.EXPENSE)
+        val legs = legsOf(trade)
+        val edited = advised.adviser.edit(advised.invest, trade, BigDecimal("50"))
+        assertThat(edited.status).isEqualTo(200)
+        assertThat(edited.contentAsString).contains("\"warnings\":[]")
+        assertThat(legsOf(trade)).isEqualTo(legs)
     }
 
     @Test
-    fun `should take back a trade's cash when the owner may not use the funding portfolio any more`() {
+    fun `should keep a trade's cash legs as they are when the owner may not use the funding portfolio any more`() {
         val ann = Holder()
         val bob = Holder()
         val invest = fundedBy(ann.created(null), bob.funding.id)
@@ -520,24 +554,13 @@ class FundingPortfolioTest {
         val trade = tradeIn(ann.post(invest))
         portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
 
+        val legs = legsOf(trade)
+
         val settled = ann.settle(invest, listOf(trade))
 
         assertThat(settled.status).isEqualTo(200)
         assertThat(settled.contentAsString).contains("auto-settle skipped").doesNotContain(bob.funding.code)
-        assertThat(entriesIn(bob.funding)).isEmpty()
-        assertThat(entriesIn(invest)).containsExactly(TrnType.EXPENSE)
-    }
-
-    @Test
-    fun `should take back a trade's cash when an edit makes it a type that moves none there`() {
-        val ann = Holder()
-        val invest = ann.created(ann.funding.id)
-        val trade = tradeIn(ann.post(invest))
-
-        assertThat(ann.edit(invest, trade, BigDecimal("100"), TrnType.WITHDRAWAL).status).isEqualTo(200)
-
-        assertThat(entriesIn(ann.funding)).isEmpty()
-        assertThat(entriesIn(invest)).containsExactly(TrnType.WITHDRAWAL)
+        assertThat(legsOf(trade)).isEqualTo(legs).hasSize(2)
     }
 
     @ParameterizedTest

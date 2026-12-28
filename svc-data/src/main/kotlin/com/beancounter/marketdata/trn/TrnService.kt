@@ -110,18 +110,26 @@ class TrnService(
     }
 
     /**
-     * Delete one trn and, with it, its auto-settled cash legs, wherever the portfolio's owner had
-     * them posted (see [TrnChangeEffects.requireWriteToCashLegs] for the one that is refused).
-     * [TrnDeleteResponse.siblings] names those the caller can view.
+     * Delete one trn and surface its auto-settled siblings (without cascading).
+     * The UI uses [TrnDeleteResponse.siblings] to prompt the user before
+     * issuing follow-up DELETEs for the W+D cash legs. A leg in a portfolio the caller may not
+     * change is the exception: they could not delete it, so it goes with the trade. It is among the
+     * deleted ids when they can view it. See [TrnChangeEffects.requireWriteToCashLegs] for what is refused.
      */
     fun deleteWithSiblings(trnId: String): TrnDeleteResponse {
         val parent = trnRepository.getOrThrow(trnId)
         writablePortfolios.check(parent.portfolio, "Transaction not found: $trnId")
         refusePayslipLeg(parent)
-        val (siblings, warnings) = trnChangeEffects.dropCashLegs(parent)
-        trnRepository.delete(parent)
-        trnChangeEffects.invalidate(parent.portfolio.id, listOf(parent), siblings)
-        return TrnDeleteResponse(listOf(parent.id), trnChangeEffects.viewable(siblings), warnings)
+        trnChangeEffects.requireWriteToCashLegs(listOf(parent))
+        val (legs, warnings) = trnChangeEffects.cashLegs(parent)
+        val (siblings, dropped) = legs.partition { writablePortfolios.isWritable(it.portfolio) }
+        trnRepository.deleteAll(dropped + parent)
+        trnChangeEffects.invalidate(parent.portfolio.id, listOf(parent), dropped)
+        return TrnDeleteResponse(
+            listOf(parent.id) + trnChangeEffects.viewable(dropped),
+            siblings.map { it.id },
+            warnings
+        )
     }
 
     fun patch(

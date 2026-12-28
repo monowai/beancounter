@@ -20,6 +20,9 @@ class WritablePortfolios(
     /** As [find], for what only the portfolio's owner may do. */
     fun findOwned(id: String): Portfolio = accessControl.requireOwner(portfolioService.find(id))
 
+    /** Whether the caller may change [portfolio]. */
+    fun isWritable(portfolio: Portfolio): Boolean = accessControl.canWrite(portfolio)
+
     /** [portfolio] when the caller may change it. [missing] is what they are told when they cannot see it. */
     fun check(
         portfolio: Portfolio,

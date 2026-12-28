@@ -245,6 +245,36 @@ class TwrCalculatorTest {
         assertThat(growth("0" to "0", "900" to "1000", "990" to "0")).containsExactly(1000.0, 1000.0, 1100.0)
     }
 
+    /** 1000 held; that day's flow leaves [close], and what was held is worth [before]. */
+    private fun growthAcrossFlow(
+        before: String,
+        flow: String,
+        close: String
+    ): Double? {
+        val days = snapshots("1000" to "0", close to flow)
+        return growth(listOf(days[0], days[1].copy(valueBeforeFlow = BigDecimal(before)))).last()
+    }
+
+    @Test
+    fun `should charge the cost of a purchase to the money that came in for it too`() {
+        // 10,030 comes in and buys shares worth 10,000: 30 lost on 11,030.
+        assertThat(growthAcrossFlow("1000", "10030", "11000")).isCloseTo(997.280, Offset.offset(0.001))
+        // The shares held rose a tenth first.
+        assertThat(growthAcrossFlow("1100", "10030", "11100")).isCloseTo(1097.035, Offset.offset(0.001))
+    }
+
+    @Test
+    fun `should charge the cost of a sale to what was held before the money left`() {
+        // Half of 1,100 is sold for 540 and the money leaves.
+        assertThat(growthAcrossFlow("1100", "-540", "550")).isCloseTo(1090.0, Offset.offset(0.001))
+    }
+
+    @Test
+    fun `should lose everything when what was held is worth nothing before new money comes`() {
+        assertThat(growthAcrossFlow("0", "500", "500")).isEqualTo(0.0)
+        assertThat(growthAcrossFlow("-10", "500", "490")).isNull()
+    }
+
     @Test
     fun `should have no growth from the day the portfolio is worth less than nothing`() {
         // Overdrawn by 100: a return on a negative stake has no meaning, and nothing after it has a start.

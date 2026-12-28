@@ -162,7 +162,7 @@ class FirstEngine {
             )
         val series =
             twrCalculator.calculateSeries(
-                snapshots.map { ValuationSnapshot(it.valuationDate, it.marketValue, it.externalCashFlow, it.holdsUnits) }
+                snapshots.map { it.toValuation() }
             )
         return snapshots.mapIndexed { index, snapshot ->
             mapOf(

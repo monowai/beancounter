@@ -12,6 +12,7 @@ import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
@@ -201,6 +202,38 @@ class PerformanceInKindTransferTest {
         assertThat(last.marketValue).isEqualByComparingTo("1000")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
         assertThat(last.netContributions).isEqualByComparingTo("1000")
+    }
+
+    /** Ten units held, worth 1,000; then 100 more bought for 10,030, the cash coming from a funding portfolio. */
+    private fun growthOfPurchaseFundedOn(settled: LocalDate): BigDecimal? {
+        val bought = today.minusMonths(3)
+        val purchase =
+            trade(TrnType.BUY, bought, quantity = "100", price = "100.30", settledInPortfolio = true)
+                .copy(callerRef = CallerRef("BC", "", "purchase-1"))
+        givenTrns(
+            inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "100"),
+            purchase,
+            deposit(settled, "10030").copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, "purchase-1", "leg-1"))
+        )
+        givenPrices { "100" }
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+        assertThat(last.marketValue).isEqualByComparingTo("11000")
+        return last.growthOf1000
+    }
+
+    @Test
+    fun `should charge the cost of a purchase to the money that came in for it too`() {
+        assertThat(growthOfPurchaseFundedOn(today.minusMonths(3))?.toDouble()).isCloseTo(997.28, Offset.offset(0.001))
+    }
+
+    @Test
+    fun `should bring a purchase's cash in on the day it was bought, not the day it settled`() {
+        assertThat(growthOfPurchaseFundedOn(today.minusMonths(3).plusDays(2))?.toDouble())
+            .isCloseTo(997.28, Offset.offset(0.001))
     }
 
     @Test

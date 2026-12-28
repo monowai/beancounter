@@ -12,6 +12,7 @@ import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PriceAsset
 import com.beancounter.common.contracts.SplitEvent
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.IsoCurrencyPair.Companion.toPair
@@ -44,13 +45,27 @@ class PerformanceInputs(
 ) {
     private val cashUtils = CashUtils()
 
-    /** [portfolio]'s trns to date, oldest first. */
+    /** [portfolio]'s trns to date, oldest first, with [fundedWhenTraded]. */
     fun transactions(portfolio: Portfolio): List<Trn> =
         trnService
             .query(portfolio, DateUtils.TODAY)
             .data
             .toTrns()
+            .fundedWhenTraded()
             .sortedBy { it.tradeDate }
+
+    /**
+     * The legs that settle a trade from a funding portfolio carry its settlement date, but the trade
+     * moves the cash on its trade date. Left there, a portfolio that keeps no cash is worth nothing,
+     * or less, for the days between. The legs are taken on the day of the trade instead.
+     */
+    private fun List<Trn>.fundedWhenTraded(): List<Trn> {
+        val tradeDates = associate { it.callerRef?.callerId to it.tradeDate }
+        return map { trn ->
+            val traded = trn.callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.let { tradeDates[it.batch] }
+            if (traded == null) trn else trn.copy(tradeDate = traded)
+        }
+    }
 
     /**
      * Prices and FX rates for every date in [valuationDates], which always open and

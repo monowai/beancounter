@@ -7,6 +7,7 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.irr.IrrCalculator
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -19,7 +20,8 @@ class AggregatePerformanceComposerTest {
     private data class Day(
         val growth: String?,
         val value: String,
-        val contributed: String
+        val contributed: String,
+        val beforeFlow: String? = null
     )
 
     private fun composite(vararg portfolios: List<Day>): List<Double?> {
@@ -35,7 +37,8 @@ class AggregatePerformanceComposerTest {
                                 marketValue = BigDecimal(it.value),
                                 netContributions = BigDecimal(it.contributed),
                                 cumulativeReturn = BigDecimal.ZERO,
-                                cumulativeDividends = BigDecimal.ZERO
+                                cumulativeDividends = BigDecimal.ZERO,
+                                valueBeforeFlow = it.beforeFlow?.let(::BigDecimal)
                             )
                         }
                     )
@@ -88,6 +91,15 @@ class AggregatePerformanceComposerTest {
 
         assertThat(composite(bought)).containsExactly(1000.0, 1000.0, 1100.0)
         assertThat(composite(bought, bought)).containsExactly(1000.0, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should take cash moved between the portfolios for no flow at all`() {
+        // The funding portfolio pays 10,030 for shares worth 10,000 in the other: 30 lost on 21,000.
+        val investments = listOf(Day("1000", "1000", "1000"), Day("997.28", "11000", "11030", beforeFlow = "1000"))
+        val funding = listOf(Day("1000", "20000", "20000"), Day("1000", "9970", "9970", beforeFlow = "20000"))
+
+        assertThat(composite(investments, funding).last()).isCloseTo(998.571, within(0.001))
     }
 
     @Test

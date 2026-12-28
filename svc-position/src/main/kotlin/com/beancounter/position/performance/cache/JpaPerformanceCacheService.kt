@@ -62,7 +62,8 @@ class JpaPerformanceCacheService(
                     externalCashFlow = snapshot.externalCashFlow,
                     netContributions = snapshot.netContributions,
                     cumulativeDividends = snapshot.cumulativeDividends,
-                    holdsUnits = snapshot.holdsUnits
+                    holdsUnits = snapshot.holdsUnits,
+                    valueBeforeFlow = snapshot.valueBeforeFlow
                 ) ?: PerformanceSnapshotEntity(
                     id = keyGen.id,
                     portfolioId = portfolioId,
@@ -72,6 +73,7 @@ class JpaPerformanceCacheService(
                     netContributions = snapshot.netContributions,
                     cumulativeDividends = snapshot.cumulativeDividends,
                     holdsUnits = snapshot.holdsUnits,
+                    valueBeforeFlow = snapshot.valueBeforeFlow,
                     createdAt = LocalDateTime.now(dateUtils.zoneId)
                 )
             }
@@ -115,6 +117,7 @@ class JpaPerformanceCacheService(
             externalCashFlow = externalCashFlow,
             netContributions = netContributions,
             cumulativeDividends = cumulativeDividends,
-            holdsUnits = holdsUnits
+            holdsUnits = holdsUnits,
+            valueBeforeFlow = valueBeforeFlow
         )
 }

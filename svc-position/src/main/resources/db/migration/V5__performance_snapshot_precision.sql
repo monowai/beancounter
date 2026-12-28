@@ -8,3 +8,7 @@ ALTER TABLE performance_snapshot ALTER COLUMN cumulative_dividends SET DATA TYPE
 -- Whether anything was held that day. Holdings that add up to nothing have no growth to show, while
 -- an empty portfolio carries its growth over. V4 emptied the table, so the default labels no row.
 ALTER TABLE performance_snapshot ADD COLUMN IF NOT EXISTS holds_units BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- On a day with a cash flow, what was held before it at that day's prices. Growth measures the two
+-- parts of such a day apart. Null when the day had no flow.
+ALTER TABLE performance_snapshot ADD COLUMN IF NOT EXISTS value_before_flow DECIMAL(38,12);

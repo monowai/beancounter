@@ -26,11 +26,10 @@ import java.time.LocalDate
  *   1. Build the union of valuation dates across portfolios.
  *   2. Forward-fill each portfolio's snapshots onto union dates.
  *   3. Convert market value / contributions / dividends to display ccy.
- *   4. For each sub-period [t_{i-1}, t_i]: sub-return = Σ w_p * r_p,
- *      where w_p = mv_p[i-1] / Σ mv[i-1] (display-ccy AUM) and
- *      r_p = growthFactor_p[i] / growthFactor_p[i-1] (TWR factor ratio).
- *      Portfolios with mv_p[i-1] == 0 are excluded from this sub-period.
- *   5. cumulative_factor[i] = cumulative_factor[i-1] * sub-return.
+ *   4. For each sub-period [t_{i-1}, t_i]: add up what the portfolios were worth, before and
+ *      after the day's flows, and take the growth of that total as [TwrCalculator] does for one
+ *      portfolio. Money moved from one of them to another is then no flow at all.
+ *   5. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
  *
  * Period-relative metrics (`netContributions`, `cumulativeDividends`,
  * `investmentGain`) are baselined against the first union point, so
@@ -92,7 +91,8 @@ class AggregatePerformanceComposer(
                                     ?.divide(TwrCalculator.GROWTH_BASE, MC),
                             mv = p.marketValue.multiply(rate),
                             contrib = p.netContributions.multiply(rate),
-                            divs = p.cumulativeDividends.multiply(rate)
+                            divs = p.cumulativeDividends.multiply(rate),
+                            beforeFlow = p.valueBeforeFlow?.multiply(rate)
                         )
                     }
             }
@@ -137,7 +137,7 @@ class AggregatePerformanceComposer(
     ): List<BigDecimal?> {
         val opening = if (isMeasurable(aligned, totals, 0)) BigDecimal.ONE else null
         return totals.indices.drop(1).runningFold(opening) { factor, i ->
-            val growth = if (isMeasurable(aligned, totals, i)) subPeriodReturn(aligned, i) else null
+            val growth = if (isMeasurable(aligned, totals, i)) subPeriodGrowth(aligned, i) else null
             growth?.let { factor?.multiply(it, MC) }
         }
     }
@@ -151,40 +151,30 @@ class AggregatePerformanceComposer(
         return value > 0 || (value == 0 && aligned.none { p -> p[i]?.let { it.growthFactor == null } == true })
     }
 
-    /**
-     * Growth of all the portfolios' money across the sub-period ending at union date [i]: each
-     * one's opening value and return, weighed together. See [TwrCalculator.subPeriodFactor].
-     */
-    private fun subPeriodReturn(
+    /** Growth of all the portfolios' money across the sub-period ending at union date [i]. */
+    private fun subPeriodGrowth(
         aligned: List<List<DisplaySnapshot?>>,
         i: Int
     ): BigDecimal? {
         var opening = BigDecimal.ZERO
         var closing = BigDecimal.ZERO
+        var flow = BigDecimal.ZERO
+        var beforeFlow = BigDecimal.ZERO
         for (p in aligned) {
             val prev = p[i - 1]
             val curr = p[i]
-            if (prev != null && curr != null && !prev.isEmpty()) {
+            if (prev != null && curr != null) {
+                val ownFlow = curr.contrib.subtract(prev.contrib)
                 opening = opening.add(prev.mv)
-                closing = closing.add(valueBeforeFlow(prev, curr))
+                closing = closing.add(curr.mv)
+                flow = flow.add(ownFlow)
+                // A snapshot carried forward from an earlier date has no flow today.
+                val measured = if (curr === prev) null else curr.beforeFlow
+                beforeFlow = beforeFlow.add(measured ?: TwrCalculator.costlessValueBeforeFlow(prev.mv, curr.mv, ownFlow))
             }
         }
-        return TwrCalculator.subPeriodFactor(opening, closing)
+        return TwrCalculator.subPeriodFactor(opening, closing, flow, beforeFlow)
     }
-
-    /**
-     * What [prev] grew to by [curr], before that day's flow. A growth series that has none to
-     * give, after a total loss or while overdrawn, leaves it to the value and contributions.
-     */
-    private fun valueBeforeFlow(
-        prev: DisplaySnapshot,
-        curr: DisplaySnapshot
-    ): BigDecimal =
-        if (prev.growthFactor != null && prev.growthFactor.signum() > 0 && curr.growthFactor != null) {
-            prev.mv.multiply(curr.growthFactor.divide(prev.growthFactor, MC))
-        } else {
-            curr.mv.subtract(curr.contrib.subtract(prev.contrib))
-        }
 
     private fun toPoint(
         date: LocalDate,
@@ -257,11 +247,9 @@ class AggregatePerformanceComposer(
         val growthFactor: BigDecimal?,
         val mv: BigDecimal,
         val contrib: BigDecimal,
-        val divs: BigDecimal
-    ) {
-        /** Worth nothing because nothing is held, so money that comes in is measured from that day's close. */
-        fun isEmpty() = mv.signum() == 0 && growthFactor != null
-    }
+        val divs: BigDecimal,
+        val beforeFlow: BigDecimal?
+    )
 
     private data class AggregateRow(
         val mv: BigDecimal,

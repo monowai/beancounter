@@ -116,7 +116,7 @@ class PerformanceSnapshotCache(
             }
             else -> {
                 listOf(
-                    prior.copy(valuationDate = startDate, externalCashFlow = BigDecimal.ZERO)
+                    prior.copy(valuationDate = startDate, externalCashFlow = BigDecimal.ZERO, valueBeforeFlow = null)
                 ) + onOrAfter
             }
         }

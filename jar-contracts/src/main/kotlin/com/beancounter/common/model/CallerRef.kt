@@ -22,6 +22,9 @@ data class CallerRef(
      */
     companion object {
         private const val DEFAULT_PROVIDER = "BC"
+
+        /** Provider of the cash legs that settle a trade from a funding portfolio; their batch is the trade's [callerId]. */
+        const val AUTO_SETTLE: String = "BC-AUTO"
         private val dateUtils = DateUtils()
         private val keyGenUtils = KeyGenUtils()
 

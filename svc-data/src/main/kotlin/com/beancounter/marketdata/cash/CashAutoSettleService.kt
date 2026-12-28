@@ -257,7 +257,7 @@ class CashAutoSettleService(
             ).isNotEmpty()
 
     companion object {
-        const val AUTO_PROVIDER = "BC-AUTO"
+        const val AUTO_PROVIDER = CallerRef.AUTO_SETTLE
 
         private val triggerTypes =
             setOf(

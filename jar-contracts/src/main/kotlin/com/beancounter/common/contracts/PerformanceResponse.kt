@@ -3,6 +3,7 @@ package com.beancounter.common.contracts
 import com.beancounter.common.model.Currency
 import com.beancounter.common.utils.Money
 import com.fasterxml.jackson.annotation.JsonFormat
+import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -21,7 +22,13 @@ data class PerformanceDataPoint(
     val netContributions: BigDecimal = BigDecimal.ZERO,
     val cumulativeReturn: BigDecimal? = null,
     @get:Money
-    val cumulativeDividends: BigDecimal = BigDecimal.ZERO
+    val cumulativeDividends: BigDecimal = BigDecimal.ZERO,
+    /**
+     * On a day with an external flow, what was held at the start of the day (after a split) at the
+     * day's prices. Kept from clients; it lets portfolios be combined. Null when there was no flow.
+     */
+    @JsonIgnore
+    val valueBeforeFlow: BigDecimal? = null
 )
 
 data class PerformanceData(

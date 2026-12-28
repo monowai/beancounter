@@ -13,12 +13,15 @@ import java.time.LocalDate
  * @param marketValue total portfolio market value on this date (after any cash flow)
  * @param externalCashFlow net external cash flow since the previous snapshot (positive=deposit, negative=withdrawal)
  * @param holdsUnits whether anything is held, cash included, whatever it adds up to
+ * @param valueBeforeFlow on a day with a cash flow, the value at this date's prices of what was held
+ *   before it. Null takes the flow to have cost nothing: it is then the value less the flow.
  */
 data class ValuationSnapshot(
     val date: LocalDate,
     val marketValue: BigDecimal,
     val externalCashFlow: BigDecimal = BigDecimal.ZERO,
-    val holdsUnits: Boolean = false
+    val holdsUnits: Boolean = false,
+    val valueBeforeFlow: BigDecimal? = null
 ) {
     /**
      * Whether growth can be measured from here. Less than nothing is no stake to grow, and nor are
@@ -34,12 +37,13 @@ data class ValuationSnapshot(
  * TWR measures portfolio performance independent of external cash flows (deposits/withdrawals),
  * making it the GIPS-compliant standard for comparing fund managers.
  *
- * For each sub-period between cash flows:
- *   r_i = (V_end - CF_end) / V_start
- * where V_end is the portfolio value (after cash flow), CF_end is the cash flow,
- * and V_start is the previous portfolio value (after its cash flow).
+ * A day with a cash flow is two steps, and any other day only the first:
+ *   1. what was held, from the previous value to its value at this day's prices, before the flow;
+ *   2. the rest of the day. Money in is there from the start: V_end / (V_before + CF).
+ *      Money out leaves at the end: (V_end + |CF|) / V_before.
+ * So the cost of a purchase is charged to all the money in it, not only to what was already held.
  *
- * TWR = product of (1 + r_i) - 1
+ * TWR = product of the steps - 1
  */
 @Service
 class TwrCalculator {
@@ -78,7 +82,7 @@ class TwrCalculator {
         end: ValuationSnapshot
     ): BigDecimal? =
         if (end.isMeasurable) {
-            subPeriodFactor(start.marketValue, end.marketValue - end.externalCashFlow)
+            subPeriodFactor(start.marketValue, end.marketValue, end.externalCashFlow, end.valueBeforeFlow)
         } else {
             null
         }
@@ -91,18 +95,37 @@ class TwrCalculator {
         val GROWTH_BASE: BigDecimal = BigDecimal("1000")
 
         /**
-         * Growth from [opening] to [closing], the value before that day's flow. Null when [closing]
-         * is less than nothing. An opening of nothing has nothing to grow, so growth carries over:
-         * money coming in is measured from the close of the day it arrives.
+         * Growth from [opening] to [closing] across a day with [flow], as [TwrCalculator] describes.
+         * With no [valueBeforeFlow] the flow is taken to have cost nothing. A step that starts from
+         * nothing has nothing to grow, so growth carries over: money coming in is then measured from
+         * the close of the day it arrives. Null when the value before the flow is less than nothing.
          */
         fun subPeriodFactor(
             opening: BigDecimal,
-            closing: BigDecimal
-        ): BigDecimal? =
-            when {
-                opening.signum() == 0 -> BigDecimal.ONE
-                closing.signum() < 0 -> null
-                else -> closing.divide(opening, MC)
+            closing: BigDecimal,
+            flow: BigDecimal,
+            valueBeforeFlow: BigDecimal? = null
+        ): BigDecimal? {
+            val before = valueBeforeFlow ?: costlessValueBeforeFlow(opening, closing, flow)
+            return when {
+                flow.signum() == 0 -> growth(opening, closing)
+                before.signum() < 0 -> null
+                before.signum() == 0 -> growth(opening, before)
+                flow.signum() > 0 -> growth(opening, before).multiply(growth(before.add(flow), closing), MC)
+                else -> growth(opening, before).multiply(growth(before, closing.subtract(flow)), MC)
             }
+        }
+
+        /** The value before [flow] when nothing was lost in investing it: [closing] less the flow, or nothing if nothing was held. */
+        fun costlessValueBeforeFlow(
+            opening: BigDecimal,
+            closing: BigDecimal,
+            flow: BigDecimal
+        ): BigDecimal = if (opening.signum() == 0) BigDecimal.ZERO else closing.subtract(flow)
+
+        private fun growth(
+            from: BigDecimal,
+            to: BigDecimal
+        ): BigDecimal = if (from.signum() == 0) BigDecimal.ONE else to.divide(from, MC)
     }
 }

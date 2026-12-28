@@ -84,25 +84,37 @@ private class SnapshotReplay(
     private var netContributions = BigDecimal.ZERO
     private var cumulativeDividends = BigDecimal.ZERO
 
+    /** What BALANCE trns added beyond their contributions: earned before the day's money came in, not by it. */
+    private var restatedReturn = BigDecimal.ZERO
+
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
+        advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
         val contributedBefore = netContributions
-        advanceTo(valDate)
+        val hasFlow = remaining().takeWhile { it.tradeDate == valDate }.any { boundary.isFlowEvent(it) }
+        val valueBeforeFlow = if (hasFlow) marketValueOn(valDate) else null
+        val restatedBefore = restatedReturn
+        advanceWhile { it.tradeDate == valDate }
         return CachedSnapshot(
             valuationDate = valDate,
-            marketValue = prices.on(valDate).marketValue(positions, portfolio.currency),
+            marketValue = marketValueOn(valDate),
             externalCashFlow = netContributions.subtract(contributedBefore),
             netContributions = netContributions,
             cumulativeDividends = cumulativeDividends,
-            holdsUnits = boundary.held(positions).isNotEmpty()
+            holdsUnits = boundary.held(positions).isNotEmpty(),
+            valueBeforeFlow = valueBeforeFlow?.add(restatedReturn.subtract(restatedBefore))
         )
     }
 
+    private fun marketValueOn(valDate: LocalDate) = prices.on(valDate).marketValue(positions, portfolio.currency)
+
+    private fun remaining() = transactions.subList(trnIndex, transactions.size)
+
     /**
-     * Accumulates trns up to and including [valDate], folding contributions and
+     * Accumulates the next trns for as long as they are [due], folding contributions and
      * dividends onto the running totals.
      */
-    private fun advanceTo(valDate: LocalDate) {
-        while (trnIndex < transactions.size && !transactions[trnIndex].tradeDate.isAfter(valDate)) {
+    private fun advanceWhile(due: (Trn) -> Boolean) {
+        while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
             val amount = accumulateFlow(trn)
             if (amount != null) {
@@ -138,16 +150,36 @@ private class SnapshotReplay(
      */
     private fun accumulateFlow(trn: Trn): BigDecimal? {
         val basisBefore = boundary.balanceBasis(trn, positions, portfolio)
+        val valueBefore = if (basisBefore == null) null else holdingValue(trn)
         val inKindBefore = inKindState(trn)
         accumulator.accumulate(trn, positions)
         return when {
             TwrBoundary.isExternalCashFlow(trn.trnType) -> trn.externalFlowIn(portfolio)
-            basisBefore != null -> boundary.balanceBasis(trn, positions, portfolio)?.subtract(basisBefore)
+            basisBefore != null -> balanceFlow(trn, basisBefore, valueBefore)
             boundary.isExcludedCashLeg(trn) -> trn.cashLegIn(portfolio)
             boundary.isSettledOutside(trn) -> boundary.settledOutsideFlow(trn, portfolio)
             inKindBefore != null -> inKindValue(trn, inKindBefore)
             else -> null
         }
+    }
+
+    /** What the holding [trn] is in is worth on its trade date, in portfolio currency; nothing without a price or cost. */
+    private fun holdingValue(trn: Trn): BigDecimal {
+        val position = positions.getOrCreate(trn)
+        val unitValue = prices.on(trn.tradeDate).unitValue(position, portfolio.currency) ?: BigDecimal.ZERO
+        return position.quantityValues.getTotal().multiply(unitValue)
+    }
+
+    /** The contribution a BALANCE states. The rest of the rise in the holding's value goes to [restatedReturn]. */
+    private fun balanceFlow(
+        trn: Trn,
+        basisBefore: BigDecimal,
+        valueBefore: BigDecimal?
+    ): BigDecimal? {
+        val flow = boundary.balanceBasis(trn, positions, portfolio)?.subtract(basisBefore) ?: return null
+        val rise = holdingValue(trn).subtract(valueBefore ?: BigDecimal.ZERO)
+        restatedReturn = restatedReturn.add(rise.subtract(flow))
+        return flow
     }
 
     /** The position as an in-specie ADD or REDUCE of an included asset finds it; null for any other trn. */

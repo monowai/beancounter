@@ -1,5 +1,6 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.position.irr.ValuationSnapshot
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -9,8 +10,13 @@ data class CachedSnapshot(
     val externalCashFlow: BigDecimal,
     val netContributions: BigDecimal,
     val cumulativeDividends: BigDecimal,
-    val holdsUnits: Boolean = false
-)
+    val holdsUnits: Boolean = false,
+    val valueBeforeFlow: BigDecimal? = null
+) {
+    /** What growth is worked out from. */
+    fun toValuation() =
+        ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow)
+}
 
 interface PerformanceCacheService {
     fun findAllSnapshots(portfolioId: String): List<CachedSnapshot>

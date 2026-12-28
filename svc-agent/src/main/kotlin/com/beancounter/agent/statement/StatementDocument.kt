@@ -48,6 +48,10 @@ class StatementDocument(
     val pages: List<StatementPage>,
     val unbilled: StatementProposal? = null
 ) {
+    init {
+        require(unbilled == null || pages.isEmpty()) { "What is read already has no pages for a model" }
+    }
+
     companion object {
         /** A statement longer than this is refused rather than read. */
         const val MAX_PAGES = 12

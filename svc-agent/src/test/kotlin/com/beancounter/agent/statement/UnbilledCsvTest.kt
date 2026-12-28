@@ -111,6 +111,12 @@ class UnbilledCsvTest {
     }
 
     @Test
+    fun `should take text with a quote left open for no CSV at all`() {
+        assertThat(UnbilledCsv.read("Notes\n\"left open".toByteArray())).isNull()
+        assertThat(UnbilledCsv.read((HEAD + COLUMNS + "\"left open").toByteArray())).isNull()
+    }
+
+    @Test
     fun `should refuse one with no purchases, or that does not say its date or currency`() {
         assertThatThrownBy { read(row("AUTOPAY", credit = "752", type = "PAYMENT")) }
             .isInstanceOf(UnreadableStatementException::class.java)

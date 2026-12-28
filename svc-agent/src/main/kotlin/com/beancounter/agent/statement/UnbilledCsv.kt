@@ -4,6 +4,7 @@ import com.beancounter.agent.vision.PrintedNumber
 import com.opencsv.CSVReaderBuilder
 import com.opencsv.RFC4180ParserBuilder
 import com.opencsv.exceptions.CsvException
+import java.io.IOException
 import java.io.StringReader
 
 /**
@@ -67,6 +68,7 @@ internal object UnbilledCsv {
         )
     }
 
+    /** The cells of [text]; none when it is not CSV. A quote left open is an [IOException] to opencsv. */
     private fun rows(text: String): List<List<String>> =
         try {
             CSVReaderBuilder(StringReader(text))
@@ -74,6 +76,8 @@ internal object UnbilledCsv {
                 .build()
                 .use { reader -> reader.readAll().map { row -> row.map(String::trim) } }
         } catch (_: CsvException) {
+            emptyList()
+        } catch (_: IOException) {
             emptyList()
         }
 

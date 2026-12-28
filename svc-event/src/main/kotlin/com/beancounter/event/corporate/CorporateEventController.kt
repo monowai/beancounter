@@ -133,15 +133,15 @@ class CorporateEventController(
         @Parameter(
             description =
                 "Optional portfolio to create the transaction in. When given, only that portfolio " +
-                    "is distributed to, and it must be one the caller can access",
+                    "is distributed to, and it must be one the caller can change",
             example = "portfolio-123"
         )
         @RequestParam(required = false) portfolioId: String? = null
     ): CorporateEventResponse {
         val event = eventStore[eventId]
         val overridePayDate = payDate?.let { dateUtils.getDate(it).toString() }
-        // Resolved with the caller's token, so a portfolio they cannot see is refused.
-        val portfolio = portfolioId?.let { portfolioService.getPortfolioById(it) }
+        // Resolved with the caller's token, so a portfolio they cannot change is refused.
+        val portfolio = portfolioId?.let { portfolioService.getWritablePortfolio(it) }
         eventDistribution.processEvent(event.data, overridePayDate, portfolio?.id)
         return event
     }

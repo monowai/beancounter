@@ -8,7 +8,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetService
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnService
 import com.beancounter.marketdata.trn.settlement.cashLegInput
 import org.slf4j.LoggerFactory
@@ -28,7 +28,7 @@ import java.math.BigDecimal
 @Service
 class CashTransferService(
     private val assetService: AssetService,
-    private val portfolioService: PortfolioService,
+    private val writablePortfolios: WritablePortfolios,
     private val trnService: TrnService,
     private val dateUtils: DateUtils = DateUtils()
 ) {
@@ -46,8 +46,8 @@ class CashTransferService(
 
         val fromAsset = assetService.find(request.fromAssetId)
         val toAsset = assetService.find(request.toAssetId)
-        val fromPortfolio = portfolioService.find(request.fromPortfolioId)
-        val toPortfolio = portfolioService.find(request.toPortfolioId)
+        val fromPortfolio = writablePortfolios.find(request.fromPortfolioId)
+        val toPortfolio = writablePortfolios.find(request.toPortfolioId)
 
         val fromCurrency = getCashAssetCurrency(fromAsset)
         val toCurrency = getCashAssetCurrency(toAsset)

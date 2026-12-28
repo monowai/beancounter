@@ -38,11 +38,11 @@ class EventLoader(
         }
     }
 
-    /** Resolves the portfolio with the caller's token, then loads it. */
+    /** Resolves the portfolio with the caller's token, who must be able to change it, then loads it. */
     fun loadEvents(
         portfolioId: String,
         date: String
-    ) = loadEvents(portfolioService.getPortfolioById(portfolioId), date)
+    ) = loadEvents(portfolioService.getWritablePortfolio(portfolioId), date)
 
     /** Loads an already-resolved portfolio; everything here runs under M2M auth. */
     fun loadEvents(

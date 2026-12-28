@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.portfolio
 
 import com.beancounter.auth.model.AuthConstants
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioShare
 import com.beancounter.common.model.ShareAccessLevel
@@ -43,6 +44,21 @@ class PortfolioAccessControl(
         systemUser: SystemUser,
         portfolio: Portfolio
     ): Boolean = allows(systemUser, portfolio) { it.accessLevel == ShareAccessLevel.FULL }
+
+    /** [portfolio], which the caller can see, when they may change it. Refused (403) otherwise. */
+    fun requireWrite(portfolio: Portfolio): Portfolio {
+        if (!canWrite(portfolio)) throw ForbiddenException("You cannot change portfolio ${portfolio.code}")
+        return portfolio
+    }
+
+    /** As [requireWrite], for what only the owner (or SYSTEM) may do. */
+    fun requireOwner(portfolio: Portfolio): Portfolio {
+        requireWrite(portfolio)
+        if (!allows(systemUserService.getOrThrow(), portfolio) { false }) {
+            throw ForbiddenException("Only its owner can delete portfolio ${portfolio.code}")
+        }
+        return portfolio
+    }
 
     /** SYSTEM and the owner always; otherwise an ACTIVE share that also meets [shareAllows]. */
     private fun allows(

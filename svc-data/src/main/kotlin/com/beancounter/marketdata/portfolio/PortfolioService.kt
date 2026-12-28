@@ -100,6 +100,7 @@ class PortfolioService(
      */
     fun canView(portfolio: Portfolio): Boolean = accessControl.canView(portfolio)
 
+    /** The portfolio [id] for the caller to look at. To change it, see [WritablePortfolios]. */
     fun find(id: String): Portfolio {
         val found = portfolioRepository.findById(id)
         val portfolio =
@@ -141,7 +142,7 @@ class PortfolioService(
         id: String,
         portfolioInput: PortfolioInput
     ): Portfolio {
-        val existing = find(id)
+        val existing = accessControl.requireWrite(find(id))
         return portfolioRepository.save(
             portfolioInputAdapter.fromInput(
                 portfolioInput,
@@ -152,8 +153,9 @@ class PortfolioService(
 
     fun maintain(portfolio: Portfolio): Portfolio = portfolioRepository.save(portfolio)
 
+    /** For the owner alone: a share, even in full, does not reach this far. */
     fun delete(id: String) {
-        val portfolio = find(id)
+        val portfolio = accessControl.requireOwner(find(id))
         recurringPayslipRepository.deleteByPortfolioId(portfolio.id)
         trnRepository.deleteByPortfolioId(portfolio.id)
         portfolioRepository.delete(portfolio)

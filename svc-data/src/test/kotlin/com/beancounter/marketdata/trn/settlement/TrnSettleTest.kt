@@ -14,7 +14,7 @@ import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnPostProcessor
 import com.beancounter.marketdata.trn.TrnRepository
@@ -39,7 +39,7 @@ import java.util.Optional
  */
 class TrnSettleTest {
     private lateinit var trnRepository: TrnRepository
-    private lateinit var portfolioService: PortfolioService
+    private lateinit var writablePortfolios: WritablePortfolios
     private lateinit var cacheInvalidationProducer: CacheInvalidationProducer
     private lateinit var fxTransactions: FxTransactions
     private lateinit var cashAutoSettleService: com.beancounter.marketdata.cash.CashAutoSettleService
@@ -62,10 +62,10 @@ class TrnSettleTest {
     @BeforeEach
     fun setUp() {
         trnRepository = mock()
-        portfolioService = mock()
+        writablePortfolios = mock()
         cacheInvalidationProducer = mock()
         fxTransactions = mock()
-        whenever(portfolioService.find("pf-1")).thenReturn(portfolio)
+        whenever(writablePortfolios.find("pf-1")).thenReturn(portfolio)
         cashAutoSettleService = mock()
         whenever(cashAutoSettleService.emitCompensatingTransfer(any(), anyOrNull()))
             .thenReturn(
@@ -80,7 +80,7 @@ class TrnSettleTest {
                 trnRepository = trnRepository,
                 fxTransactions = fxTransactions,
                 trnChangeEffects = TrnChangeEffects(cashAutoSettleService, mock(), cacheInvalidationProducer, mock()),
-                portfolioService = portfolioService,
+                writablePortfolios = writablePortfolios,
                 trnPostProcessor = trnPostProcessor,
                 cashTrnServices = mock()
             )

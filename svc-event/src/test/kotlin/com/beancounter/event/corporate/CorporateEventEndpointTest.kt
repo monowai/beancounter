@@ -3,6 +3,7 @@ package com.beancounter.event.corporate
 import com.beancounter.auth.AutoConfigureMockAuth
 import com.beancounter.auth.MockAuthConfig
 import com.beancounter.client.services.PortfolioServiceClient
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
@@ -100,7 +101,7 @@ class CorporateEventEndpointTest {
     fun `should reprocess for the named portfolio only, resolved with the caller's token`() {
         val event = eventStore.save(TestHelpers.createTestCorporateEvent(assetCode = "reprocess-one-portfolio"))
         val portfolio = TestHelpers.createTestPortfolio(id = "own-portfolio")
-        whenever(portfolioService.getPortfolioById(portfolio.id)).thenReturn(portfolio)
+        whenever(portfolioService.getWritablePortfolio(portfolio.id)).thenReturn(portfolio)
 
         mockMvc
             .perform(
@@ -263,7 +264,7 @@ class CorporateEventEndpointTest {
     @Test
     fun `should answer 202 STARTED before a background load finishes, then refuse a second start`() {
         val portfolio = TestHelpers.createTestPortfolio(id = "background-portfolio")
-        whenever(portfolioService.getPortfolioById(portfolio.id)).thenReturn(portfolio)
+        whenever(portfolioService.getWritablePortfolio(portfolio.id)).thenReturn(portfolio)
         val release = CountDownLatch(1)
         val finished = CountDownLatch(1)
         doAnswer {
@@ -288,7 +289,7 @@ class CorporateEventEndpointTest {
             release.countDown()
         }
         assertThat(finished.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue()
-        verify(portfolioService, times(2)).getPortfolioById(portfolio.id)
+        verify(portfolioService, times(2)).getWritablePortfolio(portfolio.id)
         verify(rangeEventLoader).load(portfolio, LocalDate.parse("2024-01-15"))
         verifyNoInteractions(eventLoader)
     }
@@ -296,7 +297,7 @@ class CorporateEventEndpointTest {
     @Test
     fun `should start a background load from today's date when asAt is today`() {
         val portfolio = TestHelpers.createTestPortfolio(id = "background-today")
-        whenever(portfolioService.getPortfolioById(portfolio.id)).thenReturn(portfolio)
+        whenever(portfolioService.getWritablePortfolio(portfolio.id)).thenReturn(portfolio)
         val loaded = CountDownLatch(1)
         doAnswer {
             loaded.countDown()
@@ -315,10 +316,20 @@ class CorporateEventEndpointTest {
 
     @Test
     fun `should return 404 without a background load when the portfolio is not found`() {
-        whenever(portfolioService.getPortfolioById("missing-portfolio"))
+        whenever(portfolioService.getWritablePortfolio("missing-portfolio"))
             .thenThrow(NotFoundException("Portfolio missing-portfolio not found"))
 
         backgroundLoad("missing-portfolio", "2024-01-15").andExpect(status().isNotFound)
+
+        verifyNoInteractions(eventLoader, rangeEventLoader)
+    }
+
+    @Test
+    fun `should return 403 without a background load when the caller may only view the portfolio`() {
+        whenever(portfolioService.getWritablePortfolio("view-only"))
+            .thenThrow(ForbiddenException("You cannot change portfolio VIEW"))
+
+        backgroundLoad("view-only", "2024-01-15").andExpect(status().isForbidden)
 
         verifyNoInteractions(eventLoader, rangeEventLoader)
     }
@@ -329,7 +340,7 @@ class CorporateEventEndpointTest {
             .andExpect(status().isBadRequest)
 
         verifyNoInteractions(eventLoader, rangeEventLoader)
-        verify(portfolioService, never()).getPortfolioById(any())
+        verify(portfolioService, never()).getWritablePortfolio(any())
     }
 
     private fun backgroundLoad(

@@ -7,12 +7,14 @@ import com.beancounter.client.services.PortfolioServiceClient
 import com.beancounter.client.services.PriceService
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.event.corporate.CorporateEventStore
 import com.beancounter.event.distribution.PositionService
 import com.beancounter.event.utils.TestHelpers
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mockingDetails
 import org.mockito.kotlin.any
@@ -82,7 +84,18 @@ class EventLoaderTest {
         eventLoader.loadEvents(portfolio, TestHelpers.TEST_DATE)
 
         assertThat(invocations(eventStore, "save")).isEqualTo(1)
-        assertThat(invocations(portfolioService, "getPortfolioById")).isZero()
+        assertThat(invocations(portfolioService, "getWritablePortfolio")).isZero()
+    }
+
+    @Test
+    fun `should not load events for a portfolio the caller may only view`() {
+        whenever(portfolioService.getWritablePortfolio("view-only"))
+            .thenThrow(ForbiddenException("You cannot change portfolio VIEW"))
+
+        assertThatThrownBy { eventLoader.loadEvents("view-only", TestHelpers.TEST_DATE) }
+            .isInstanceOf(ForbiddenException::class.java)
+
+        assertThat(invocations(loginService, "loginM2m")).isZero()
     }
 
     @Test
@@ -119,7 +132,7 @@ class EventLoaderTest {
         assetCodes.forEach {
             positions.add(TestHelpers.createTestPosition(TestHelpers.createTestAsset(code = it), portfolio))
         }
-        whenever(portfolioService.getPortfolioById(portfolio.id)).thenReturn(portfolio)
+        whenever(portfolioService.getWritablePortfolio(portfolio.id)).thenReturn(portfolio)
         val authConfig = mock<AuthConfig>()
         whenever(authConfig.clientSecret).thenReturn("secret")
         whenever(loginService.authConfig).thenReturn(authConfig)

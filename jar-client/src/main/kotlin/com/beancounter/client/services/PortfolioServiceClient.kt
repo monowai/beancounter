@@ -50,6 +50,21 @@ class PortfolioServiceClient(
         return getOrThrow(portfolioId, response)
     }
 
+    /**
+     * The portfolio, for a caller who means to change it or what is in it. As [getPortfolioById],
+     * and refused when they may only view it. A service token may change any.
+     */
+    fun getWritablePortfolio(portfolioId: String): Portfolio {
+        val response =
+            restClient
+                .get()
+                .uri("/portfolios/{id}?forWrite=true", portfolioId)
+                .header(HttpHeaders.AUTHORIZATION, tokenService.bearerToken)
+                .retrieve()
+                .body<PortfolioResponse>()
+        return getOrThrow(portfolioId, response)
+    }
+
     val portfolios: PortfoliosResponse
         get() =
             restClient

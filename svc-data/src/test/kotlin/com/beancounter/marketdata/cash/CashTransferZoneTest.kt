@@ -7,7 +7,7 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
 import com.beancounter.marketdata.assets.AssetService
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -49,17 +49,17 @@ class CashTransferZoneTest {
         TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Midway"))
         try {
             val assetService = mock<AssetService>()
-            val portfolioService = mock<PortfolioService>()
+            val writablePortfolios = mock<WritablePortfolios>()
             val trnService = mock<TrnService>()
 
             whenever(assetService.find(usdCashBalance.id)).thenReturn(usdCashBalance)
-            whenever(portfolioService.find(portfolio.id)).thenReturn(portfolio)
+            whenever(writablePortfolios.find(portfolio.id)).thenReturn(portfolio)
             whenever(trnService.save(any<Portfolio>(), any<TrnRequest>())).thenReturn(emptyList())
 
             val cashTransferService =
                 CashTransferService(
                     assetService,
-                    portfolioService,
+                    writablePortfolios,
                     trnService,
                     DateUtils(serviceZone.id)
                 )

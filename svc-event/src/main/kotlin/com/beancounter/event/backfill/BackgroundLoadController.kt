@@ -62,7 +62,7 @@ class BackgroundLoadController(
         value = [
             ApiResponse(responseCode = "202", description = "Load started, or already running"),
             ApiResponse(responseCode = "400", description = "asAt is after today"),
-            ApiResponse(responseCode = "403", description = "Portfolio not accessible"),
+            ApiResponse(responseCode = "403", description = "Portfolio not open to changes by the caller"),
             ApiResponse(responseCode = "404", description = "Portfolio not found")
         ]
     )
@@ -77,7 +77,7 @@ class BackgroundLoadController(
     ): ResponseEntity<BackgroundLoadResponse> {
         dateUtils.requireNotAfterToday(AS_AT, asAt)
         val from = dateUtils.getDate(asAt)
-        val portfolio = portfolioService.getPortfolioById(portfolioId)
+        val portfolio = portfolioService.getWritablePortfolio(portfolioId)
         val status = backgroundEventLoad.start(portfolio, from)
         return ResponseEntity.accepted().body(BackgroundLoadResponse(status, portfolio.id, from.toString()))
     }

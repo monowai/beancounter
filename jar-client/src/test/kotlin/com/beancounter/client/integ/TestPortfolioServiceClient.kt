@@ -12,6 +12,7 @@ import com.beancounter.common.utils.DateUtils
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
@@ -49,6 +50,15 @@ class TestPortfolioServiceClient {
                 "nothing"
             )
         assertThat(portfolioByCode).usingRecursiveComparison().isEqualTo(portfolioById)
+    }
+
+    @Test
+    fun `should find a portfolio to change`() {
+        `when`(tokenService.bearerToken).thenReturn("nothing")
+
+        assertThat(portfolioService.getWritablePortfolio("TEST"))
+            .usingRecursiveComparison()
+            .isEqualTo(portfolioService.getPortfolioById("TEST"))
     }
 
     @Test

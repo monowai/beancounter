@@ -5,14 +5,12 @@ import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.contracts.TrnSaveResult
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.payslip.PayslipLegs
-import com.beancounter.marketdata.portfolio.PortfolioAccessControl
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.analysis.TrnAnalysisService
 import com.beancounter.marketdata.trn.broker.TrnBrokerService
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
@@ -35,8 +33,7 @@ import java.util.function.Consumer
 class TrnService(
     private val trnRepository: TrnRepository,
     private val trnInputMapper: TrnInputMapper,
-    private val portfolioService: PortfolioService,
-    private val portfolioAccessControl: PortfolioAccessControl,
+    private val writablePortfolios: WritablePortfolios,
     private val trnChangeEffects: TrnChangeEffects,
     private val trnFinder: TrnFinder
 ) {
@@ -46,7 +43,7 @@ class TrnService(
         portfolioId: String,
         trnRequest: TrnRequest
     ): Collection<Trn> {
-        val portfolio = portfolioService.find(portfolioId)
+        val portfolio = writablePortfolios.find(portfolioId)
         return save(portfolio, trnRequest)
     }
 
@@ -58,7 +55,7 @@ class TrnService(
     fun saveWithResult(
         portfolioId: String,
         trnRequest: TrnRequest
-    ): TrnSaveResult = saveWithResult(portfolioService.find(portfolioId), trnRequest)
+    ): TrnSaveResult = saveWithResult(writablePortfolios.find(portfolioId), trnRequest)
 
     /**
      * Persist trns and return them along with any non-fatal warnings raised
@@ -98,7 +95,7 @@ class TrnService(
     }
 
     fun purge(portfolioId: String): Long {
-        val portfolio = portfolioService.find(portfolioId)
+        val portfolio = writablePortfolios.find(portfolioId)
         return purge(portfolio)
     }
 
@@ -119,11 +116,7 @@ class TrnService(
      */
     fun deleteWithSiblings(trnId: String): TrnDeleteResponse {
         val parent = trnRepository.getOrThrow(trnId)
-        if (!portfolioAccessControl.canView(parent.portfolio)) {
-            // Match unsettle / delete-existing behaviour — surface as 404
-            // rather than a silent empty success.
-            throw NotFoundException("Transaction not found: $trnId")
-        }
+        writablePortfolios.check(parent.portfolio, "Transaction not found: $trnId")
         refusePayslipLeg(parent)
         val (siblings, warnings) = trnChangeEffects.cashLegs(parent)
         trnRepository.delete(parent)
@@ -136,7 +129,7 @@ class TrnService(
         trnId: String,
         trnInput: TrnInput
     ): TrnResponse {
-        val portfolio = portfolioService.find(portfolioId)
+        val portfolio = writablePortfolios.find(portfolioId)
         return patch(portfolio, trnId, trnInput)
     }
 
@@ -146,6 +139,8 @@ class TrnService(
         trnInput: TrnInput
     ): TrnResponse {
         val existing = trnFinder.getPortfolioTrn(trnId).iterator().next()
+        // It may be in another portfolio than the one it is saved to.
+        writablePortfolios.check(existing.portfolio, "Trn not found: $trnId")
         refusePayslipLeg(existing)
         return patch(portfolio, existing, trnInput)
     }

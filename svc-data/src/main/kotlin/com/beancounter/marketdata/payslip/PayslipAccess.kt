@@ -8,8 +8,8 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.portfolio.PortfolioAccessControl
-import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -21,7 +21,7 @@ import java.time.LocalDate
 @Service
 class PayslipAccess(
     private val trnRepository: TrnRepository,
-    private val portfolioRepository: PortfolioRepository,
+    private val writablePortfolios: WritablePortfolios,
     private val accessControl: PortfolioAccessControl,
     private val assetFinder: AssetFinder,
     private val payslipCalendar: PayslipCalendar,
@@ -53,17 +53,7 @@ class PayslipAccess(
     /** Legs normally share one portfolio; a position move can split them. Checked once each. */
     private fun portfolios(legs: List<Trn>): List<Portfolio> = legs.map { it.portfolio }.distinctBy { it.id }
 
-    fun writablePortfolio(portfolioId: String): Portfolio {
-        val portfolio =
-            portfolioRepository
-                .findById(portfolioId)
-                .filter { accessControl.canView(it) }
-                .orElseThrow { NotFoundException("Portfolio not found: $portfolioId") }
-        if (!accessControl.canWrite(portfolio)) {
-            throw ForbiddenException("You cannot change portfolio ${portfolio.code}")
-        }
-        return portfolio
-    }
+    fun writablePortfolio(portfolioId: String): Portfolio = writablePortfolios.find(portfolioId)
 
     /** Throws [BusinessException] (400) when the portfolio's owner already has a payslip for [payDate]. */
     fun requireNewPayDate(

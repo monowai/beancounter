@@ -13,7 +13,7 @@ import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import org.assertj.core.api.Assertions.assertThat
@@ -65,20 +65,20 @@ class PositionMoveZoneTest {
         TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Midway"))
         try {
             val trnRepository = mock<TrnRepository>()
-            val portfolioService = mock<PortfolioService>()
+            val writablePortfolios = mock<WritablePortfolios>()
             val trnService = mock<TrnService>()
             val positionMoveService =
                 PositionMoveService(
                     trnRepository,
-                    portfolioService,
+                    writablePortfolios,
                     mock<FxTransactions>(),
                     trnService,
                     mock<CacheInvalidationProducer>(),
                     DateUtils(serviceZone.id)
                 )
 
-            whenever(portfolioService.find(sourcePortfolio.id)).thenReturn(sourcePortfolio)
-            whenever(portfolioService.find(targetPortfolio.id)).thenReturn(targetPortfolio)
+            whenever(writablePortfolios.find(sourcePortfolio.id)).thenReturn(sourcePortfolio)
+            whenever(writablePortfolios.find(targetPortfolio.id)).thenReturn(targetPortfolio)
             whenever(trnRepository.findByPortfolioIdAndAssetId(sourcePortfolio.id, MSFT.id))
                 .thenReturn(listOf(buyTrn()))
 

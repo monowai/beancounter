@@ -214,8 +214,8 @@ class CashAutoSettleService(
      *
      * Deleting needs write access to the parent's portfolio and to every portfolio holding a leg,
      * the funding portfolio included: [mayWrite] answers for the caller, and when it refuses any
-     * of them nothing is deleted and [ForbiddenException] is thrown. Some callers get here with
-     * view access only, so the check sits with the delete.
+     * of them nothing is deleted and [ForbiddenException] is thrown. Callers have
+     * checked the parent's portfolio alone, so the check sits with the delete.
      */
     fun removeSiblings(
         parent: Trn,

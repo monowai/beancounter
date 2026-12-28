@@ -13,7 +13,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import com.beancounter.marketdata.trn.settlement.cashLegInput
@@ -26,7 +26,7 @@ import java.math.BigDecimal
 @Transactional
 class PositionMoveService(
     private val trnRepository: TrnRepository,
-    private val portfolioService: PortfolioService,
+    private val writablePortfolios: WritablePortfolios,
     private val fxTransactions: FxTransactions,
     private val trnService: TrnService,
     private val cacheInvalidationProducer: CacheInvalidationProducer,
@@ -35,8 +35,8 @@ class PositionMoveService(
     private val log = LoggerFactory.getLogger(PositionMoveService::class.java)
 
     fun movePosition(request: PositionMoveRequest): PositionMoveResponse {
-        val sourcePortfolio = portfolioService.find(request.sourcePortfolioId)
-        val targetPortfolio = portfolioService.find(request.targetPortfolioId)
+        val sourcePortfolio = writablePortfolios.find(request.sourcePortfolioId)
+        val targetPortfolio = writablePortfolios.find(request.targetPortfolioId)
 
         val transactions =
             trnRepository

@@ -102,9 +102,10 @@ class PortfoliosEngineTest {
 
     @Test
     fun `should say which view failed and still answer the others`() {
-        val answer = answer(usdToSgd = "null")
+        val answer = answer(firstTrns = listOf(buy(first, share).copy(trnType = TrnType.IGNORE)))
 
         assertThat(answer["portfolios"]["P1"]["error"].asString()).isNotBlank()
+        assertThat(answer["portfolios"]["P2"].marketValue("AAA", "PORTFOLIO")).isEqualByComparingTo("1540")
         assertThat(answer["brokerView"]["B1"]["AAA"].asString()).isEqualTo("20")
     }
 
@@ -133,18 +134,18 @@ class PortfoliosEngineTest {
         portfolio = portfolio
     )
 
-    private fun answer(usdToSgd: String = "\"1.4\""): JsonNode {
+    private fun answer(firstTrns: List<Trn> = listOf(buy(first, share), buy(first, fund))): JsonNode {
         val served =
             mapOf(
                 "trns" to
                     mapOf(
-                        "P1" to TrnResponse(listOf(buy(first, share), buy(first, fund))),
+                        "P1" to TrnResponse(firstTrns),
                         "P2" to TrnResponse(listOf(buy(second, share)))
                     ),
                 "proposedCash" to mapOf("P1" to TrnResponse(emptyList()), "P2" to TrnResponse(emptyList())),
                 "brokerHoldings" to mapOf("B1" to mapOf("AAA" to "20"))
             )
-        val rates = """{"USD":{"SGD":$usdToSgd},"SGD":{"USD":"0.7"}}"""
+        val rates = """{"USD":{"SGD":"1.4"},"SGD":{"USD":"0.7"}}"""
         val history =
             """{"id":"w1","asAt":"2020-04-01","displayCurrency":"SGD",
               "portfolios":[{"id":"P1","currency":"USD","base":"SGD"},{"id":"P2","currency":"SGD","base":"SGD"}],

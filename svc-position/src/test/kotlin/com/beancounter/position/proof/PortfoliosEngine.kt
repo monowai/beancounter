@@ -206,7 +206,7 @@ class PortfoliosEngine {
         val gains = Gains()
         return ValuationService(
             PositionValuationService(
-                marketValue = MarketValue(gains, today),
+                marketValue = MarketValue(gains),
                 gains = gains,
                 dateUtils = today,
                 positionIrr = PositionIrr(irrCalculator),

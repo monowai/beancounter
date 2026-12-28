@@ -5,6 +5,7 @@ import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.utils.KeyGenUtils
+import com.beancounter.marketdata.cash.CashLegs
 import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
@@ -67,7 +68,7 @@ class PayslipService(
     fun amend(
         key: PayslipKey,
         request: PayslipRequest
-    ): Payslip {
+    ): PayslipResponse {
         val old = payslipAccess.writableLegs(key)
         val portfolio = payslipAccess.writablePortfolio(request.portfolioId)
         val currency = payslipAccess.currency(portfolio, request)
@@ -77,10 +78,10 @@ class PayslipService(
         val legs = save(portfolio, key, request, currency)
         // The save invalidates the new portfolio from the new trade date; the old legs may sit
         // earlier or in another portfolio.
-        invalidate(old + swept) { portfolioId, fromDate ->
+        invalidate(old + swept.legs) { portfolioId, fromDate ->
             portfolioId != portfolio.id || fromDate < request.tradeDate
         }
-        return payslip(key, legs)
+        return PayslipResponse(payslip(key, legs), swept.warnings)
     }
 
     /** Deletes every leg of the payslip. Returns the deleted trn ids. */
@@ -88,7 +89,7 @@ class PayslipService(
         val legs = payslipAccess.writableLegs(key)
         val swept = unsweep(key, legs)
         trnRepository.deleteAll(legs)
-        invalidate(legs + swept) { _, _ -> true }
+        invalidate(legs + swept.legs) { _, _ -> true }
         recurringPayslipService.resync(
             legs
                 .first()
@@ -105,11 +106,12 @@ class PayslipService(
     private fun unsweep(
         key: PayslipKey,
         legs: Collection<Trn>
-    ): List<Trn> {
+    ): CashLegs {
         val salary = PayslipLegs.callerId(key.payDate, PayslipLegs.SALARY)
         return legs
-            .filter { it.callerRef?.callerId == salary }
-            .flatMap { trnChangeEffects.dropCashLegs(it).legs }
+            .singleOrNull { it.callerRef?.callerId == salary }
+            ?.let(trnChangeEffects::dropCashLegs)
+            ?: CashLegs()
     }
 
     private fun save(

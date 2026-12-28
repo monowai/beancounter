@@ -72,7 +72,7 @@ class StatementCommitService(
                 ?.takeIf { it.signum() != 0 }
                 ?.let { post(ADJUSTMENT_ID, it, closing, "Adjustment to statement balance") }
         val inputs = posts.map { post(LINE_ID + it.id, it.moved, it.date, it.description) } + listOfNotNull(adjustment)
-        return StatementCommit(posted = posted(portfolio, inputs), settled = settled)
+        return StatementCommit(posted = posted(portfolio, inputs), settled = settled.ids, warnings = settled.warnings)
     }
 
     private fun posted(

@@ -79,7 +79,7 @@ class PayslipController(
         @PathVariable batch: String,
         @PathVariable @DateTimeFormat(pattern = DateUtils.FORMAT) payDate: LocalDate,
         @RequestBody request: PayslipRequest
-    ): PayslipResponse = PayslipResponse(payslipService.amend(PayslipKey(batch, payDate), request))
+    ): PayslipResponse = payslipService.amend(PayslipKey(batch, payDate), request)
 
     @PostMapping(value = [PAYSLIP + "/settle"], produces = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(
@@ -92,7 +92,7 @@ class PayslipController(
     fun settle(
         @PathVariable batch: String,
         @PathVariable @DateTimeFormat(pattern = DateUtils.FORMAT) payDate: LocalDate
-    ): PayslipResponse = PayslipResponse(payslipSettlement.settle(PayslipKey(batch, payDate)))
+    ): PayslipResponse = payslipSettlement.settle(PayslipKey(batch, payDate))
 
     @DeleteMapping(value = [PAYSLIP], produces = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(summary = "Delete a payslip", description = "Deletes every leg; returns the deleted transaction ids.")

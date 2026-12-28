@@ -549,6 +549,33 @@ class PayslipSettleTest {
     }
 
     @Test
+    fun `should pass on the doubt about whose a salary's cash legs are`() {
+        val (payee, master) = funded("pst-doubt")
+        val payDate = paid.minusDays(9)
+        val scheduled = payee.scheduled(payDate)
+        val salary = payee.legs(TrnStatus.PROPOSED).single { it.trnType == TrnType.DEPOSIT }
+        trnRepository.save(salary.copy(trnType = TrnType.INCOME))
+        // Half a pair, with a reference that two owners' salaries have: whose it is, is a guess.
+        Payee("pst-doubt-other").scheduled(payDate)
+        trnRepository.deleteById(swept(payee, master, payDate).first())
+
+        assertThat(warnings(settle(payee, scheduled))).singleElement().asString().contains(salary.id)
+
+        val again =
+            mapOf(
+                "portfolioId" to payee.portfolio.id,
+                "cashAssetId" to payee.cash.id,
+                "tradeDate" to payDate.toString(),
+                "grossSalary" to BigDecimal("12000"),
+                "tax" to BigDecimal("800")
+            )
+        val amended = call(put(path(scheduled)), payee.token, body = again)
+        assertThat(warnings(amended)).singleElement().asString().contains(salary.id)
+    }
+
+    private fun warnings(response: JsonNode) = response.path("warnings").toList().map { it.asString() }
+
+    @Test
     fun `should take a swept salary back from the funding portfolio when its salary is unsettled`() {
         val (payee, master) = funded("pst-swept-unsettle")
         val payDate = paid.minusDays(4)

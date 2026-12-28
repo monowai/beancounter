@@ -134,10 +134,14 @@ data class StatementCommitResponse(
     val data: StatementCommit
 )
 
-/** The ids of the transactions posted, and of those settled. */
+/**
+ * The ids of the transactions posted, and of those settled. [warnings] say what settling did to the
+ * owner's cash that they should check.
+ */
 data class StatementCommit(
     val posted: List<String>,
-    val settled: List<String>
+    val settled: List<String>,
+    val warnings: List<String> = emptyList()
 )
 
 /**

@@ -26,16 +26,21 @@ class PayslipSettlement(
      * so the legs already settled return to PROPOSED. The check reads `proposed` after the loop,
      * which holds because one persistence context returns the same instances settle flips.
      */
-    fun settle(key: PayslipKey): Payslip {
+    fun settle(key: PayslipKey): PayslipResponse {
         val legs = payslipAccess.writableLegs(key)
         val proposed = legs.filter { it.status == TrnStatus.PROPOSED }
-        proposed
-            .groupBy({ it.portfolio.id }, { it.id })
-            .forEach { (portfolioId, trnIds) -> trnSettlementService.settleTransactions(portfolioId, trnIds) }
+        val warnings =
+            proposed
+                .groupBy({ it.portfolio.id }, { it.id })
+                .flatMap { (portfolioId, trnIds) ->
+                    trnSettlementService.settleTransactions(portfolioId, trnIds).warnings
+                }
         if (proposed.any { it.status == TrnStatus.PROPOSED }) {
             throw BusinessException("This payslip cannot be settled yet")
         }
-        return PayslipLegs.toPayslip(key.batch, key.payDate, legs)
-            ?: throw NotFoundException(PayslipAccess.NOT_FOUND)
+        val payslip =
+            PayslipLegs.toPayslip(key.batch, key.payDate, legs)
+                ?: throw NotFoundException(PayslipAccess.NOT_FOUND)
+        return PayslipResponse(payslip, warnings)
     }
 }

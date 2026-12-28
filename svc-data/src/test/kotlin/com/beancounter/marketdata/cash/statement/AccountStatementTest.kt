@@ -106,7 +106,8 @@ class AccountStatementTest {
 
     /** A registered user with an SGD portfolio and a bank account. */
     private inner class Holder(
-        val name: String
+        val name: String,
+        funded: Boolean = false
     ) {
         val helper = BcMvcHelper(mockMvc, mockAuthConfig.getUserToken(SystemUser(name, "$name@testing.com")))
         val token: Jwt = helper.token
@@ -115,7 +116,10 @@ class AccountStatementTest {
             helper.registerUser()
         }
 
-        val portfolio: Portfolio = helper.portfolio(PortfolioInput(name.uppercase(), name, currency = SGD.code))
+        private val funding =
+            if (funded) helper.portfolio(PortfolioInput("$name-CASH", name, currency = SGD.code)).id else null
+        val portfolio: Portfolio =
+            helper.portfolio(PortfolioInput(name.uppercase(), name, currency = SGD.code, cashPortfolioId = funding))
         val bank: Asset = account("$name-BANK")
         val cpf: Asset = account("$name-CPF")
 
@@ -702,6 +706,17 @@ class AccountStatementTest {
         val settled = holder.trns(TrnStatus.SETTLED).single()
         assertThat(settled.id).isEqualTo(dividend.id)
         assertThat(settled.tradeDate).isEqualTo(day(3))
+    }
+
+    @Test
+    fun `should say what settling an entry did to its funding portfolio's cash`() {
+        val holder = Holder("ast-warned", funded = true)
+        val waiting = holder.entry(TrnType.EXPENSE, "40", day(3), TrnStatus.PROPOSED)
+
+        val committed = holder.commit(line("1", "40.00", day(3), settles = arrayOf("trnId" to waiting.id)))
+
+        val warnings = committed.path("warnings").toList().map { it.asString() }
+        assertThat(warnings).singleElement().asString().contains("overdraw")
     }
 
     @Test

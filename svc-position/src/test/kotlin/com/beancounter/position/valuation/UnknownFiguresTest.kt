@@ -18,6 +18,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.QuantityValues
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.allocation.AllocationService
@@ -25,6 +26,7 @@ import com.beancounter.position.allocation.SectorExposureService
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
+import com.beancounter.position.irr.VALUED_ON
 import com.beancounter.position.marketvalue.FxUtils
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
@@ -69,7 +71,10 @@ class UnknownFiguresTest {
             assertThat(
                 listOf(it.marketValue, it.unrealisedGain, it.totalGain, it.gainOnDay, it.weight)
             ).containsOnlyNulls()
-            assertThat(listOf(it.roi, it.irr, it.lifetimeIrr, it.priceData.close)).containsOnlyNulls()
+            assertThat(listOf(it.roi, it.irr, it.lifetimeIrr)).containsOnlyNulls()
+            assertThat(
+                it.priceData.copy(priceDate = VALUED_ON)
+            ).isEqualTo(PriceData.unknown().copy(priceDate = VALUED_ON))
             assertThat(it.costValue).isEqualByComparingTo("500")
             assertThat(it.purchases).isEqualByComparingTo("500")
         }

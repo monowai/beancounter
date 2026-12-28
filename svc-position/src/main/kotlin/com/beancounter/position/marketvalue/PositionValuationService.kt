@@ -40,7 +40,7 @@ private fun Positions.forgetValues(assets: List<Asset>) {
     val cashUtils = CashUtils()
     assets.map(::getOrCreate).forEach { position ->
         position.moneyValues.values.forEach { values ->
-            values.priceData = PriceData(close = null)
+            values.priceData = PriceData.unknown()
             values.marketValue = null
             if (!cashUtils.isCash(position.asset)) values.gainOnDay = null
         }

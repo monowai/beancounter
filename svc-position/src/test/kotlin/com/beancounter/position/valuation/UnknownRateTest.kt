@@ -65,7 +65,7 @@ class UnknownRateTest {
         val inNzd = valued.sharesIn(Position.In.PORTFOLIO)
         assertThat(listOf(inNzd.marketValue, inNzd.unrealisedGain, inNzd.totalGain, inNzd.irr, inNzd.roi))
             .containsOnlyNulls()
-        assertThat(inNzd.priceData.close).isNull()
+        with(inNzd.priceData) { assertThat(listOf(open, high, low, close, previousClose, change)).containsOnlyNulls() }
         assertThat(inNzd.costValue).isEqualByComparingTo("1500")
         assertThat(valued.totals.getValue(Position.In.PORTFOLIO).marketValue).isNull()
         assertThat(valued.totals.getValue(Position.In.PORTFOLIO).purchases).isEqualByComparingTo("1500")

@@ -118,23 +118,19 @@ class MarketValue(
         rate: BigDecimal?,
         isCash: Boolean
     ): PriceData {
-        val converted = PriceData.of(marketData, rate ?: BigDecimal.ONE)
-        return when {
-            !isCash && marketData.changeOnDay() == null -> {
-                converted.copy(
-                    close = converted.close.takeIf { rate != null },
-                    previousClose = null,
-                    change = null,
-                    changePercent = null
-                )
+        val quoted = PriceData.of(marketData, rate ?: BigDecimal.ONE)
+        val known =
+            if (isCash || marketData.changeOnDay() != null) {
+                quoted
+            } else {
+                quoted.copy(previousClose = null, change = null, changePercent = null)
             }
-            rate == null -> {
-                converted.copy(close = null, previousClose = null, change = null)
-            }
-            else -> {
-                converted
-            }
-        }
+        if (rate != null) return known
+        return PriceData.unknown().copy(
+            priceDate = known.priceDate,
+            changePercent = known.changePercent,
+            volume = known.volume
+        )
     }
 
     /** Null when the pair has no rate: what is held is then not known in [to]. */

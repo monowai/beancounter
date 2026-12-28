@@ -17,11 +17,11 @@ data class PriceData(
         pattern = DateUtils.FORMAT
     )
     var priceDate: LocalDate = LocalDate.now(),
-    var open: BigDecimal = BigDecimal.ZERO,
-    /** Null when the asset is held and no price was found for it. */
+    /** This, [close], [low] and [high]: null when the asset is held and no price or rate was found for it. */
+    var open: BigDecimal? = BigDecimal.ZERO,
     var close: BigDecimal? = BigDecimal.ZERO,
-    var low: BigDecimal = BigDecimal.ZERO,
-    var high: BigDecimal = BigDecimal.ZERO,
+    var low: BigDecimal? = BigDecimal.ZERO,
+    var high: BigDecimal? = BigDecimal.ZERO,
     /** Null when the price before this one is not known, and so are [change] and [changePercent]. */
     var previousClose: BigDecimal? = BigDecimal.ZERO,
     var change: BigDecimal? = BigDecimal.ZERO,
@@ -29,6 +29,18 @@ data class PriceData(
     var volume: Int = 0
 ) {
     companion object {
+        /** Nothing is known of the price. */
+        fun unknown() =
+            PriceData(
+                open = null,
+                close = null,
+                low = null,
+                high = null,
+                previousClose = null,
+                change = null,
+                changePercent = null
+            )
+
         fun of(marketData: MarketData): PriceData =
             of(
                 marketData,

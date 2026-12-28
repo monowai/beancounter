@@ -33,6 +33,8 @@ import com.beancounter.marketdata.utils.BcMvcHelper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.security.oauth2.jwt.Jwt
@@ -121,13 +123,14 @@ class AccountStatementTest {
             date: LocalDate,
             status: TrnStatus = TrnStatus.SETTLED,
             callerRef: CallerRef = CallerRef(),
-            settlesTo: Asset = bank
+            settlesTo: Asset = bank,
+            asset: Asset = bank
         ): Trn {
             val value = BigDecimal(amount)
             val input =
                 TrnInput(
                     callerRef = callerRef,
-                    assetId = bank.id,
+                    assetId = asset.id,
                     cashAssetId = settlesTo.id,
                     trnType = type,
                     quantity = value,
@@ -456,6 +459,85 @@ class AccountStatementTest {
                 .path("gap")
                 .decimalValue()
         ).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should count from the last balance set on or before the closing date`() {
+        val holder = Holder("ast-balance")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.entry(TrnType.BALANCE, "300", day(15))
+        holder.entry(TrnType.BALANCE, "500", day(10))
+        holder.entry(TrnType.WITHDRAWAL, "70", day(10))
+        holder.entry(TrnType.WITHDRAWAL, "40", day(5))
+        holder.entry(TrnType.BALANCE, "9000", closing.plusDays(1))
+
+        val balance = holder.preview(line("1", "25.00", day(2)), closingBalance = "435.00").path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("460")
+        assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("435")
+        assertThat(balance.path("gap").decimalValue()).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should count a balance set on the closing date itself`() {
+        val holder = Holder("ast-on-closing")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.entry(TrnType.BALANCE, "640", closing)
+
+        val balance = holder.preview(line("1", "25.00", closing), closingBalance = "640.00").path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("640")
+        assertThat(balance.path("gap").decimalValue()).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should leave the balance alone for a new line dated up to the day it was set`() {
+        val holder = Holder("ast-absorbed")
+        holder.entry(TrnType.BALANCE, "500", day(10))
+
+        val balance =
+            holder
+                .preview(line("1", "30.00", day(12)), line("2", "20.00", day(10)), line("3", "5.00", day(9)))
+                .path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("500")
+        assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("495")
+    }
+
+    @Test
+    fun `should not take the balance of another asset for the account's`() {
+        val holder = Holder("ast-other")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        val paidFromBank = holder.entry(TrnType.EXPENSE, "300", day(5), asset = holder.cpf)
+        val edited =
+            TrnInput(
+                assetId = holder.cpf.id,
+                trnType = TrnType.BALANCE,
+                price = BigDecimal.ONE,
+                tradeCurrency = SGD.code,
+                tradeAmount = BigDecimal("9000"),
+                tradeDate = day(5),
+                status = TrnStatus.SETTLED
+            )
+        trnService.patch(holder.portfolio, paidFromBank, edited)
+
+        val balance = holder.preview(line("1", "25.00", day(6))).path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("1000")
+        assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("975")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["0", "-120.50"])
+    fun `should count from an account set to zero or overdrawn`(set: String) {
+        val holder = Holder("ast-set${set.filter { it.isDigit() }}")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        holder.entry(TrnType.BALANCE, set, day(10))
+
+        val balance = holder.preview(line("1", "10.00", day(2), credit = true)).path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo(set)
+        assertThat(balance.path("after").decimalValue()).isEqualByComparingTo(BigDecimal(set) + BigDecimal.TEN)
     }
 
     @Test

@@ -357,6 +357,9 @@ interface TrnRepository :
      * Includes:
      * - Transactions where cashAsset matches (BUY, SELL, DIVI, DEPOSIT, WITHDRAWAL, etc.)
      * - FX_BUY transactions where asset matches (the purchased currency)
+     * - BALANCE transactions where asset matches, which set the account's balance
+     *
+     * Newest first. A BALANCE applies last on its day ([TrnType.sameDayOrder]), so it comes first in it.
      */
     @Query(
         "select t from Trn t " +
@@ -366,10 +369,10 @@ interface TrnRepository :
             "left join fetch t.cashAsset " +
             "left join fetch t.cashCurrency " +
             "where t.portfolio.id = ?1 " +
-            "and (t.cashAsset.id = ?2 OR (t.asset.id = ?2 AND t.trnType = 'FX_BUY')) " +
+            "and (t.cashAsset.id = ?2 OR (t.asset.id = ?2 AND t.trnType in ('FX_BUY', 'BALANCE'))) " +
             "and t.tradeDate <= ?3 " +
             "and t.status = ?4 " +
-            "order by t.tradeDate desc, t.createdAt desc"
+            "order by t.tradeDate desc, case when t.trnType = 'BALANCE' then 0 else 1 end, t.createdAt desc"
     )
     fun findByPortfolioIdAndCashAssetId(
         portfolioId: String,

@@ -99,6 +99,51 @@ class CashLadderTest {
     }
 
     @Test
+    fun `cash ladder shows a balance set on the account last in its day`() {
+        val usdCash = bcMvcHelper.asset(AssetRequest(AssetUtils.getCash(USD.code)))
+        val portfolio = bcMvcHelper.portfolio(PortfolioInput(code = "ladderBalance", currency = USD.code))
+        val setOn = LocalDate.now().minusDays(5)
+
+        fun entry(
+            type: TrnType,
+            amount: String,
+            date: LocalDate
+        ) = trnService.save(
+            portfolio,
+            TrnRequest(
+                portfolio.id,
+                listOf(
+                    TrnInput(
+                        callerRef = CallerRef(),
+                        assetId = usdCash.id,
+                        cashAssetId = usdCash.id,
+                        cashCurrency = USD.code,
+                        trnType = type,
+                        tradeAmount = BigDecimal(amount),
+                        price = BigDecimal.ONE,
+                        tradeDate = date,
+                        status = TrnStatus.SETTLED
+                    )
+                )
+            )
+        )
+        entry(TrnType.BALANCE, "500", setOn)
+        entry(TrnType.DEPOSIT, "20", setOn)
+        entry(TrnType.WITHDRAWAL, "30", setOn.plusDays(1))
+
+        val ladder =
+            trnRepository.findByPortfolioIdAndCashAssetId(
+                portfolio.id,
+                usdCash.id,
+                LocalDate.now(),
+                TrnStatus.SETTLED
+            )
+
+        assertThat(ladder.map { it.trnType })
+            .containsExactly(TrnType.WITHDRAWAL, TrnType.BALANCE, TrnType.DEPOSIT)
+    }
+
+    @Test
     fun `cash ladder returns transactions settled to specific cash asset`() {
         // Create a USD cash asset
         val cashInput = AssetUtils.getCash(USD.code)

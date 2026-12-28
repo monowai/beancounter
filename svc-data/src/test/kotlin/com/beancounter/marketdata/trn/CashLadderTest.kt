@@ -13,6 +13,7 @@ import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils
+import com.beancounter.common.utils.BcJson
 import com.beancounter.marketdata.Constants
 import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.NYSE
@@ -31,8 +32,11 @@ import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -141,6 +145,22 @@ class CashLadderTest {
 
         assertThat(ladder.map { it.trnType })
             .containsExactly(TrnType.WITHDRAWAL, TrnType.BALANCE, TrnType.DEPOSIT)
+
+        val response =
+            mockMvc
+                .perform(
+                    get("/trns/{portfolio}/cash-ladder/{account}", portfolio.id, usdCash.id)
+                        .with(jwt().jwt(mockAuthConfig.getUserToken(Constants.systemUser)))
+                ).andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+        val json = BcJson.objectMapper.readTree(response)
+        val rows =
+            json.path("data").path("trns").toList().map { trn ->
+                val row = json.path("balances").path(trn.path("id").asString())
+                row.path("cash").decimalValue().toInt() to row.path("balance").decimalValue().toInt()
+            }
+        assertThat(rows).containsExactly(-30 to 470, 480 to 500, 20 to 20)
     }
 
     @Test

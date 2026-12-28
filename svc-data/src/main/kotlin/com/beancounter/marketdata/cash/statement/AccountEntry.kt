@@ -2,8 +2,8 @@ package com.beancounter.marketdata.cash.statement
 
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
-import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.cash.CashAutoSettleService
+import com.beancounter.marketdata.cash.ladder.CashMovement
 import com.beancounter.marketdata.payslip.PayslipKey
 import com.beancounter.marketdata.payslip.PayslipLegs
 import java.math.BigDecimal
@@ -59,21 +59,10 @@ internal data class AccountEntry(
                 else -> true
             }
 
-        /** What [trn] adds to [accountId]; an FX purchase into it adds the currency bought. */
-        fun moved(
-            accountId: String,
-            trn: Trn
-        ): BigDecimal = if (boughtInto(accountId, trn)) trn.quantity else trn.cashAmount
-
         private fun inAccount(
             accountId: String,
             trn: Trn
-        ): Boolean = trn.cashAsset?.id == accountId || boughtInto(accountId, trn)
-
-        private fun boughtInto(
-            accountId: String,
-            trn: Trn
-        ): Boolean = trn.trnType == TrnType.FX_BUY && trn.asset.id == accountId
+        ): Boolean = trn.cashAsset?.id == accountId || CashMovement.boughtInto(accountId, trn)
 
         private fun entry(
             accountId: String,
@@ -81,7 +70,7 @@ internal data class AccountEntry(
             payslip: PayslipKey? = null
         ) = AccountEntry(
             date = trns.first().tradeDate,
-            moved = trns.sumOf { moved(accountId, it) },
+            moved = trns.sumOf { CashMovement.of(accountId, it) },
             settled = trns.none { it.status == TrnStatus.PROPOSED },
             trns = trns,
             payslip = payslip

@@ -6,6 +6,7 @@ import com.beancounter.common.contracts.TrnStatusUpdateRequest
 import com.beancounter.common.contracts.TrnStatusUpdateResponse
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.cash.ladder.CashLadderResponse
 import com.beancounter.marketdata.trn.ProposedScope
 import com.beancounter.marketdata.trn.SettleTransactionsRequest
 import com.beancounter.marketdata.trn.TrnFinder
@@ -319,7 +320,8 @@ class TrnSettlementController(
         description = """
             Retrieves all transactions that impacted a specific cash position (settlement account).
             This is useful for account reconciliation, showing all buys, sells, deposits, withdrawals
-            and other transactions that affected the cash balance.
+            and other transactions that affected the cash balance, newest first. `balances` holds,
+            by transaction id, the cash each one moved and the balance it left.
 
             Use this to:
             * View all transactions settled to a specific cash account
@@ -347,7 +349,7 @@ class TrnSettlementController(
             description = "Cash asset identifier",
             example = "cash-usd-123"
         ) @PathVariable("cashAssetId") cashAssetId: String
-    ): TrnResponse = TrnResponse(trnFinder.getCashLadder(portfolioId, cashAssetId))
+    ): CashLadderResponse = CashLadderResponse(trnFinder.getCashLadder(portfolioId, cashAssetId))
 
     @GetMapping(
         value = ["/portfolio/{portfolioId}/proposed-cash"],

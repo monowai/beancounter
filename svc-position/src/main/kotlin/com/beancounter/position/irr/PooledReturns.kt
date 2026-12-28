@@ -37,7 +37,10 @@ class PooledReturns(
         }
     }
 
-    /** The IRR of [holdings] in each view, solved once per currency; null in a view with no currency, or with a holding whose gain is not known. */
+    /**
+     * The IRR of [holdings] in each view, solved once per currency; null in a view with no currency,
+     * or with a holding whose gain is not known.
+     */
     private fun irrs(
         holdings: List<Position>,
         currencies: Map<Position.In, String?>

@@ -30,15 +30,15 @@ class AggregatePerformanceComposerTest {
                 Portfolio("P$index", currency = USD, base = USD) to
                     PerformanceData(
                         USD,
-                        days.mapIndexed { day, it ->
+                        days.mapIndexed { offset, day ->
                             PerformanceDataPoint(
-                                date = LocalDate.of(2024, 1, 1).plusDays(day.toLong()),
-                                growthOf1000 = it.growth?.let(::BigDecimal),
-                                marketValue = BigDecimal(it.value),
-                                netContributions = BigDecimal(it.contributed),
+                                date = LocalDate.of(2024, 1, 1).plusDays(offset.toLong()),
+                                growthOf1000 = day.growth?.let(::BigDecimal),
+                                marketValue = BigDecimal(day.value),
+                                netContributions = BigDecimal(day.contributed),
                                 cumulativeReturn = BigDecimal.ZERO,
                                 cumulativeDividends = BigDecimal.ZERO,
-                                valueBeforeFlow = it.beforeFlow?.let(::BigDecimal)
+                                valueBeforeFlow = day.beforeFlow?.let(::BigDecimal)
                             )
                         }
                     )

@@ -116,7 +116,10 @@ class TwrCalculator {
             }
         }
 
-        /** The value before [flow] when nothing was lost in investing it: [closing] less the flow, or nothing if nothing was held. */
+        /**
+         * The value before [flow] when nothing was lost in investing it: [closing] less the flow, or
+         * nothing if nothing was held.
+         */
         fun costlessValueBeforeFlow(
             opening: BigDecimal,
             closing: BigDecimal,

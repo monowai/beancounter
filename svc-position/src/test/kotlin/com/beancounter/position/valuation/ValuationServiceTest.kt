@@ -24,9 +24,9 @@ import com.beancounter.common.model.Totals
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory

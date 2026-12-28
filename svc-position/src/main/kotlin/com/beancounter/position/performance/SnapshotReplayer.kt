@@ -163,7 +163,10 @@ private class SnapshotReplay(
         }
     }
 
-    /** What the holding [trn] is in is worth on its trade date, in portfolio currency; nothing without a price or cost. */
+    /**
+     * What the holding [trn] is in is worth on its trade date, in portfolio currency; nothing without
+     * a price or cost.
+     */
     private fun holdingValue(trn: Trn): BigDecimal {
         val position = positions.getOrCreate(trn)
         val unitValue = prices.on(trn.tradeDate).unitValue(position, portfolio.currency) ?: BigDecimal.ZERO

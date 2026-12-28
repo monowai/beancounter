@@ -152,7 +152,6 @@ class CashAutoSettleService(
                 amount = amount,
                 currency = ccy,
                 tradeDate = trade.tradeDate,
-                settleDate = trade.settleDate,
                 // Legs mirror the parent trade's status so settled/proposed move
                 // in sync — a PROPOSED trade carries PROPOSED cash legs (no settled
                 // cash impact), a SETTLED trade carries SETTLED legs.
@@ -160,7 +159,7 @@ class CashAutoSettleService(
                 comments = "Auto-settle for ${trade.trnType} ${trade.asset.code}",
                 callerRef = autoCallerRef(groupBatch),
                 tradeCashRate = BigDecimal.ONE
-            )
+            ).copy(settleDate = trade.settleDate)
         val withdrawalInput = leg(TrnType.WITHDRAWAL)
         val depositInput = leg(TrnType.DEPOSIT)
 

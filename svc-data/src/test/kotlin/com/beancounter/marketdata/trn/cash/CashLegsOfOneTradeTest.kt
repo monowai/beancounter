@@ -122,7 +122,12 @@ class CashLegsOfOneTradeTest {
             val body = helper.postTrn(request).response.contentAsString
             val response = objectMapper.readValue(body, TrnResponse::class.java)
             saveWarnings = response.warnings
-            return trnRepository.findById(response.data.trns.single().id).orElseThrow()
+            return trnRepository
+                .findById(
+                    response.data.trns
+                        .single()
+                        .id
+                ).orElseThrow()
         }
 
         /** The warnings an edit of [trade] to [amount] gives. */
@@ -396,7 +401,9 @@ class CashLegsOfOneTradeTest {
 
         assertPair(ann, "200")
         assertPair(ann, "300")
-        assertThat(ann.saveWarnings).filteredOn { it.contains("no trade") }.singleElement().asString().contains(trade.id)
+        assertThat(
+            ann.saveWarnings
+        ).filteredOn { it.contains("no trade") }.singleElement().asString().contains(trade.id)
     }
 
     @Test

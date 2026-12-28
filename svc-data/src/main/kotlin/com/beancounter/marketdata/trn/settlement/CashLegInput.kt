@@ -29,8 +29,7 @@ fun cashLegInput(
     comments: String?,
     callerRef: CallerRef = CallerRef(),
     price: BigDecimal = BigDecimal.ONE,
-    tradeCashRate: BigDecimal? = null,
-    settleDate: LocalDate? = null
+    tradeCashRate: BigDecimal? = null
 ): TrnInput {
     val trnInput =
         TrnInput(
@@ -42,7 +41,6 @@ fun cashLegInput(
             tradeCurrency = currency,
             cashCurrency = currency,
             tradeDate = tradeDate,
-            settleDate = settleDate,
             status = status,
             comments = comments,
             price = price

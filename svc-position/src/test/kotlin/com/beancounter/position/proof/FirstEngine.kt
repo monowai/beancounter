@@ -22,7 +22,6 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.toMoney
-import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
@@ -34,6 +33,7 @@ import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.FxBuyBehaviour
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour

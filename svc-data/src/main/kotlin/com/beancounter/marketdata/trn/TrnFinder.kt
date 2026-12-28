@@ -63,7 +63,10 @@ class TrnFinder(
         return trnPostProcessor.postProcess(trade)
     }
 
-    /** The trade [leg] names or, for one that names none, those of its [callerId]: its owner's when several share it. */
+    /**
+     * The trade [leg] names or, for one that names none, those of its [callerId]: its owner's when
+     * several share it.
+     */
     private fun TrnRepository.settledBy(
         leg: Trn,
         callerId: String

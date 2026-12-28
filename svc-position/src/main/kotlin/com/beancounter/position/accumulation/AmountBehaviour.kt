@@ -9,8 +9,9 @@ import java.math.BigDecimal
 import kotlin.reflect.KMutableProperty1
 
 /**
- * Accrues a transaction's [amount], its trade amount unless stated, onto one MoneyValues field, in every reporting currency.
- * Does NOT affect cost basis or position quantity. Accumulator.accumulateCash() moves any cash.
+ * Accrues a transaction's [amount], its trade amount unless stated, onto one MoneyValues field, in
+ * every reporting currency. Does NOT affect cost basis or position quantity.
+ * Accumulator.accumulateCash() moves any cash.
  */
 abstract class AmountBehaviour(
     currencyResolver: CurrencyResolver,

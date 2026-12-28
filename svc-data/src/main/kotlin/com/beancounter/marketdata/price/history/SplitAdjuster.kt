@@ -42,7 +42,7 @@ object SplitAdjuster {
     private const val SAME_SPLIT_DAYS = 7L
 
     /** A price ratio of 1.4, as a [distance]: more than a listed share moves in an ordinary day. */
-    private val CLEAR_SPLIT = ln(1.4)
+    private val CLEAR_SPLIT = distance(BigDecimal("1.4"), BigDecimal.ONE)
 
     fun adjust(
         prices: List<PricePoint>,
@@ -180,12 +180,6 @@ object SplitAdjuster {
             .minBy { distance(p.close, nextClose.multiply(it)) }
     }
 
-    /** How far apart two prices are as a ratio, whichever is larger. */
-    private fun distance(
-        a: BigDecimal,
-        b: BigDecimal
-    ): Double = abs(ln(a.toDouble() / b.toDouble()))
-
     /**
      * Rebases an ex-date row onto the post-split basis when its close looks unadjusted: more
      * than twice the post-split level implied by the raw [previousClose]. Mutates [marketData]
@@ -272,14 +266,20 @@ object SplitAdjuster {
             factor
         }
     }
-
-    private fun divideIfPositive(
-        value: BigDecimal,
-        factor: BigDecimal
-    ): BigDecimal =
-        if (factor.compareTo(BigDecimal.ONE) == 0 || value.signum() == 0) {
-            value
-        } else {
-            value.divide(factor, SCALE, ROUNDING)
-        }
 }
+
+/** How far apart two prices are as a ratio, whichever is larger. */
+private fun distance(
+    a: BigDecimal,
+    b: BigDecimal
+): Double = abs(ln(a.toDouble() / b.toDouble()))
+
+private fun divideIfPositive(
+    value: BigDecimal,
+    factor: BigDecimal
+): BigDecimal =
+    if (factor.compareTo(BigDecimal.ONE) == 0 || value.signum() == 0) {
+        value
+    } else {
+        value.divide(factor, SplitAdjuster.SCALE, RoundingMode.HALF_UP)
+    }

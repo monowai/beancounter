@@ -33,18 +33,13 @@ enum class TrnType {
      */
     val sameDayOrder: Int
         get() =
-            when (this) {
-                SPLIT -> 0
-                DIVI -> 1
-                BUY, ADD -> 2
-                COST_ADJUST -> 3
-                SELL, REDUCE -> 4
-                BALANCE -> AFTER_THE_REST
-                else -> 5
-            }
+            sameDayGroups.indexOfFirst { this in it }.takeIf { it >= 0 }
+                ?: if (this == BALANCE) sameDayGroups.size + 1 else sameDayGroups.size
 
     companion object {
-        private const val AFTER_THE_REST = 6
+        /** The types with a place of their own before the rest of a day, in order. */
+        private val sameDayGroups =
+            listOf(setOf(SPLIT), setOf(DIVI), setOf(BUY, ADD), setOf(COST_ADJUST), setOf(SELL, REDUCE))
 
         /** Trade date order, and [sameDayOrder] within a trade date. The sort is stable. */
         val inTradeOrder: Comparator<Trn> = compareBy({ it.tradeDate }, { it.trnType.sameDayOrder })

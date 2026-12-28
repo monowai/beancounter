@@ -191,6 +191,44 @@ class UnbilledCsvReaderTest {
             .doesNotContain("4111", "JO EXAMPLE", "SHOP6")
     }
 
+    private fun shown(csv: String): String {
+        val seen = mutableListOf<String>()
+        UnbilledCsvReader { _, page ->
+            seen += (page as StatementPage.Text).text
+            SIGNED_COLUMNS
+        }.read(checkNotNull(UnbilledCsv.of(csv.toByteArray())))
+        return seen.single()
+    }
+
+    @Test
+    fun `should show the model no holder, however the column is named or if it is not`() {
+        val rows = "13/01/2026,CAFE,4.50,JO EXAMPLE\n14/01/2026,SHOP,8.00,JO EXAMPLE\n"
+
+        listOf("CardholderName", "card_member", "Name", "Name on Card", "Customer-Name", "EMail").forEach {
+            assertThat(shown("Date,Description,Amount,$it\n$rows")).describedAs(it).doesNotContain("JO EXAMPLE")
+        }
+        assertThat(shown(rows)).contains("CAFE").doesNotContain("JO EXAMPLE")
+        assertThat(shown("Date,Description,Amount,Merchant Name\n$rows")).contains("JO EXAMPLE")
+    }
+
+    @Test
+    fun `should not take a line about the card for the columns' names`() {
+        val card = "JO EXAMPLE,4111-2222-3333-1234,SGD 10000\n"
+
+        assertThat(shown(card + "13/01/2026,CAFE,4.50\n")).doesNotContain("JO EXAMPLE", "4111", "1234")
+    }
+
+    @Test
+    fun `should refuse a file far larger than a card's transactions`() {
+        val row = "13/01/2026,CAFE,4.50"
+
+        listOf(row + ",x".repeat(60), "$row\n".repeat(5_001)).forEach {
+            assertThatThrownBy { UnbilledCsv.of(it.toByteArray()) }
+                .isInstanceOf(UnreadableStatementException::class.java)
+                .hasMessageContaining("too large")
+        }
+    }
+
     @Test
     fun `should refuse an answer that does not say where the date, description and amount are`() {
         val csv = "Date,Description,Amount\n13/01/2026,CAFE,4.50\n"

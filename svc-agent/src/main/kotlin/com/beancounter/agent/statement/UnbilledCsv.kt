@@ -24,9 +24,17 @@ class UnbilledCsv private constructor(
     companion object {
         /** A transaction prints at least a date, what it was and an amount. */
         private const val MIN_CELLS = 3
+
+        /** More than a card's transactions need. A few wide rows among many would else fill the memory. */
+        private const val MAX_COLUMNS = 50
+        private const val MAX_ROWS = 5_000
         private const val BYTE_ORDER_MARK = "\uFEFF"
 
-        /** [bytes] as such a file; null when no row of it prints both a date and an amount. */
+        /**
+         * [bytes] as such a file; null when no row of it prints both a date and an amount.
+         *
+         * @throws UnreadableStatementException when it has more rows or columns than a card's transactions need
+         */
         fun of(bytes: ByteArray): UnbilledCsv? {
             val cells = cells(bytes.toString(Charsets.UTF_8).removePrefix(BYTE_ORDER_MARK))
             val first = cells.indexOfFirst(::isTransaction)
@@ -51,9 +59,23 @@ class UnbilledCsv private constructor(
                 row.any { CsvAmount.parse(it) != null }
 
         private fun isNames(row: List<String>): Boolean =
-            row.count(String::isNotEmpty) >= MIN_CELLS && row.none { date(it) != null }
+            row.count(String::isNotEmpty) >= MIN_CELLS &&
+                row.none {
+                    date(
+                        it
+                    ) != null || CsvAmount.parse(it) != null || StatementScrubber.numbersMasked(it) != it
+                }
 
         private fun List<String>.padded(width: Int) = this + List(width - size) { "" }
+
+        private fun requireSize(
+            row: Int,
+            columns: Int
+        ) {
+            if (row >= MAX_ROWS || columns > MAX_COLUMNS) {
+                throw UnreadableStatementException("The file is too large for a card's transactions")
+            }
+        }
 
         /** The cells of [text]; none when it is not CSV. A quote left open is an [IOException] to opencsv. */
         private fun cells(text: String): List<List<String>> =
@@ -61,7 +83,12 @@ class UnbilledCsv private constructor(
                 CSVReaderBuilder(StringReader(text))
                     .withCSVParser(RFC4180ParserBuilder().build())
                     .build()
-                    .use { reader -> reader.readAll().map { row -> row.map(String::trim) } }
+                    .use { reader ->
+                        generateSequence { reader.readNext() }
+                            .onEachIndexed { index, row -> requireSize(index, row.size) }
+                            .map { row -> row.map(String::trim) }
+                            .toList()
+                    }
             } catch (_: CsvException) {
                 emptyList()
             } catch (_: IOException) {

@@ -15,7 +15,6 @@ import org.mockito.kotlin.mock
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean
-import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
@@ -69,7 +68,7 @@ class BookingDatabase {
     }
 }
 
-@Configuration
+/** Not a `@Configuration`: bc-data's own component scan would take these beans into every Spring test. */
 @Import(AssetEntityListener::class)
 private class BookingStore {
     @Bean

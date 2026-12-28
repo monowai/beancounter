@@ -204,11 +204,39 @@ class UnbilledCsvReaderTest {
     fun `should show the model no holder, however the column is named or if it is not`() {
         val rows = "13/01/2026,CAFE,4.50,JO EXAMPLE\n14/01/2026,SHOP,8.00,JO EXAMPLE\n"
 
-        listOf("CardholderName", "card_member", "Name", "Name on Card", "Customer-Name", "EMail").forEach {
+        listOf(
+            "CardholderName",
+            "card_member",
+            "Name",
+            "Name on Card",
+            "Customer-Name",
+            "EMail",
+            "Account Owner",
+            "UserName",
+            "Nickname"
+        ).forEach {
             assertThat(shown("Date,Description,Amount,$it\n$rows")).describedAs(it).doesNotContain("JO EXAMPLE")
         }
         assertThat(shown(rows)).contains("CAFE").doesNotContain("JO EXAMPLE")
         assertThat(shown("Date,Description,Amount,Merchant Name\n$rows")).contains("JO EXAMPLE")
+    }
+
+    @Test
+    fun `should show the model no words of an unnamed column unless they can only be the transactions`() {
+        val holders =
+            "13/01/2026,CAFE,4.50,JO EXAMPLE\n14/01/2026,SHOP,8.00,AL EXAMPLE\n" +
+                "15/01/2026,BOOKS,9.00,JO EXAMPLE\n"
+
+        assertThat(shown(holders)).contains("CAFE", "BOOKS").doesNotContain("EXAMPLE")
+        assertThat(shown("13/01/2026,CAFE,4.50,JO EXAMPLE\n")).doesNotContain("EXAMPLE")
+        assertThat(shown("13/01/2026,CAFE,4.50,D\n")).contains("CAFE", "\"D\"")
+    }
+
+    @Test
+    fun `should not take the holder's own line for the columns' names`() {
+        assertThat(
+            shown("JO EXAMPLE,10 SAMPLE ROAD,Sample Card\n13/01/2026,CAFE,4.50\n")
+        ).doesNotContain("EXAMPLE", "ROAD")
     }
 
     @Test

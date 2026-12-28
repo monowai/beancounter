@@ -6,13 +6,15 @@ internal object CsvQuestion {
     private const val KINDS = 12
     private const val SAMPLES = 5
 
-    /** A column that names or reaches the card holder, however it is spelt. "Merchant name" is not one. */
+    /** A column that names or reaches the card holder, however it is spelt. */
     private val PERSONAL =
-        Regex(
-            """holder|member|customer|\buser\b|address|e ?mail|phone|mobile|""" +
-                """\b(?:account|full|first|last|given|family) ?name\b|\bsurname\b|\bname on\b|^name$""",
-            RegexOption.IGNORE_CASE
-        )
+        Regex("""name|owner|user|holder|member|customer|address|e ?mail|phone|mobile""", RegexOption.IGNORE_CASE)
+
+    /** What makes a name one of the transaction's: "Merchant name". */
+    private val OF_TRANSACTION = Regex("""merchant|payee|supplier|transaction|description""", RegexOption.IGNORE_CASE)
+
+    /** "Dr", "SGD": too short to be anyone's name in full. */
+    private const val CODE_LENGTH = 3
     private val HUMP = Regex("""(?<=[a-z])(?=[A-Z])""")
     private val JOINT = Regex("""[_\-.]+""")
 
@@ -31,7 +33,7 @@ internal object CsvQuestion {
                 .distinct()
         val shown =
             when {
-                isPersonal(name, values, csv.rows.size) -> emptyList()
+                isPersonal(csv, index) -> emptyList()
                 values.size <= KINDS -> values
                 else -> values.take(SAMPLES)
             }
@@ -42,15 +44,33 @@ internal object CsvQuestion {
         )
     }
 
-    /** By its name, or in a column without one, by words that are the same on every row, as a holder's name is. */
+    /**
+     * By its name; or, in a column without one, by being words other than what the transactions were.
+     * Those differ from row to row the most. When two columns do so alike, neither is taken for them.
+     */
     private fun isPersonal(
-        name: String,
-        values: List<String>,
-        rows: Int
-    ): Boolean =
-        if (name.isBlank()) {
-            rows > 1 && values.singleOrNull()?.any(Char::isLetter) == true
-        } else {
-            PERSONAL.containsMatchIn(name.replace(HUMP, " ").replace(JOINT, " "))
-        }
+        csv: UnbilledCsv,
+        index: Int
+    ): Boolean {
+        val name = csv.columns[index].replace(HUMP, " ").replace(JOINT, " ")
+        if (name.isNotBlank()) return PERSONAL.containsMatchIn(name) && !OF_TRANSACTION.containsMatchIn(name)
+        val words = words(csv, index)
+        return words > 0 &&
+            csv.columns.indices.any { it != index && csv.columns[it].isBlank() && words(csv, it) >= words }
+    }
+
+    /** How many different values of the column are words: no date, amount or code. */
+    private fun words(
+        csv: UnbilledCsv,
+        index: Int
+    ): Int =
+        csv.rows
+            .map { it[index] }
+            .distinct()
+            .count { value ->
+                value.length > CODE_LENGTH &&
+                    value.any(Char::isLetter) &&
+                    UnbilledCsv.date(value) == null &&
+                    CsvAmount.parse(value) == null
+            }
 }

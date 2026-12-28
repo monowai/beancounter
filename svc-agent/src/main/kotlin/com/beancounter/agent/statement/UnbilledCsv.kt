@@ -28,6 +28,13 @@ class UnbilledCsv private constructor(
         /** More than a card's transactions need. A few wide rows among many would else fill the memory. */
         private const val MAX_COLUMNS = 50
         private const val MAX_ROWS = 5_000
+        private const val MIN_NAMES = 2
+        private val COLUMN_NAME =
+            Regex(
+                """date|description|details|narrative|particulars|merchant|payee|memo|reference|""" +
+                    """amount|debit|credit|balance|currency|type|status|category""",
+                RegexOption.IGNORE_CASE
+            )
         private const val BYTE_ORDER_MARK = "\uFEFF"
 
         /**
@@ -58,8 +65,9 @@ class UnbilledCsv private constructor(
                 row.any { date(it) != null } &&
                 row.any { CsvAmount.parse(it) != null }
 
+        /** Only what reads as columns' names is taken for them: a line about the card can name its holder. */
         private fun isNames(row: List<String>): Boolean =
-            row.count(String::isNotEmpty) >= MIN_CELLS &&
+            row.count(COLUMN_NAME::containsMatchIn) >= MIN_NAMES &&
                 row.none {
                     date(
                         it

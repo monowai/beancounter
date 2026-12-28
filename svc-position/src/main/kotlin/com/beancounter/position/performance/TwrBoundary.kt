@@ -80,10 +80,7 @@ class TwrBoundary {
     fun settledOutsideFlow(
         trn: Trn,
         portfolio: Portfolio
-    ): BigDecimal {
-        val amount = trn.tradeAmountIn(portfolio)
-        return if (TrnType.isCashCredited(trn.trnType)) amount.negate() else amount
-    }
+    ): BigDecimal = trn.signedAmountIn(portfolio).negate()
 
     /**
      * The basis a BALANCE on an included asset restates, in portfolio currency: the

@@ -5,7 +5,9 @@ import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.isReversal
 import com.beancounter.common.model.rateFor
+import com.beancounter.common.model.signed
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
@@ -31,19 +33,12 @@ class CashAccumulator(
         quantity: BigDecimal,
         trn: Trn
     ): Position {
-        // Enforce sign based on transaction type - credits are positive, debits are negative
-        // This ensures getTotal() (purchased + sold) calculates correctly regardless of input sign
-        val signedQuantity =
-            if (TrnType.isCashCredited(trn.trnType)) {
-                quantity.abs()
-            } else {
-                quantity.abs().negate()
-            }
-
-        if (TrnType.isCashCredited(trn.trnType)) {
-            cashPosition.quantityValues.buy(signedQuantity)
-        } else {
-            cashPosition.quantityValues.debit(signedQuantity)
+        val signedQuantity = trn.signed(quantity)
+        // A reversal comes off the side it was recorded on, so nothing is left of the two.
+        when {
+            TrnType.isCashCredited(trn.trnType) -> cashPosition.quantityValues.buy(signedQuantity)
+            trn.isReversal -> cashPosition.quantityValues.refund(signedQuantity)
+            else -> cashPosition.quantityValues.debit(signedQuantity)
         }
 
         // For cash transactions (DEPOSIT, WITHDRAWAL), the currency comes from the trade itself
@@ -82,7 +77,8 @@ class CashAccumulator(
             moneyValues,
             movement.cashPosition,
             movement.signedQuantity,
-            movement.trn.rateFor(pool)
+            movement.trn.rateFor(pool),
+            credits = TrnType.isCashCredited(movement.trn.trnType)
         )
         if (movement.applySnapshot) {
             // Non-cash DEPOSIT/WITHDRAWAL targeting this asset's position —

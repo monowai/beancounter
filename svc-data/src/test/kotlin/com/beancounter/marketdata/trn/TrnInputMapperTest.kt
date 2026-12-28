@@ -36,6 +36,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -774,6 +776,34 @@ internal class TrnInputMapperTest {
         assertThat(trnResponse.first())
             .hasFieldOrPropertyWithValue("cashAsset.id", account.id)
             .hasFieldOrPropertyWithValue("cashCurrency", USD)
+    }
+
+    @ParameterizedTest
+    @CsvSource("INCOME, -150", "DIVI, -150", "EXPENSE, 150", "DEDUCTION, 150")
+    fun `should move the cash of a reversal back`(
+        type: TrnType,
+        cash: String
+    ) {
+        val account = cashAccount()
+        Mockito.`when`(assetFinder.find(account.id)).thenReturn(account)
+        val reversal =
+            TrnInput(
+                assetId = account.id,
+                trnType = type,
+                tradeAmount = BigDecimal("-150"),
+                cashCurrency = USD.code,
+                tradeBaseRate = ONE,
+                tradeCashRate = ONE,
+                tradePortfolioRate = ONE
+            )
+
+        val trn =
+            trnInputMapper
+                .convert(portfolioService.find(portfolioId), TrnRequest(portfolioId, listOf(reversal)))
+                .single()
+
+        assertThat(trn.cashAmount).isEqualByComparingTo(cash)
+        if (TrnType.isCash(type)) assertThat(trn.quantity).isEqualByComparingTo(cash)
     }
 
     @Test

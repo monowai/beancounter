@@ -3,6 +3,7 @@ package com.beancounter.marketdata.cash
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.takesCash
 import com.beancounter.marketdata.portfolio.FundingPortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Component
@@ -182,8 +183,7 @@ private fun isPair(legs: List<Trn>): Boolean =
     legs.map { it.trnType }.sorted() == listOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL)
 
 /** The leg of [trade]'s pair that is in the trade's own portfolio; the other is in the funding one. */
-private fun ownSide(trade: Trn): TrnType =
-    if (trade.trnType in CashAutoSettleService.cashDebitTypes) TrnType.DEPOSIT else TrnType.WITHDRAWAL
+private fun ownSide(trade: Trn): TrnType = if (trade.takesCash) TrnType.DEPOSIT else TrnType.WITHDRAWAL
 
 /**
  * Whether these are entries auto-settle posted for [trade], and that say so, while it was in the

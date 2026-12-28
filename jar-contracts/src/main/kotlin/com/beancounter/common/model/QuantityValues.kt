@@ -65,6 +65,11 @@ class QuantityValues(
         sold = sold.subtract(quantity.abs())
     }
 
+    /** Puts back [quantity] of cash that a [debit] took out, so that nothing is left of the two. */
+    fun refund(quantity: BigDecimal) {
+        sold = sold.add(quantity.abs())
+    }
+
     /** Applies a split [ratio] to everything held, which already carries earlier splits. */
     fun applySplit(ratio: BigDecimal) {
         val total = getTotal()

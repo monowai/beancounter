@@ -276,6 +276,37 @@ class CashAutoSettleServiceTest {
     }
 
     @Test
+    fun `should return the money of a reversed expense to the funding portfolio`() {
+        mockAuthConfig.login(testUser, systemUserService)
+        val reversal =
+            trnService
+                .save(
+                    invest,
+                    TrnRequest(
+                        invest.id,
+                        listOf(
+                            TrnInput(
+                                assetId = aaplAsset.id,
+                                cashAssetId = usdCashAsset.id,
+                                trnType = TrnType.EXPENSE,
+                                tradeAmount = BigDecimal("-30"),
+                                tradeCurrency = "USD",
+                                cashCurrency = "USD",
+                                tradeCashRate = BigDecimal.ONE,
+                                tradeDate = LocalDate.now(),
+                                status = TrnStatus.SETTLED
+                            )
+                        )
+                    )
+                ).single()
+
+        val portfolioOf = findAutoSiblings(reversal).associate { it.trnType to it.portfolio.id }
+
+        assertThat(reversal.cashAmount).isEqualByComparingTo("30")
+        assertThat(portfolioOf).isEqualTo(mapOf(TrnType.WITHDRAWAL to invest.id, TrnType.DEPOSIT to master.id))
+    }
+
+    @Test
     fun `DEPOSIT never triggers auto-settle (loop guard)`() {
         mockAuthConfig.login(testUser, systemUserService)
         val deposits =

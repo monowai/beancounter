@@ -40,6 +40,15 @@ enum class TrnType {
     val movesMoneyAlone: Boolean
         get() = this in moneyAlone
 
+    /** What the type does to cash: 1 brings it in, -1 takes it out, 0 leaves it alone. */
+    val cashSign: Int
+        get() =
+            when (this) {
+                in creditsCash -> 1
+                in debitsCash -> -1
+                else -> 0
+            }
+
     companion object {
         private val moneyAlone = setOf(DEPOSIT, WITHDRAWAL, INCOME, DEDUCTION, EXPENSE)
 

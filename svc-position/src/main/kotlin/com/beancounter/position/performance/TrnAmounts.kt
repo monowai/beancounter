@@ -3,6 +3,7 @@ package com.beancounter.position.performance
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.signed
 import com.beancounter.common.utils.MathUtils
 import java.math.BigDecimal
 import java.math.MathContext
@@ -12,19 +13,23 @@ import java.math.MathContext
 /** The unsigned trade amount in portfolio currency; see [tradeToPortfolio]. */
 internal fun Trn.tradeAmountIn(portfolio: Portfolio): BigDecimal = tradeToPortfolio(tradeAmount.abs(), portfolio)
 
+/** The trade amount in portfolio currency as it moves cash; see [signed]. */
+internal fun Trn.signedAmountIn(portfolio: Portfolio): BigDecimal = signed(tradeAmountIn(portfolio))
+
 /**
  * The trade's signed cash leg (cash currency) in portfolio currency, through the
  * trade's stored rates: cash -> trade via tradeCashRate, then trade -> portfolio
  * via tradePortfolioRate.
  */
 internal fun Trn.cashLegIn(portfolio: Portfolio): BigDecimal {
+    val cash = signed(cashAmount)
     val cashCode = (cashCurrency ?: tradeCurrency).code
-    if (cashCode == portfolio.currency.code) return cashAmount
+    if (cashCode == portfolio.currency.code) return cash
     val inTrade =
         if (cashCode == tradeCurrency.code || tradeCashRate.signum() == 0) {
-            cashAmount
+            cash
         } else {
-            cashAmount.divide(tradeCashRate, MathContext.DECIMAL128)
+            cash.divide(tradeCashRate, MathContext.DECIMAL128)
         }
     return tradeToPortfolio(inTrade, portfolio)
 }
@@ -40,11 +45,10 @@ internal fun Trn.externalFlowIn(portfolio: Portfolio): BigDecimal {
     val rawAmount =
         when {
             TrnType.isCash(trnType) && quantity.signum() != 0 -> quantity
-            cashAmount.signum() != 0 -> return trnType.signedFlow(cashLegIn(portfolio))
+            cashAmount.signum() != 0 -> return cashLegIn(portfolio)
             else -> tradeAmount
         }
-    // Normalize sign: cashAmount sign is inconsistent across import sources, so enforce here.
-    return tradeToPortfolio(trnType.signedFlow(rawAmount), portfolio)
+    return tradeToPortfolio(signed(rawAmount), portfolio)
 }
 
 /**
@@ -57,15 +61,3 @@ private fun Trn.tradeToPortfolio(
     portfolio: Portfolio
 ): BigDecimal =
     if (tradeCurrency.code == portfolio.currency.code) amount else MathUtils.convert(amount, tradePortfolioRate)
-
-/**
- * The sign TWR gives an external flow:
- *   DEPOSIT/INCOME  -> positive (money in)
- *   WITHDRAWAL/DEDUCTION/EXPENSE -> negative (money out)
- */
-private fun TrnType.signedFlow(amount: BigDecimal): BigDecimal =
-    when (this) {
-        TrnType.DEPOSIT, TrnType.INCOME -> amount.abs()
-        TrnType.WITHDRAWAL, TrnType.DEDUCTION, TrnType.EXPENSE -> amount.abs().negate()
-        else -> amount
-    }

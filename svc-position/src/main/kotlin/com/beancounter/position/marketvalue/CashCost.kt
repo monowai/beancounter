@@ -19,20 +19,21 @@ class CashCost(
     val averageCost: AverageCost = AverageCost()
 ) {
     /**
-     * Calculate cash cost with selective tracking based on transaction type.
+     * Calculate cash cost with selective tracking based on transaction type. The money counts as
+     * bought when it [credits] cash, else as sold: a reversal keeps the side it takes back from.
      */
     fun value(
         moneyValues: MoneyValues,
         position: Position,
         quantity: BigDecimal,
-        rate: BigDecimal
+        rate: BigDecimal,
+        credits: Boolean = quantity.signum() > 0
     ) {
         val amount = MathUtils.convert(quantity, rate)
 
-        // Update purchases or sales based on the sign of the quantity
-        if (quantity > BigDecimal.ZERO) {
+        if (credits) {
             moneyValues.purchases = moneyValues.purchases.add(amount)
-        } else if (quantity < BigDecimal.ZERO) {
+        } else {
             moneyValues.sales = moneyValues.sales.add(amount)
         }
 

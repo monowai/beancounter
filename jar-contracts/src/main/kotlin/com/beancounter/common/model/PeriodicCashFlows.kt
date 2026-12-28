@@ -2,45 +2,8 @@ package com.beancounter.common.model
 
 import com.beancounter.common.utils.MathUtils
 import java.math.BigDecimal
-import java.math.MathContext
 import java.time.LocalDate
 import java.util.SortedMap
-
-/**
- * What this trn returned from the holding to its investor, in trade currency: negative when it
- * paid money in. It is the trade amount, which cost and gains use too, signed by type. A
- * dividend, income or expense keeps the sign it was recorded with, so a reversal counts against
- * the original. Any other type has one sign, whichever it was recorded with.
- */
-val Trn.returned: BigDecimal
-    get() =
-        when (trnType) {
-            TrnType.SPLIT, TrnType.BALANCE, TrnType.IGNORE -> BigDecimal.ZERO
-            TrnType.SELL, TrnType.REDUCE, TrnType.WITHDRAWAL -> moved.abs()
-            TrnType.DIVI, TrnType.INCOME, TrnType.EXPENSE, TrnType.COST_ADJUST -> moved
-            else -> moved.abs().negate()
-        }
-
-/** The money moved, signed as it was recorded: positive when it came from the holding. */
-private val Trn.moved: BigDecimal
-    get() =
-        when {
-            tradeAmount.signum() == 0 -> cashInTradeCurrency
-            trnType == TrnType.EXPENSE || trnType == TrnType.COST_ADJUST -> tradeAmount.negate()
-            else -> tradeAmount
-        }
-
-/**
- * The signed cash amount, which is in the currency the trade settled in, taken to trade currency.
- * It stands in for a trade amount that was never recorded. Zero when there is no rate to take it.
- */
-private val Trn.cashInTradeCurrency: BigDecimal
-    get() =
-        when {
-            (cashCurrency ?: tradeCurrency).code == tradeCurrency.code -> cashAmount
-            tradeCashRate.signum() != 0 -> cashAmount.divide(tradeCashRate, MathContext.DECIMAL64)
-            else -> BigDecimal.ZERO
-        }
 
 /**
  * Cash flows from transactions and positions, every one in the same currency.

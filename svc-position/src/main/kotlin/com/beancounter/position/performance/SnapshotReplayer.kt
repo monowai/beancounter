@@ -123,7 +123,7 @@ private class SnapshotReplay(
             // An excluded asset's dividend is money in from outside TWR (a flow above),
             // not income earned by the assets TWR measures.
             if (trn.trnType == TrnType.DIVI && !boundary.isExcluded(trn.asset)) {
-                cumulativeDividends = cumulativeDividends.add(trn.tradeAmountIn(portfolio))
+                cumulativeDividends = cumulativeDividends.add(trn.signedAmountIn(portfolio))
             }
             trnIndex++
         }

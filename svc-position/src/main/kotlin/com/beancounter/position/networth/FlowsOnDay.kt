@@ -3,6 +3,7 @@ package com.beancounter.position.networth
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.performance.externalFlowIn
 import org.springframework.stereotype.Component
@@ -31,14 +32,17 @@ class FlowsOnDay(
     ): DayFlows {
         if (trns.isEmpty()) return DayFlows.NONE
         val day = dateUtils.getFormattedDate(asAt)
-        var inflow = BigDecimal.ZERO
-        var outflow = BigDecimal.ZERO
-        trns
-            .filter { it.tradeDate == day && it.trnType.movesMoneyAlone }
-            .map { it.externalFlowIn(portfolio) }
-            .forEach { amount ->
-                if (amount.signum() > 0) inflow = inflow.add(amount) else outflow = outflow.add(amount)
-            }
-        return DayFlows(inflow, outflow)
+        val (credits, debits) =
+            trns
+                .filter { it.tradeDate == day && it.trnType.movesMoneyAlone }
+                .partition { TrnType.isCashCredited(it.trnType) }
+        // A reversal counts against what it takes back. One that takes back more than the day's own
+        // entries of its kind leaves money moved the other way.
+        val paidIn = credits.sumOf { it.externalFlowIn(portfolio) }
+        val paidOut = debits.sumOf { it.externalFlowIn(portfolio) }
+        return DayFlows(
+            inflow = paidIn.max(BigDecimal.ZERO).add(paidOut.max(BigDecimal.ZERO)),
+            outflow = paidOut.min(BigDecimal.ZERO).add(paidIn.min(BigDecimal.ZERO))
+        )
     }
 }

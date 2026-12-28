@@ -5,12 +5,13 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.reverses
+import com.beancounter.common.model.signed
 import com.beancounter.common.utils.MathUtils
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.cash.CASH
-import com.beancounter.marketdata.cash.ladder.CashMovement
 import com.beancounter.marketdata.currency.CurrencyService
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import org.springframework.stereotype.Service
@@ -40,14 +41,15 @@ class CashTrnServices(
     companion object {
         /**
          * Cash effect of a trade amount at the given trade-to-cash rate: positive for
-         * types that credit cash, negative for types that debit it, zero otherwise
-         * (including an unset rate).
+         * types that credit cash, negative for types that debit it, the other way for a
+         * reversal, zero otherwise (including an unset rate).
          */
         fun cashImpact(
             trnType: TrnType,
             tradeAmount: BigDecimal,
             tradeCashRate: BigDecimal
-        ): BigDecimal = CashMovement.signed(trnType, MathUtils.divide(tradeAmount, tradeCashRate))
+        ): BigDecimal =
+            trnType.signed(MathUtils.divide(tradeAmount, tradeCashRate), isReversal = trnType.reverses(tradeAmount))
     }
 
     /**

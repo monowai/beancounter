@@ -107,12 +107,13 @@ class HoldingExpenseTest {
         assertThat(after.totals.getValue(Position.In.BASE).gain).isEqualByComparingTo("8000")
     }
 
-    @Test
-    fun `should give a returned cost back to the gain`() {
+    @ParameterizedTest
+    @EnumSource(TrnType::class, names = ["EXPENSE", "DEDUCTION"])
+    fun `should give a returned cost back to the gain`(type: TrnType) {
         val after =
             valued(
-                trn(TrnType.EXPENSE, "2000", bought.plusYears(1)),
-                trn(TrnType.EXPENSE, "-500", bought.plusYears(1).plusDays(10))
+                trn(type, "2000", bought.plusYears(1)),
+                trn(type, "-500", bought.plusYears(1).plusDays(10))
             )
 
         assertThat(after.flatIn(Position.In.TRADE).totalGain).isEqualByComparingTo("8500")
@@ -120,12 +121,11 @@ class HoldingExpenseTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["2000", "-2000"])
-    fun `should take a deduction off the gain whichever sign it was recorded with`(amount: String) {
-        val recorded = trn(TrnType.DEDUCTION, amount, bought.plusYears(1))
-        val onlyAsCash =
-            recorded.copy(tradeAmount = BigDecimal.ZERO, cashAmount = BigDecimal(amount), cashCurrency = USD)
+    fun `should take a deduction off the gain whichever way its cash is signed`(cash: String) {
+        val recorded = trn(TrnType.DEDUCTION, "2000", bought.plusYears(1))
+        val withCash = recorded.copy(cashAmount = BigDecimal(cash), cashCurrency = USD)
 
-        listOf(recorded, onlyAsCash).forEach {
+        listOf(withCash, withCash.copy(tradeAmount = BigDecimal.ZERO)).forEach {
             assertThat(valued(it).flatIn(Position.In.TRADE).totalGain).isEqualByComparingTo("8000")
         }
     }

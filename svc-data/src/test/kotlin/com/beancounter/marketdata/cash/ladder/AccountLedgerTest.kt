@@ -70,6 +70,18 @@ class AccountLedgerTest {
         assertThat(CashMovement.of(bank.id, trn(type, quantity, cashAmount))).isEqualByComparingTo(moved)
     }
 
+    @ParameterizedTest
+    @CsvSource("INCOME, -40", "DIVI, -40", "EXPENSE, 40", "DEDUCTION, 40")
+    fun `should move the account the other way for a reversal`(
+        type: TrnType,
+        moved: String
+    ) {
+        listOf("40", "-40").forEach {
+            assertThat(CashMovement.of(bank.id, trn(type, quantity = it, cashAmount = it, tradeAmount = "-40")))
+                .isEqualByComparingTo(moved)
+        }
+    }
+
     @Test
     fun `should count income in the account's currency not the trade's`() {
         val income = trn(TrnType.INCOME, "1", cashAmount = "67.50", tradeAmount = "50")

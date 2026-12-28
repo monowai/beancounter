@@ -8,6 +8,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.takesCash
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.KeyGenUtils
 import com.beancounter.marketdata.portfolio.FundingPortfolios
@@ -123,7 +124,7 @@ class CashAutoSettleService(
         groupBatch: String,
         stale: List<Trn>
     ): AutoSettleResult {
-        val isDebit = trade.trnType in cashDebitTypes
+        val isDebit = trade.takesCash
         val ccy = trade.cashCurrency?.code ?: cashAsset.market.currency.code
 
         // Central-funding was opted into, so we always post the transfer to keep
@@ -281,8 +282,6 @@ class CashAutoSettleService(
                 TrnType.EXPENSE,
                 TrnType.FX_BUY
             )
-        internal val cashDebitTypes =
-            setOf(TrnType.BUY, TrnType.EXPENSE, TrnType.FX_BUY)
     }
 }
 

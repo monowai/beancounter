@@ -130,9 +130,10 @@ interface TrnRepository :
             "where t.portfolio.id = ?1 " +
             "and t.asset.id = ?2 " +
             "and t.tradeDate <= ?3 " +
+            "and t.status = com.beancounter.common.model.TrnStatus.SETTLED " +
             "order by t.tradeDate asc, t.createdAt asc"
     )
-    fun findByPortfolioIdAndAssetIdUpTo(
+    fun findSettledByPortfolioIdAndAssetIdUpTo(
         id: String,
         assetId: String,
         tradeDate: LocalDate

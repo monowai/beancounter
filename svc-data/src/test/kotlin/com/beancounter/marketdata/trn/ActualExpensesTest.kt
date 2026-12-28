@@ -10,6 +10,7 @@ import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.input.TrnInput
+import com.beancounter.common.input.TrustedTrnQuery
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
@@ -31,12 +32,15 @@ import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -122,19 +126,39 @@ class ActualExpensesTest {
             )
         )
 
-        assertThat(read(portfolio, token)).singleElement().satisfies({
-            assertThat(it).isEqualByComparingTo("2000")
-        })
+        listOf(read(portfolio, token), ofAsset(portfolio, flat.id, token)).forEach { amounts ->
+            assertThat(amounts).singleElement().satisfies({
+                assertThat(it).isEqualByComparingTo("2000")
+            })
+        }
     }
+
+    /** The amounts of the transactions a position in one asset is made from. */
+    private fun ofAsset(
+        portfolio: Portfolio,
+        assetId: String,
+        token: Jwt
+    ): List<BigDecimal> =
+        amounts(
+            post("$TRNS_ROOT/query")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(TrustedTrnQuery(portfolio, today, assetId))),
+            token
+        )
 
     /** The amounts of the transactions a valuation on [today] is made from. */
     private fun read(
         portfolio: Portfolio,
         token: Jwt
+    ): List<BigDecimal> = amounts(get("$TRNS_ROOT/portfolio/${portfolio.id}?asAt=$today"), token)
+
+    private fun amounts(
+        request: MockHttpServletRequestBuilder,
+        token: Jwt
     ): List<BigDecimal> {
         val body =
             mockMvc
-                .perform(get("$TRNS_ROOT/portfolio/${portfolio.id}?asAt=$today").with(jwt().jwt(token)))
+                .perform(request.with(jwt().jwt(token)))
                 .andReturn()
                 .response.contentAsString
         return objectMapper

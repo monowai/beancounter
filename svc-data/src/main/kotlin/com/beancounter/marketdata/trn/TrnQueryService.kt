@@ -33,7 +33,7 @@ class TrnQueryService(
         tradeDate: LocalDate
     ): Collection<Trn> {
         val results =
-            trnRepository.findByPortfolioIdAndAssetIdUpTo(
+            trnRepository.findSettledByPortfolioIdAndAssetIdUpTo(
                 portfolio.id,
                 assetId,
                 tradeDate

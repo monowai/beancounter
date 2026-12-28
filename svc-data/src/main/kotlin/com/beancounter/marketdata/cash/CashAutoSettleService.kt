@@ -239,7 +239,7 @@ class CashAutoSettleService(
 
     // Uses the cash-ladder query, which matches when t.cashAsset.id == cashAssetId
     // (covers DEPOSIT/WITHDRAWAL/BUY/SELL/DIVI/INCOME/EXPENSE) OR
-    // (t.asset.id == cashAssetId AND trnType == FX_BUY). Returning isNotEmpty()
+    // (t.asset.id == cashAssetId AND trnType is FX_BUY or BALANCE). Returning isNotEmpty()
     // means "master has ever moved this currency through it".
     //
     // NOTE: presence != positive balance. A precise balance check (sum signed

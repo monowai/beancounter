@@ -2,6 +2,7 @@ package com.beancounter.event.corporate
 
 import com.beancounter.auth.AutoConfigureMockAuth
 import com.beancounter.auth.MockAuthConfig
+import com.beancounter.auth.client.LoginService
 import com.beancounter.client.services.PortfolioServiceClient
 import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.exception.NotFoundException
@@ -13,7 +14,9 @@ import com.beancounter.event.backfill.EventLoader
 import com.beancounter.event.backfill.RangeEventLoader
 import com.beancounter.event.distribution.EventDistribution
 import com.beancounter.event.utils.TestHelpers
+import com.beancounter.event.utils.stubServiceLogin
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
@@ -53,6 +56,9 @@ class CorporateEventEndpointTest {
     private lateinit var jwtDecoder: JwtDecoder
 
     @MockitoBean
+    private lateinit var loginService: LoginService
+
+    @MockitoBean
     private lateinit var eventDistribution: EventDistribution
 
     @MockitoBean
@@ -78,6 +84,9 @@ class CorporateEventEndpointTest {
 
     @Autowired
     private lateinit var mockAuthConfig: MockAuthConfig
+
+    @BeforeEach
+    fun login() = loginService.stubServiceLogin()
 
     @Test
     fun `should return 400 without distributing when reprocess payDate is malformed`() {

@@ -200,3 +200,18 @@ class LoginService(
         var grantType: String = AuthorizationGrantType.CLIENT_CREDENTIALS.value
     ) : AuthRequest
 }
+
+/**
+ * Runs [operation] with the service's own identity, then gives the thread back the identity it had,
+ * also after an error. [operation] is handed the login, for threads it starts itself.
+ */
+fun <T> LoginService.asService(operation: (OpenIdResponse) -> T): T {
+    val caller = SecurityContextHolder.getContext()
+    // A context of its own: setAuthContext writes into the current one, which others may hold.
+    SecurityContextHolder.setContext(SecurityContextHolder.createEmptyContext())
+    try {
+        return operation(setAuthContext(loginM2m()))
+    } finally {
+        SecurityContextHolder.setContext(caller)
+    }
+}

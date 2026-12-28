@@ -1,6 +1,7 @@
 package com.beancounter.event.backfill
 
 import com.beancounter.auth.client.LoginService
+import com.beancounter.auth.client.asService
 import com.beancounter.auth.model.OpenIdResponse
 import com.beancounter.client.services.PortfolioServiceClient
 import com.beancounter.common.model.Portfolio
@@ -29,14 +30,35 @@ class EventLoader(
     private val loginService: LoginService,
     private val assetEventLoader: AssetEventLoader
 ) {
-    fun loadEvents(date: String) {
-        val portfolios = portfolioService.portfolios
-        log.info("Loading events from date: $date for ${portfolios.data.size} portfolios")
-        for (portfolio in portfolios.data) {
-            loadEvents(portfolio.id, date)
-            log.info("Completed event load for ${portfolio.code}")
+    /** Loads every portfolio in the system, read as the service. Returns how many. */
+    fun loadEvents(date: String): Int =
+        loginService.asService {
+            val portfolios = portfolioService.portfolios.data
+            log.info("Loading events from date: $date for ${portfolios.size} portfolios")
+            for (portfolio in portfolios) {
+                loadEvents(portfolio, date)
+                log.info("Completed event load for ${portfolio.code}")
+            }
+            portfolios.size
         }
-    }
+
+    /**
+     * Loads every portfolio in the system from [fromDate], then processes the events stored for
+     * each up to [toDate]. Returns the portfolios' codes.
+     */
+    fun backFillEvents(
+        fromDate: String,
+        toDate: String
+    ): List<String> =
+        loginService.asService {
+            loadEvents(fromDate)
+            val portfolios = portfolioService.portfolios.data
+            log.info("Backfill events for portfolioCount: ${portfolios.size}, from: $fromDate, to: $toDate")
+            portfolios.map { portfolio ->
+                backFillService.backFillEvents(portfolio.id, fromDate, toDate)
+                portfolio.code
+            }
+        }
 
     /** Resolves the portfolio with the caller's token, who must be able to change it, then loads it. */
     fun loadEvents(
@@ -44,13 +66,11 @@ class EventLoader(
         date: String
     ) = loadEvents(portfolioService.getWritablePortfolio(portfolioId), date)
 
-    /** Loads an already-resolved portfolio; everything here runs under M2M auth. */
+    /** Loads an already-resolved portfolio, as the service. */
     fun loadEvents(
         portfolio: Portfolio,
         date: String
-    ) {
-        val authContext = loginService.loginM2m()
-        loginService.setAuthContext(authContext)
+    ) = loginService.asService { authContext ->
         runBlockingTraced {
             val dates = dateSplitter.dateRange(date, DateUtils.TODAY)
             log.info("Loading missing events from date: $dates, portfolio: ${portfolio.code}/${portfolio.id}")
@@ -70,7 +90,6 @@ class EventLoader(
         date: LocalDate,
         authContext: OpenIdResponse
     ): Int {
-        loginService.setAuthContext(authContext)
         val positions =
             positionService
                 .getPositions(portfolio, date.toString())

@@ -36,6 +36,9 @@ object AuthConstants {
     /** The @PreAuthorize for a signed-in user or a service (M2M) caller. */
     const val USER_OR_SYSTEM = "hasAnyAuthority('$SCOPE_USER', '$SCOPE_SYSTEM')"
 
+    /** The @PreAuthorize for an administrator or a service (M2M) caller. */
+    const val ADMIN_OR_SYSTEM = "hasAnyAuthority('$SCOPE_ADMIN', '$SCOPE_SYSTEM')"
+
     /** The @PreAuthorize for a handler listed in auth.widget-routes. */
     const val USER_WIDGET_OR_SYSTEM = "hasAnyAuthority('$SCOPE_USER', '$SCOPE_WIDGET', '$SCOPE_SYSTEM')"
 

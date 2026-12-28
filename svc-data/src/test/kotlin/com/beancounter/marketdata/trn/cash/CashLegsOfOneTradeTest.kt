@@ -103,6 +103,7 @@ class CashLegsOfOneTradeTest {
         val token = mockAuthConfig.login(SystemUser(name, "$name@testing.com"), systemUserService)
         private val helper = BcMvcHelper(mockMvc, token)
         val funding = helper.portfolio(PortfolioInput(code = "$name-CASH", base = "USD", currency = "USD"))
+        lateinit var saveWarnings: List<String>
         val invest =
             helper.portfolio(
                 PortfolioInput(code = "$name-INV", base = "USD", currency = "USD", cashPortfolioId = funding.id)
@@ -119,12 +120,9 @@ class CashLegsOfOneTradeTest {
         ): Trn {
             val request = TrnRequest(invest.id, listOf(input(amount, batch, status)))
             val body = helper.postTrn(request).response.contentAsString
-            val saved =
-                objectMapper
-                    .readValue(body, TrnResponse::class.java)
-                    .data.trns
-                    .single()
-            return trnRepository.findById(saved.id).orElseThrow()
+            val response = objectMapper.readValue(body, TrnResponse::class.java)
+            saveWarnings = response.warnings
+            return trnRepository.findById(response.data.trns.single().id).orElseThrow()
         }
 
         /** The warnings an edit of [trade] to [amount] gives. */
@@ -386,6 +384,19 @@ class CashLegsOfOneTradeTest {
 
         assertPair(ann, "100")
         assertPair(ann, "300")
+    }
+
+    @Test
+    fun `should keep older cash legs whose trade is gone when a new trade has its caller id`() {
+        val gone = ann.buy("200", "file-1")
+        unlink(ann.legs("200"))
+        trnRepository.deleteById(gone.id)
+
+        val trade = ann.buy("300", "file-2")
+
+        assertPair(ann, "200")
+        assertPair(ann, "300")
+        assertThat(ann.saveWarnings).filteredOn { it.contains("no trade") }.singleElement().asString().contains(trade.id)
     }
 
     @Test

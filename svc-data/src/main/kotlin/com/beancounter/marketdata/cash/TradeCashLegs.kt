@@ -20,35 +20,61 @@ class TradeCashLegs(
     private val trnRepository: TrnRepository
 ) {
     /**
-     * The legs of [trade]. [before] is the trade as it was when they were posted: legs without a
-     * link are compared with that. Null for a new trade, which has none of its own.
+     * The legs of [trade], which was there before this write. [before] is the trade as it was when
+     * they were posted: legs without a link are compared with that. A new trade has none of its
+     * own; see [leftBehind].
      */
     fun of(
         trade: Trn,
-        before: Trn? = trade
+        before: Trn = trade
     ): CashLegs {
         val linked = trnRepository.findBySettlesTrnId(trade.id)
         return if (linked.isEmpty()) unlinked(trade, before) else CashLegs(linked)
     }
 
+    /**
+     * What the owner of [trade], a new one, should know of older cash legs of theirs with its caller
+     * id that no trade is left to have. They are not its own, so they stay as they are.
+     */
+    fun leftBehind(trade: Trn): List<String> {
+        val callerId = trade.callerRef?.callerId ?: return emptyList()
+        val owned = withoutTrade(callerId).filter { sameOwner(it, trade) }
+        if (owned.isEmpty() || rivals(trade, callerId).any { sameOwner(it, trade) }) return emptyList()
+        return listOf(
+            "Older cash legs with the reference of trade ${trade.id} (${trade.trnType} ${trade.asset.code}) " +
+                "have no trade; they were kept. Check that cash by hand"
+        )
+    }
+
+    private fun withoutTrade(callerId: String): List<Trn> =
+        trnRepository
+            .findByCallerRefProviderAndCallerRefBatch(CallerRef.AUTO_SETTLE, callerId)
+            .filter { it.settlesTrnId == null }
+
+    /** The other trades with [callerId]. One that has its own legs has no claim on any without a trade. */
+    private fun rivals(
+        trade: Trn,
+        callerId: String
+    ): List<Trn> =
+        trnRepository
+            .findByTradeCallerId(callerId)
+            .filter { it.id != trade.id && !trnRepository.existsBySettlesTrnId(it.id) }
+
+    private fun sameOwner(
+        one: Trn,
+        other: Trn
+    ) = one.portfolio.owner.id == other.portfolio.owner.id
+
     private fun unlinked(
         trade: Trn,
-        before: Trn?
+        before: Trn
     ): CashLegs {
         val callerId = trade.callerRef?.callerId ?: return CashLegs()
-        val legs =
-            trnRepository
-                .findByCallerRefProviderAndCallerRefBatch(CallerRef.AUTO_SETTLE, callerId)
-                .filter { it.settlesTrnId == null }
+        val legs = withoutTrade(callerId)
         if (legs.isEmpty()) return CashLegs()
-        // A trade that has its own legs has no claim on these.
-        val rivals =
-            trnRepository
-                .findByTradeCallerId(callerId)
-                .filter { it.id != trade.id && !trnRepository.existsBySettlesTrnId(it.id) }
-        val owner = trade.portfolio.owner.id
-        val owned = legs.filter { it.portfolio.owner.id == owner }
-        val ownRivals = rivals.filter { it.portfolio.owner.id == owner }
+        val rivals = rivals(trade, callerId)
+        val owned = legs.filter { sameOwner(it, trade) }
+        val ownRivals = rivals.filter { sameOwner(it, trade) }
         return when {
             owned.isEmpty() -> CashLegs()
             rivals.isEmpty() -> CashLegs(legs)
@@ -58,21 +84,24 @@ class TradeCashLegs(
         }
     }
 
-    /** The pair among [legs] that has [before]'s terms and no rival's. In doubt when a pair could be of more than one trade. */
+    /**
+     * The pair among [legs] that has [before]'s terms and no rival's. In doubt when a pair could be
+     * of more than one trade.
+     */
     private fun fitting(
         trade: Trn,
-        before: Trn?,
+        before: Trn,
         rivals: List<Trn>,
         legs: List<Trn>
     ): CashLegs {
         val claims =
             legs.groupBy(::LegTerms).values.map { pair ->
-                pair to (rivals + listOfNotNull(before)).filter { isPair(pair) && fits(pair, it) }
+                pair to (rivals + before).filter { isPair(pair) && fits(pair, it) }
             }
-        val own = claims.filter { (_, trades) -> before != null && trades.singleOrNull() === before }
+        val own = claims.filter { (_, trades) -> trades.singleOrNull() === before }
         return when {
             own.size == 1 -> CashLegs(own.single().first)
-            before == null || claims.all { (_, trades) -> trades.size == 1 && own.isEmpty() } -> CashLegs()
+            claims.all { (_, trades) -> trades.size == 1 && own.isEmpty() } -> CashLegs()
             else -> doubtful(trade)
         }
     }

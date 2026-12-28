@@ -3,6 +3,7 @@ package com.beancounter.marketdata.cash
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
@@ -54,6 +55,7 @@ import java.math.BigDecimal
  * amount / date / currency / status (idempotent per parent — never duplicates).
  *
  * When it is not certain whose an older pair is, no pair is posted or deleted and a warning is returned.
+ * A new trade never takes an older pair: it posts its own, with a warning when one has no trade.
  *
  * Debit case where master has never held this cash asset: the transfer is
  * still posted (central funding was opted into) and the master is allowed to
@@ -73,7 +75,7 @@ class CashAutoSettleService(
 ) {
     private val log = LoggerFactory.getLogger(CashAutoSettleService::class.java)
 
-    /** [before] is the trade as it was before this write, or null for a new one; see [TradeCashLegs.of]. */
+    /** [before] is the trade as it was before this write, or null for a new one; see [TradeCashLegs]. */
     fun emitCompensatingTransfer(
         trade: Trn,
         before: Trn?
@@ -101,6 +103,26 @@ class CashAutoSettleService(
                     warnings = listOf("Cash portfolio $masterId not found; auto-settle skipped")
                 )
 
+        val groupBatch = trade.callerRef?.callerId ?: return skipped(trade, "has no caller id")
+        // Reconcile: if a pair already exists for this parent (an edit re-saving
+        // a SETTLED trade), delete it before re-posting so the legs track the
+        // current amount/date/currency — prevents both stale legs and a
+        // duplicated pair (idempotent per parent).
+        val (stale, doubt) = before?.let { tradeCashLegs.of(trade, it) } ?: CashLegs()
+        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
+        val leftBehind = if (before == null) tradeCashLegs.leftBehind(trade) else emptyList()
+        val posted = post(trade, master, cashAsset, groupBatch, stale)
+        return posted.copy(warnings = leftBehind + posted.warnings)
+    }
+
+    /** Posts [trade]'s pair between its portfolio and [master], in place of the [stale] one. */
+    private fun post(
+        trade: Trn,
+        master: Portfolio,
+        cashAsset: Asset,
+        groupBatch: String,
+        stale: List<Trn>
+    ): AutoSettleResult {
         val isDebit = trade.trnType in cashDebitTypes
         val ccy = trade.cashCurrency?.code ?: cashAsset.market.currency.code
 
@@ -116,22 +138,11 @@ class CashAutoSettleService(
             log.warn("auto_settle_overdraw: trade={} master={} ccy={}", trade.id, master.code, ccy)
         }
 
-        val groupBatch =
-            trade.callerRef?.callerId
-                ?: return AutoSettleResult(
-                    warnings = warnings + "Trade ${trade.id} missing callerId; auto-settle skipped"
-                )
         val amount = trade.cashAmount.abs()
 
         val fromPortfolio = if (isDebit) master else trade.portfolio
         val toPortfolio = if (isDebit) trade.portfolio else master
 
-        // Reconcile: if a pair already exists for this parent (an edit re-saving
-        // a SETTLED trade), delete it before re-posting so the legs track the
-        // current amount/date/currency — prevents both stale legs and a
-        // duplicated pair (idempotent per parent).
-        val (stale, doubt) = tradeCashLegs.of(trade, before)
-        if (doubt.isNotEmpty()) return AutoSettleResult(warnings = doubt)
         if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
 
         fun leg(type: TrnType) =

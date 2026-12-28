@@ -246,7 +246,6 @@ class PrivateAssetConfigServiceTest {
                 rentalCurrency = "SGD",
                 monthlyManagementFee = BigDecimal("200"),
                 liquidationPriority = 1,
-                transactionDayOfMonth = 15,
                 creditAccountId = "bank-123"
             )
 
@@ -262,7 +261,6 @@ class PrivateAssetConfigServiceTest {
         assertThat(response.data.rentalCurrency).isEqualTo("SGD")
         assertThat(response.data.monthlyManagementFee).isEqualByComparingTo(BigDecimal("200"))
         assertThat(response.data.liquidationPriority).isEqualTo(1)
-        assertThat(response.data.transactionDayOfMonth).isEqualTo(15)
         assertThat(response.data.creditAccountId).isEqualTo("bank-123")
     }
 

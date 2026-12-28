@@ -37,7 +37,7 @@ class PrivateAssetConfigUpdate(
                     updatedDate = today
                 ).mergeExpenses(request)
                 .mergePropertyFlags(request)
-                .mergeTransactionSettings(request)
+                .mergeCreditAccountAndReturn(request)
                 .mergePensionSettings(request)
                 .mergeCpfSettings(request)
                 .mergeUsUkPolicySettings(request)
@@ -138,11 +138,9 @@ private fun PrivateAssetConfig.mergePropertyFlags(request: PrivateAssetConfigReq
         liquidationPriority = request.liquidationPriority ?: liquidationPriority
     )
 
-private fun PrivateAssetConfig.mergeTransactionSettings(request: PrivateAssetConfigRequest) =
+private fun PrivateAssetConfig.mergeCreditAccountAndReturn(request: PrivateAssetConfigRequest) =
     copy(
-        transactionDayOfMonth = request.transactionDayOfMonth ?: transactionDayOfMonth,
         creditAccountId = request.creditAccountId ?: creditAccountId,
-        autoGenerateTransactions = request.autoGenerateTransactions ?: autoGenerateTransactions,
         expectedReturnRate = request.expectedReturnRate ?: expectedReturnRate
     )
 

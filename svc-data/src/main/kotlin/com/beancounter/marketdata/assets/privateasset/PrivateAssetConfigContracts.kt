@@ -4,7 +4,8 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * Request to create or update a private asset configuration.
+ * Request to create or update a private asset configuration. A field it does not have is ignored: an
+ * older page still sends `transactionDayOfMonth` and `autoGenerateTransactions`.
  */
 data class PrivateAssetConfigRequest(
     // Income settings
@@ -25,10 +26,7 @@ data class PrivateAssetConfigRequest(
     // Planning settings
     val isPrimaryResidence: Boolean? = null,
     val liquidationPriority: Int? = null,
-    // Transaction generation settings
-    val transactionDayOfMonth: Int? = null,
     val creditAccountId: String? = null,
-    val autoGenerateTransactions: Boolean? = null,
     // Pension/Policy payout settings
     val expectedReturnRate: BigDecimal? = null,
     val payoutAge: Int? = null,

@@ -11,6 +11,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.OneToMany
 import jakarta.persistence.Table
+import jakarta.persistence.Transient
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -26,7 +27,6 @@ import java.time.LocalDate
  *
  * Use cases:
  * - Real Estate: rental income, management fees, primary residence flag, liquidation priority
- * - Transaction generation: auto-create monthly income/expense transactions
  * - Could extend for: art/collectibles valuation frequency, insurance policies, etc.
  */
 @Entity
@@ -65,13 +65,8 @@ data class PrivateAssetConfig(
     val isPrimaryResidence: Boolean = false,
     @Column(name = "liquidation_priority")
     val liquidationPriority: Int = 100,
-    // Transaction generation settings
-    @Column(name = "transaction_day_of_month")
-    val transactionDayOfMonth: Int = 1,
     @Column(name = "credit_account_id")
     val creditAccountId: String? = null,
-    @Column(name = "auto_generate_transactions")
-    val autoGenerateTransactions: Boolean = false,
     // Pension/Policy payout settings
     @Column(name = "expected_return_rate", precision = 5, scale = 4)
     val expectedReturnRate: BigDecimal? = null,
@@ -146,6 +141,17 @@ data class PrivateAssetConfig(
     companion object {
         private const val MONTHLY_EXPENSE_SCALE = 4
     }
+
+    /**
+     * Transactions are never generated from this config. These two are only answered, always the same, for a
+     * page that still reads them. The table keeps their columns for the release that is running while
+     * this one is rolled out; they can go in the release after it.
+     */
+    @get:Transient
+    val transactionDayOfMonth: Int get() = 1
+
+    @get:Transient
+    val autoGenerateTransactions: Boolean get() = false
 
     /**
      * A composite asset has sub-accounts (e.g. CPF, ILP).

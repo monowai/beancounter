@@ -212,7 +212,8 @@ class CashTrnTests {
                 buy.tradeAmount
             ).hasFieldOrPropertyWithValue(
                 propCashAmount,
-                BigDecimal("-10000.00")
+                // One of the trade's 5,000 buys half an NZD.
+                BigDecimal("-2500.00")
             ).hasFieldOrPropertyWithValue(
                 "tradeCashRate",
                 buy.tradeCashRate

@@ -7,7 +7,6 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.reverses
 import com.beancounter.common.model.signed
-import com.beancounter.common.utils.MathUtils
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
@@ -16,6 +15,7 @@ import com.beancounter.marketdata.currency.CurrencyService
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * Cash calculation services for a pre-populated TrnInput.
@@ -39,8 +39,11 @@ class CashTrnServices(
         }
 
     companion object {
+        private const val CASH_SCALE = 2
+
         /**
-         * Cash effect of a trade amount at the given trade-to-cash rate: positive for
+         * Cash effect of a trade amount at the given trade-to-cash rate, the cash currency's
+         * price of one unit of the trade currency: positive for
          * types that credit cash, negative for types that debit it, the other way for a
          * reversal, zero otherwise (including an unset rate).
          */
@@ -49,7 +52,10 @@ class CashTrnServices(
             tradeAmount: BigDecimal,
             tradeCashRate: BigDecimal
         ): BigDecimal =
-            trnType.signed(MathUtils.divide(tradeAmount, tradeCashRate), isReversal = trnType.reverses(tradeAmount))
+            trnType.signed(
+                tradeAmount.multiply(tradeCashRate).setScale(CASH_SCALE, RoundingMode.HALF_UP),
+                isReversal = trnType.reverses(tradeAmount)
+            )
     }
 
     /**

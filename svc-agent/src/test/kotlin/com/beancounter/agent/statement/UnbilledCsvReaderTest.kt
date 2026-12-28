@@ -255,15 +255,17 @@ class UnbilledCsvReaderTest {
         listOf("Date,Description,Amount,", "Date,Description,Amount").forEach {
             assertThat(shown("$it\n$rows")).contains("CAFE").doesNotContain("EXAMPLE")
         }
+        assertThat(shown("13/01/2026,KFC,4.50,JO EXAMPLE\n14/01/2026,BP,8.00,\n15/01/2026,BP,8.00,JO EXAMPLE\n"))
+            .doesNotContain("EXAMPLE")
         assertThat(shown("13/01/2026,KFC,4.50,JO EXAMPLE\n14/01/2026,BP,8.00,JO EXAMPLE\n"))
             .doesNotContain("EXAMPLE")
     }
 
     @Test
     fun `should not take words that only contain a column's name for one`() {
-        val line = "JO CANDIDATE,UPDATED BY AL,SAMPLE\n"
-
-        assertThat(shown(line + "13/01/2026,CAFE,4.50\n")).doesNotContain("CANDIDATE", "UPDATED")
+        listOf("JO CANDIDATE,UPDATED BY AL,SAMPLE\n", "Dr Jo Candidate,10 Sample Dr,Sample Card\n").forEach {
+            assertThat(shown(it + "13/01/2026,CAFE,4.50\n")).doesNotContainIgnoringCase("CANDIDATE", "SAMPLE")
+        }
     }
 
     @Test

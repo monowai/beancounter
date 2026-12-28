@@ -64,6 +64,7 @@ internal object CsvQuestion {
         val repeated =
             csv.rows.size > 1 && csv.rows
                 .map { it[index] }
+                .filter(String::isNotEmpty)
                 .distinct()
                 .size == 1
         return words > 0 &&

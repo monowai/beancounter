@@ -44,7 +44,7 @@ interface MarketDataPriceProvider {
 
     /**
      * `true` when this provider persists rows whose `close` is already
-     * split- and dividend-adjusted (e.g. EODHD via `adjusted_close`,
+     * split-adjusted (e.g. EODHD by its own list of splits,
      * Alpha `TIME_SERIES_DAILY_ADJUSTED`). Drives [SplitAdjuster] to
      * skip dividing rows from this source so the read path doesn't
      * double-adjust on top of provider-side adjustment.

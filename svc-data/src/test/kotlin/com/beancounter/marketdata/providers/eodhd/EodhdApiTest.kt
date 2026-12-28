@@ -30,6 +30,7 @@ import org.junit.jupiter.api.extension.RegisterExtension
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.cache.CacheManager
 import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -50,6 +51,9 @@ internal class EodhdApiTest {
     private lateinit var jwtDecoder: JwtDecoder
 
     @Autowired
+    private lateinit var cacheManager: CacheManager
+
+    @Autowired
     private lateinit var eodhdPriceService: EodhdPriceService
 
     @Autowired
@@ -60,7 +64,10 @@ internal class EodhdApiTest {
     // stubs that would otherwise carry over and turn the per-symbol 404 test
     // into a bulk-path test.
     @AfterEach
-    fun resetWireMock() = WireMock.reset()
+    fun resetWireMock() {
+        WireMock.reset()
+        cacheManager.getCache("eodhd.asset.split")?.clear()
+    }
 
     @Test
     fun `returns priced market data for a US symbol`() {
@@ -254,25 +261,29 @@ internal class EodhdApiTest {
     }
 
     @Test
-    fun `maps adjusted_close to MarketData close so historical prices are split-adjusted`() {
-        // EODHD's `/api/eod` ships both `close` (raw) and `adjusted_close` (split- and dividend-
-        // adjusted). Beancounter stores MarketData.close as the *adjusted* price so historical
-        // series remain comparable across splits. Regression: previously the adapter copied
-        // `close` (raw), so pre-split prices showed as N× higher than current quotes, breaking
-        // TWR / wealth charts after any split event.
+    fun `should adjust the close for the splits after it, and not for dividends`() {
+        // 499.23 on the last day before a 4-for-1 split. EODHD's own adjusted close, 121.40, also takes
+        // off the dividends paid since, which growth counts when they are paid.
+        stubEod("AAPL.US", "mock/eodhd/AAPL-US-split.json")
+        stubSplits(
+            """[{"date":"2014-06-09","split":"7.000000/1.000000"},{"date":"2020-08-31","split":"4.000000/1.000000"}]"""
+        )
+
+        val priced = eodhdPriceService.getMarketData(PriceRequest("2020-08-28", listOf(PriceAsset(AAPL))))
+        val backFilled = eodhdPriceService.backFill(AAPL).data
+
+        assertThat(priced.map { it.close } + backFilled.map { it.close })
+            .hasSize(2)
+            .allSatisfy { assertThat(it).isEqualByComparingTo("124.8075") }
+    }
+
+    @Test
+    fun `should leave out a price whose splits cannot be read`() {
         stubEod("AAPL.US", "mock/eodhd/AAPL-US-split.json")
 
-        val result =
-            eodhdPriceService.getMarketData(
-                PriceRequest(
-                    "2020-08-31",
-                    listOf(PriceAsset(AAPL))
-                )
-            )
+        val priced = eodhdPriceService.getMarketData(PriceRequest("2020-08-28", listOf(PriceAsset(AAPL))))
 
-        assertThat(result).hasSize(1)
-        // Fixture mirrors AAPL's 4-for-1 split on 2020-08-31: close=499.23, adjusted=124.81.
-        assertThat(result.first().close).isEqualByComparingTo(BigDecimal("124.81"))
+        assertThat(priced).isEmpty()
     }
 
     @Test
@@ -508,6 +519,17 @@ internal class EodhdApiTest {
                         .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                         .withBody(body)
                         .withStatus(status)
+                )
+        )
+    }
+
+    private fun stubSplits(body: String) {
+        wireMock.stubFor(
+            get(urlPathEqualTo("/api/splits/AAPL.US"))
+                .willReturn(
+                    aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(body)
                 )
         )
     }

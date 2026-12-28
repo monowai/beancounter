@@ -62,10 +62,8 @@ object SplitAdjuster {
 
         return prices.mapIndexed { index, p ->
             val factor = factorAfter(splits, p.priceDate)
-            // `shipsAdjustedClose()` providers (e.g. EODHD post-#875) persist
-            // `MarketData.close = adjusted_close` but leave `open/high/low` on
-            // the raw basis (the EODHD response carries no adjusted variants
-            // of those fields). `close` has a factor of its own so the
+            // `shipsAdjustedClose()` providers (e.g. EODHD) persist a split-adjusted
+            // close but leave `open/high/low` on the raw basis. `close` has a factor of its own so the
             // adjusted figure isn't divided again; keep dividing `open/high/
             // low/previousClose` so the row lands fully on one basis.
             val closeFactor = closeFactors[index]

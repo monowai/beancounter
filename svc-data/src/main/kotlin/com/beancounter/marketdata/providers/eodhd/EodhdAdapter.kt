@@ -3,9 +3,11 @@ package com.beancounter.marketdata.providers.eodhd
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.providers.eodhd.model.EodhdPrice
+import com.beancounter.marketdata.providers.eodhd.model.EodhdSplit
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -22,7 +24,8 @@ class EodhdAdapter {
     fun toMarketData(
         asset: Asset,
         priceDate: LocalDate,
-        rows: List<EodhdPrice>
+        rows: List<EodhdPrice>,
+        splits: List<EodhdSplit> = emptyList()
     ): List<MarketData> {
         if (rows.isEmpty()) {
             log.trace("{} - no EODHD rows for {}", asset.code, priceDate)
@@ -30,13 +33,14 @@ class EodhdAdapter {
         }
         return rows.map { row ->
             // EODHD ships both `close` (raw) and `adjusted_close` (split- and dividend-adjusted).
-            // Use the adjusted figure so historical series stay comparable across splits — raw
-            // close would leave pre-split prices N× higher than current quotes and break TWR.
+            // Growth counts a dividend when it is paid, so the close must not have it too, and a raw
+            // close would leave pre-split prices N× higher than current quotes: the raw close is
+            // taken to today's shares by the splits after it.
             MarketData(
                 asset = asset,
                 priceDate = row.date,
                 open = row.open,
-                close = row.adjustedClose,
+                close = row.closeOnLatestShares(splits),
                 source = EodhdPriceService.ID
             ).also {
                 it.high = row.high
@@ -46,6 +50,13 @@ class EodhdAdapter {
                 it.volume = row.volume.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             }
         }
+    }
+
+    private fun EodhdPrice.closeOnLatestShares(splits: List<EodhdSplit>): BigDecimal {
+        val later = splits.filter { it.date.isAfter(date) }
+        if (later.isEmpty()) return close
+        val shares = later.map { it.factor() }.reduce(BigDecimal::multiply)
+        return close.divide(shares, CLOSE_SCALE, RoundingMode.HALF_UP)
     }
 
     private fun zeroPrice(
@@ -60,5 +71,9 @@ class EodhdAdapter {
             )
         md.close = BigDecimal.ZERO
         return md
+    }
+
+    private companion object {
+        const val CLOSE_SCALE = 6
     }
 }

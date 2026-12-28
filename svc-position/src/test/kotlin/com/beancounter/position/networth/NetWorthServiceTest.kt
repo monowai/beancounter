@@ -230,6 +230,21 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should count the outside balance of an account a portfolio states at zero`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "1000")
+        val empty = position(TestHelpers.createTestAsset("cpf-empty"), portfolio, "SGD", marketValue = "0")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "1000", empty), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(
+            listOf(config("cpf-empty", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("4167"))))
+        )
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(result.standaloneCompositeValue).isEqualByComparingTo("4167")
+        assertThat(result.totalValue).isEqualByComparingTo("5167")
+    }
+
+    @Test
     fun `should report healthcare reserve without adding it to total value`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "363000")
         val positions = positions(portfolio, "SGD", totalMarketValue = "363000")

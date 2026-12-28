@@ -44,8 +44,19 @@ fun Iterable<Position>.knownIn(view: Position.In): KnownPart<Position> =
         parts = filter { it.moneyValues.containsKey(view) },
         value = { it.getMoneyValues(view).marketValue },
         leftOut = LeftOut::of,
-        isHeld = { it.quantityValues.hasPosition() || it.getMoneyValues(view).marketValue?.signum() != 0 }
+        isHeld = { it.isHeldIn(view) }
     )
+
+/** Whether this holds anything: one stated at zero, or sold out of, is no more than history. */
+private fun Position.isHeldIn(view: Position.In): Boolean =
+    quantityValues.hasPosition() || moneyValues[view]?.marketValue?.signum() != 0
+
+/** The ids of the assets held: what is kept outside these positions of any other asset is not in them yet. */
+fun Positions.heldAssetIds(view: Position.In): Set<String> =
+    positions.values
+        .filter { it.isHeldIn(view) }
+        .map { it.asset.id }
+        .toSet()
 
 /** What these parts of holdings, each with its value, come to. */
 fun Iterable<Pair<Position, BigDecimal?>>.known(): KnownPart<Pair<Position, BigDecimal?>> =

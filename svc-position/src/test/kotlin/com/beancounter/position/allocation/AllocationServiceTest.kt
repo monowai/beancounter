@@ -238,6 +238,13 @@ class AllocationServiceTest {
         assertThat(data.cashAllocation).isEqualByComparingTo("-25")
     }
 
+    @Test
+    fun `should not name an account stated at zero as held`() {
+        val data = allocationService.calculateAllocation(sharesAnd(cash = "0"))
+
+        assertThat(data.heldAssetIds).containsExactly("AAA")
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["-1000", "-1500"])
     fun `should show values but no percentages when they add up to nothing or less`(overdrawn: String) {

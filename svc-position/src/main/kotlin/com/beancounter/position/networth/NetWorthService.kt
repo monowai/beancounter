@@ -16,6 +16,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
+import com.beancounter.common.model.heldAssetIds
 import com.beancounter.common.model.known
 import com.beancounter.common.model.knownIn
 import com.beancounter.common.model.merged
@@ -74,11 +75,7 @@ class NetWorthService(
     ): NetWorth {
         val target = currency.trim().uppercase()
         val positions = aggregated(portfolios, asAt, target, live)
-        val heldAssetIds =
-            positions.positions.values
-                .map { it.asset.id }
-                .toSet()
-        val composite = CompositeTotals.of(assetConfigClient.findAll(), heldAssetIds)
+        val composite = CompositeTotals.of(assetConfigClient.findAll(), positions.heldAssetIds(Position.In.PORTFOLIO))
 
         val sourceCurrencies =
             buildSet {

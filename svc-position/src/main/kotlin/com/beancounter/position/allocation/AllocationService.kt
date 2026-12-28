@@ -12,6 +12,7 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.heldAssetIds
 import com.beancounter.common.model.known
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
@@ -81,11 +82,6 @@ class AllocationService(
         val equityAllocation = sumCategoryPercentage(categoryBreakdown, EQUITY_CATEGORIES).takeIf { hasShares }
         val housingAllocation = sumCategoryPercentage(categoryBreakdown, HOUSING_CATEGORIES).takeIf { hasShares }
 
-        val heldAssetIds =
-            positions.positions.values
-                .map { it.asset.id }
-                .toSet()
-
         val split = compositeSplit(positions, valueIn)
 
         return AllocationData(
@@ -95,7 +91,7 @@ class AllocationService(
             totalValue = totalValue?.setScale(2, RoundingMode.HALF_UP),
             currency = currency,
             categoryBreakdown = categoryBreakdown,
-            heldAssetIds = heldAssetIds,
+            heldAssetIds = positions.heldAssetIds(valueIn),
             compositeLiquid = split.liquid?.setScale(2, RoundingMode.HALF_UP),
             compositeNonLiquid = split.nonLiquid?.setScale(2, RoundingMode.HALF_UP),
             heldWrapperValue = split.wrapper?.setScale(2, RoundingMode.HALF_UP),

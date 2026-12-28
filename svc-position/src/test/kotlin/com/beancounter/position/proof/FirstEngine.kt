@@ -21,6 +21,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.MathUtils.Companion.toMoney
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
@@ -53,7 +54,6 @@ import com.beancounter.position.performance.TwrBoundary
 import org.mockito.kotlin.mock
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -151,23 +151,26 @@ class FirstEngine {
                 )
         }
 
+    /** Valued on every date production values a portfolio on, and reported on those the history asks for. */
     private fun growth(terms: Terms): List<Map<String, Any?>> {
-        if (terms.valuationDates.isEmpty()) return emptyList()
+        val asked = terms.chartDates
+        if (asked.isEmpty()) return emptyList()
+        val dates = (replayer.valuationDates(terms.trns, asked.first(), asked.last()) + asked).distinct().sorted()
         val snapshots =
             replayer.replay(
                 terms.portfolio,
                 terms.trns,
-                terms.valuationDates,
-                HistoricalPrices(BulkPriceResponse(terms.pricesByDate), terms.ratesByDate, boundary)
+                dates,
+                HistoricalPrices(BulkPriceResponse(terms.pricesOn(dates)), terms.ratesByDate, boundary)
             )
         val series =
             twrCalculator.calculateSeries(
                 snapshots.map { it.toValuation() }
             )
-        return snapshots.mapIndexed { index, snapshot ->
+        return snapshots.zip(series).filter { (snapshot, _) -> snapshot.valuationDate in asked }.map { (snapshot, growth) ->
             mapOf(
                 "date" to snapshot.valuationDate.toString(),
-                "growthOf1000" to series[index]?.money(),
+                "growthOf1000" to growth?.money(),
                 "marketValue" to snapshot.marketValue.money(),
                 "externalFlow" to snapshot.externalCashFlow.money()
             )
@@ -177,7 +180,7 @@ class FirstEngine {
 
 private const val CASH = "CASH"
 
-private fun BigDecimal.money(): String = setScale(2, RoundingMode.HALF_UP).toPlainString()
+private fun BigDecimal.money(): String = toMoney(this).toPlainString()
 
 private fun JsonNode.decimal(field: String): BigDecimal? = this[field]?.takeUnless { it.isNull }?.let { BigDecimal(it.asString()) }
 
@@ -206,12 +209,16 @@ private class Terms(
 
     val trns: List<Trn> = history["trns"].values().map { trn(it) }
 
-    val valuationDates: List<LocalDate> = history["series"].orEmpty().map { LocalDate.parse(it["date"].asString()) }
+    val chartDates: List<LocalDate> = history["series"].orEmpty().map { LocalDate.parse(it["date"].asString()) }
 
-    val pricesByDate: Map<String, Collection<MarketData>> =
-        history["series"].orEmpty().associate { day ->
-            val date = day["date"].asString()
-            date to day.decimals("prices").map { (code, close) -> marketData(asset(code), LocalDate.parse(date), close) }
+    private val chartPrices: Map<LocalDate, Map<String, BigDecimal>> =
+        history["series"].orEmpty().associate { LocalDate.parse(it["date"].asString()) to it.decimals("prices") }
+
+    /** Prices for each of [dates]. A date the history gives none for has the last ones before it, as bc-data does. */
+    fun pricesOn(dates: List<LocalDate>): Map<String, Collection<MarketData>> =
+        dates.associate { date ->
+            val priced = chartDates.last { it <= date }
+            date.toString() to chartPrices.getValue(priced).map { (code, close) -> marketData(asset(code), date, close) }
         }
 
     val ratesByDate: Map<String, FxPairResults> =

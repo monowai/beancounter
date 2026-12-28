@@ -514,7 +514,7 @@ class AccountStatementTest {
     }
 
     @Test
-    fun `should not take the balance of another asset for the account's`() {
+    fun `should let go of the account when an expense becomes the balance of another asset`() {
         val holder = Holder("ast-other")
         holder.entry(TrnType.DEPOSIT, "1000", day(20))
         val paidFromBank = holder.entry(TrnType.EXPENSE, "300", day(5), asset = holder.cpf)
@@ -528,8 +528,13 @@ class AccountStatementTest {
                 tradeDate = day(5),
                 status = TrnStatus.SETTLED
             )
-        trnService.patch(holder.portfolio, paidFromBank, edited)
+        val saved =
+            trnService
+                .patch(holder.portfolio, paidFromBank, edited)
+                .data.trns
+                .single()
 
+        assertThat(listOf(saved.cashAssetId, saved.cashCurrencyCode)).containsOnlyNulls()
         val balance = holder.preview(line("1", "25.00", day(6))).path("balance")
 
         assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("1000")

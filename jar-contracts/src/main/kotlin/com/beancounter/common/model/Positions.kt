@@ -198,18 +198,18 @@ class Positions(
         val isOpening = hasZeroQuantity && TrnType.isPositionBuilding(trn.trnType)
         val soldOutBefore = position.dateValues.closed != null || position.quantityValues.sold.signum() != 0
 
-        // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
-        // splits and dividends stay on the trade date.
-        if (firstTrade || isOpening) {
-            position.dateValues.opened = trn.costPaidOn
-        }
-
         // Re-entry after a complete sell-out starts a new investment cycle. The position's
         // IRR covers only the new cycle; the closed cycles are kept for the lifetime IRR.
         // Money that moved before any units were held belongs to the first cycle.
         // Note: firstTransaction is NOT reset - it tracks the very first transaction ever for this asset
         if (isOpening && soldOutBefore) {
             position.startNewCycle()
+        }
+
+        // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
+        // splits and dividends stay on the trade date.
+        if (firstTrade || isOpening) {
+            position.dateValues.opened = trn.costPaidOn
         }
 
         return position

@@ -191,10 +191,11 @@ fun Trn.cashRateFor(
 fun Trn.rateInto(
     pool: Position.In,
     values: MoneyValues
-): BigDecimal? = if (pool == Position.In.TRADE) holdingRate(values.currency.code) else rateFor(pool)
+): BigDecimal? = if (pool == Position.In.TRADE) rateIntoCurrency(values.currency.code) else rateFor(pool)
 
-private fun Trn.holdingRate(holdingCurrency: String): BigDecimal? =
-    when (holdingCurrency) {
+/** The rate from trade currency into [currencyCode] this trn holds; null when it holds none. */
+fun Trn.rateIntoCurrency(currencyCode: String): BigDecimal? =
+    when (currencyCode) {
         tradeCurrency.code -> BigDecimal.ONE
         portfolio.base.code -> tradeBaseRate
         portfolio.currency.code -> tradePortfolioRate
@@ -203,4 +204,4 @@ private fun Trn.holdingRate(holdingCurrency: String): BigDecimal? =
 
 /** Whether the holding's currency is one that no rate stored on this trn reaches. */
 val Trn.needsHoldingRate: Boolean
-    get() = returned?.signum() != 0 && holdingRate(Positions.holdingCurrency(this).code) == null
+    get() = returned?.signum() != 0 && rateIntoCurrency(Positions.holdingCurrency(this).code) == null

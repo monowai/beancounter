@@ -65,6 +65,6 @@ class PooledReturns(
         holdings: List<Position>,
         view: Position.In
     ) = PeriodicCashFlows().apply {
-        holdings.forEach { addConverted(it.cashFlowsIn(view).lifetime(), BigDecimal.ONE) }
+        holdings.forEach { add(it.cashFlowsIn(view).lifetime()) }
     }
 }

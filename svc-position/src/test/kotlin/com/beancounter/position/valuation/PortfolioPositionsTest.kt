@@ -12,6 +12,7 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.holdings.PositionService
 import com.beancounter.position.networth.FlowsOnDay
 import com.beancounter.position.utils.TestHelpers
@@ -31,7 +32,14 @@ class PortfolioPositionsTest {
     private val positionService: PositionService = mock()
     private val earmarkService: EarmarkService = mock()
     private val portfolioPositions =
-        PortfolioPositions(trnService, positionService, earmarkService, mock<TokenService>(), FlowsOnDay(DateUtils()))
+        PortfolioPositions(
+            trnService,
+            positionService,
+            earmarkService,
+            mock<TokenService>(),
+            FlowsOnDay(DateUtils()),
+            TradeDayRates(mock(), mock())
+        )
     private val portfolios: List<Portfolio> = (1..PORTFOLIOS).map { TestHelpers.createTestPortfolio("pf-$it") }
 
     init {
@@ -49,7 +57,7 @@ class PortfolioPositionsTest {
             TrnResponse(emptyList())
         }
 
-        portfolioPositions.each(portfolios, DateUtils.TODAY)
+        portfolioPositions.each(portfolios, DateUtils.TODAY, portfolios.first())
 
         assertThat(peak.get()).isGreaterThan(1).isLessThanOrEqualTo(PortfolioPositions.READ_CONCURRENCY)
     }
@@ -73,7 +81,7 @@ class PortfolioPositionsTest {
         logger.addAppender(appender)
         val thrown =
             try {
-                catchThrowable { portfolioPositions.each(portfolios, DateUtils.TODAY) }
+                catchThrowable { portfolioPositions.each(portfolios, DateUtils.TODAY, portfolios.first()) }
             } finally {
                 logger.detachAppender(appender)
             }

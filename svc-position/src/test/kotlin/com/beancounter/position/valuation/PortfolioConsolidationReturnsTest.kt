@@ -2,6 +2,7 @@ package com.beancounter.position.valuation
 
 import com.beancounter.client.FxService
 import com.beancounter.client.services.StaticService
+import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.model.Asset
@@ -21,6 +22,8 @@ import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
+import com.beancounter.position.accumulation.SellBehaviour
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -31,54 +34,66 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * Summed portfolios report cost and cash flows in the reporting currency, at the rate of each
- * trade's day wherever the source portfolio already holds them in it.
+ * Summed portfolios report cost and cash flows in the reporting currency, at the rate of each trade's
+ * day, and their cash flows from the day the holding they have together opened.
  */
 class PortfolioConsolidationReturnsTest {
+    private val gbp = Currency("GBP")
     private val bought = LocalDate.of(2024, 1, 2)
     private val asset = Asset("US-1", id = "US-1", market = Market("US", currencyId = "USD"))
-    private val spot =
-        mapOf(
-            IsoCurrencyPair("SGD", "USD") to FxRate(SGD, USD, BigDecimal("0.80"), bought),
-            IsoCurrencyPair("SGD", "NZD") to FxRate(SGD, NZD, BigDecimal("1.30"), bought),
-            IsoCurrencyPair("SGD", "GBP") to FxRate(SGD, Currency("GBP"), BigDecimal("0.60"), bought)
-        )
 
     // USD 1,000 bought when it cost SGD 1,400 and, in the owner's base, NZD 1,500.
     private val source = Portfolio("P", currency = SGD, base = NZD)
+    private val buy =
+        Trn(
+            trnType = TrnType.BUY,
+            asset = asset,
+            quantity = BigDecimal.TEN,
+            tradeDate = bought,
+            tradeAmount = BigDecimal("1000"),
+            tradePortfolioRate = BigDecimal("1.40"),
+            tradeBaseRate = BigDecimal("1.50"),
+            portfolio = source
+        )
+    private val expense =
+        buy.copy(trnType = TrnType.EXPENSE, tradeDate = bought.plusDays(1), tradeAmount = BigDecimal("20"))
 
-    private fun consolidated(target: Currency): Position {
-        val trn =
-            Trn(
-                trnType = TrnType.BUY,
-                asset = asset,
-                quantity = BigDecimal.TEN,
-                tradeDate = bought,
-                tradeAmount = BigDecimal("1000"),
-                tradePortfolioRate = BigDecimal("1.40"),
-                tradeBaseRate = BigDecimal("1.50"),
-                portfolio = source
-            )
-        val expense =
-            trn.copy(
-                trnType = TrnType.EXPENSE,
-                tradeDate = bought.plusDays(1),
-                tradeAmount = BigDecimal("20")
-            )
-        val positions = Positions(source)
-        val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), ExpenseBehaviour())))
-        listOf(trn, expense).forEach { accumulator.accumulate(it, positions) }
+    /** USD 1 buys GBP 0.80 on the day of the purchase and 0.75 the day after; no later day has a rate. */
+    private val rates = mapOf(bought to "0.80", expense.tradeDate to "0.75")
+    private val fxService =
+        mock<FxService> {
+            on { getRates(any(), any()) } doReturn FxResponse(FxPairResults())
+            on { getBulkRates(any(), any()) } doReturn
+                BulkFxResponse(
+                    rates.entries.associate { (date, rate) ->
+                        "$date" to
+                            FxPairResults(
+                                mapOf(IsoCurrencyPair("USD", "GBP") to FxRate(USD, gbp, BigDecimal(rate), date))
+                            )
+                    }
+                )
+        }
+    private val accumulator =
+        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ExpenseBehaviour())))
+
+    private fun consolidated(
+        target: Currency,
+        vararg perPortfolio: List<Trn> = arrayOf(listOf(buy, expense))
+    ): Position {
         val consolidation =
-            PortfolioConsolidation(
-                mock<FxService> { on { getRates(any(), any()) } doReturn FxResponse(FxPairResults(spot)) },
-                mock { on { bearerToken } doReturn "token" },
-                mock<StaticService> { on { getCurrency(target.code) } doReturn target }
+            PortfolioConsolidation(mock<StaticService> { on { getCurrency(target.code) } doReturn target })
+        val context =
+            consolidation.context(
+                AggregateValuationRequest(listOf(source), value = false, targetCurrencyCode = target.code)
             )
-        return consolidation
-            .consolidate(
-                AggregateValuationRequest(listOf(source), value = false, targetCurrencyCode = target.code),
-                listOf(source to positions)
-            ).getOrThrow(asset)
+        val tradeDayRates = TradeDayRates(fxService, mock { on { bearerToken } doReturn "token" })
+        val accumulated =
+            perPortfolio.map { trns ->
+                val positions = Positions(context)
+                tradeDayRates.restate(trns, context).forEach { accumulator.accumulate(it, positions) }
+                source to positions
+            }
+        return consolidation.consolidate(context, accumulated).getOrThrow(asset)
     }
 
     private fun Position.portfolioView() =
@@ -101,18 +116,71 @@ class PortfolioConsolidationReturnsTest {
     }
 
     @Test
-    fun `should convert cost and cash flow alike when no view is in the reporting currency`() {
-        val (cost, flow) = consolidated(Currency("GBP")).portfolioView()
+    fun `should report in another currency at the market's rate of the trade's day`() {
+        val holding = consolidated(gbp)
+        val (cost, flow) = holding.portfolioView()
 
-        assertThat(cost).isEqualByComparingTo("840")
-        assertThat(flow).isEqualTo(CashFlow(-840.0, bought))
+        assertThat(cost).isEqualByComparingTo("800")
+        assertThat(flow).isEqualTo(CashFlow(-800.0, bought))
+        assertThat(holding.getMoneyValues(Position.In.PORTFOLIO).expenses).isEqualByComparingTo("15")
+        assertThat(holding.getMoneyValues(Position.In.TRADE).costBasis).isEqualByComparingTo("1000")
+        assertThat(holding.getMoneyValues(Position.In.BASE).costBasis).isEqualByComparingTo("1500")
+    }
+
+    @Test
+    fun `should not know the cost in a currency that has no rate for the trade's day`() {
+        val holding = consolidated(gbp, listOf(buy.copy(tradeDate = bought.plusYears(1))))
+
+        assertThat(holding.getMoneyValues(Position.In.PORTFOLIO).costBasis).isNull()
+        assertThat(holding.cashFlowsIn(Position.In.PORTFOLIO).isKnown).isFalse()
+        assertThat(holding.getMoneyValues(Position.In.TRADE).costBasis).isEqualByComparingTo("1000")
     }
 
     @Test
     fun `should add up what holding it cost at the rate of the day it was paid`() {
         assertThat(consolidated(NZD).getMoneyValues(Position.In.PORTFOLIO).expenses).isEqualByComparingTo("30")
-        assertThat(
-            consolidated(Currency("GBP")).getMoneyValues(Position.In.PORTFOLIO).expenses
-        ).isEqualByComparingTo("16.8")
     }
+
+    @Test
+    fun `should keep what one portfolio sold out of while another held on`() {
+        val soldAndRebought =
+            listOf(
+                buy,
+                sell(bought.plusDays(5)),
+                buy.copy(tradeDate = bought.plusDays(9))
+            )
+
+        val flows = consolidated(USD, soldAndRebought, listOf(buy)).cashFlowsIn(Position.In.TRADE)
+
+        assertThat(flows.cashFlows).hasSize(4)
+        assertThat(flows.closedCycles).isEmpty()
+    }
+
+    @Test
+    fun `should leave out what every portfolio had sold before it was bought again`() {
+        val soldOut = listOf(buy, sell(bought.plusDays(5)))
+        val boughtLater = listOf(buy.copy(tradeDate = bought.plusDays(9)))
+
+        val holding = consolidated(USD, soldOut, boughtLater)
+
+        assertThat(holding.dateValues.opened).isEqualTo(bought.plusDays(9))
+        assertThat(holding.cashFlowsIn(Position.In.TRADE).cashFlows).containsExactly(
+            CashFlow(-1000.0, bought.plusDays(9))
+        )
+        assertThat(holding.cashFlowsIn(Position.In.TRADE).closedCycles).hasSize(2)
+    }
+
+    @Test
+    fun `should start again with what is bought on the day everything was sold`() {
+        val sold = bought.plusDays(5)
+
+        val flows =
+            consolidated(USD, listOf(buy, sell(sold), buy.copy(tradeDate = sold))).cashFlowsIn(Position.In.TRADE)
+
+        assertThat(flows.cashFlows).containsExactly(CashFlow(-1000.0, sold))
+        assertThat(flows.closedCycles).containsExactly(CashFlow(-1000.0, bought), CashFlow(1200.0, sold))
+    }
+
+    private fun sell(date: LocalDate) =
+        buy.copy(trnType = TrnType.SELL, tradeDate = date, tradeAmount = BigDecimal("1200"))
 }

@@ -15,6 +15,9 @@ class PeriodicCashFlows {
     /** Cash flows of the cycles that ended in a sell-out, kept for the lifetime IRR. */
     val closedCycles: MutableList<CashFlow> = mutableListOf()
 
+    /** Where each closed cycle ends in [closedCycles]. */
+    private val cycleEnds = mutableListOf<Int>()
+
     /** False when the amount of a flow in the current cycle is not known: there is no return to work out. */
     var isKnown: Boolean = true
         private set
@@ -43,21 +46,22 @@ class PeriodicCashFlows {
         }
     }
 
-    /** Adds [source]'s flows, those of closed cycles as such, at [rate] and dated as they were. */
-    fun addConverted(
+    /**
+     * Adds [source]'s flows, dated as they were, its first [closed] cycles as closed ones. Once flows
+     * change cycle, which one an amount that is not known belongs to is not known either.
+     */
+    fun add(
         source: PeriodicCashFlows,
-        rate: BigDecimal?
+        closed: Int = source.cycleEnds.size
     ) {
-        val closed = source.closedCycles.at(rate)
-        val current = source.cashFlows.at(rate)
-        addAll(current.orEmpty())
-        closedCycles.addAll(closed.orEmpty())
-        isKnown = isKnown && source.isKnown && current != null
-        closedCyclesKnown = closedCyclesKnown && source.closedCyclesKnown && closed != null
+        val flows = source.closedCycles + source.cashFlows
+        val end = if (closed > source.cycleEnds.size) flows.size else source.cycleEnds.getOrElse(closed - 1) { 0 }
+        closedCycles.addAll(flows.take(end))
+        cashFlows.addAll(flows.drop(end))
+        val sameCycles = closed == source.cycleEnds.size
+        isKnown = isKnown && source.isKnown && (sameCycles || source.closedCyclesKnown)
+        closedCyclesKnown = closedCyclesKnown && source.closedCyclesKnown && (sameCycles || source.isKnown)
     }
-
-    private fun List<CashFlow>.at(rate: BigDecimal?): List<CashFlow>? =
-        if (isEmpty()) this else rate?.toDouble()?.let { by -> map { it.copy(amount = it.amount * by) } }
 
     /**
      * Add a terminal cash flow for valuation purposes.
@@ -108,6 +112,7 @@ class PeriodicCashFlows {
     /** Close the current cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() {
         closedCycles.addAll(cashFlows)
+        cycleEnds.add(closedCycles.size)
         cashFlows.clear()
         closedCyclesKnown = closedCyclesKnown && isKnown
         isKnown = true

@@ -21,6 +21,7 @@ import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import com.beancounter.position.allocation.AllocationService
@@ -219,9 +220,10 @@ class PortfoliosEngine {
                 PositionService(accumulator, HoldingRates(served.fx, tokenService)),
                 EarmarkService(served.trns),
                 tokenService,
-                FlowsOnDay(today)
+                FlowsOnDay(today),
+                TradeDayRates(served.fx, tokenService)
             ),
-            PortfolioConsolidation(served.fx, tokenService, served.static),
+            PortfolioConsolidation(served.static),
             MarketValueUpdateProducer(streamBridge, today),
             tokenService,
             cacheTtlSeconds = 0

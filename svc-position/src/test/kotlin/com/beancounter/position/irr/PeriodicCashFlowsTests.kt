@@ -42,7 +42,7 @@ class PeriodicCashFlowsTests {
         val day = LocalDate.of(2024, 3, 1)
         val bought = PeriodicCashFlows().apply { cashFlows.addAll(listOf(CashFlow(20.0, day), CashFlow(-17.42, day))) }
 
-        val pooled = PeriodicCashFlows().apply { addConverted(bought, BigDecimal.ONE) }
+        val pooled = PeriodicCashFlows().apply { add(bought) }
 
         assertThat(IrrCalculator(dateUtils = DateUtils()).calculate(pooled))
             .isCloseTo(0.148106, Offset.offset(0.000001))

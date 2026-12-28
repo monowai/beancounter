@@ -4,6 +4,7 @@ import com.beancounter.auth.TokenService
 import com.beancounter.client.FxService
 import com.beancounter.client.services.StaticService
 import com.beancounter.client.services.TrnService
+import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PositionResponse
@@ -28,6 +29,7 @@ import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.holdings.PositionService
 import com.beancounter.position.marketvalue.PositionValuationService
@@ -117,6 +119,11 @@ class ValuationServiceTest {
             .lenient()
             .`when`(fxRateService.getRates(any(), any()))
             .thenReturn(FxResponse())
+        // Nothing stored: a trade's day is read on its own.
+        Mockito
+            .lenient()
+            .`when`(fxRateService.getBulkRates(any(), any()))
+            .thenReturn(BulkFxResponse())
 
         Mockito
             .lenient()
@@ -806,16 +813,11 @@ class ValuationServiceTest {
         whenever(trnService.query(any<Portfolio>(), any<String>()))
             .thenReturn(TrnResponse(listOf(trn)))
 
-        val held =
-            Positions(usdPortfolio).apply {
-                add(
-                    Position(asset, usdPortfolio).apply {
-                        quantityValues = QuantityValues(purchased = BigDecimal("10"))
-                    }
-                )
-            }
-        whenever(positionService.build(any(), any()))
-            .thenReturn(PositionResponse(held))
+        whenever(positionService.build(any(), any())).thenAnswer {
+            val view = it.getArgument<Portfolio>(0)
+            val held = Position(asset, view).apply { quantityValues = QuantityValues(purchased = BigDecimal("10")) }
+            PositionResponse(Positions(view).apply { add(held) })
+        }
         whenever(fxRateService.getRates(any(), any())).thenReturn(
             FxResponse(
                 FxPairResults(
@@ -862,33 +864,17 @@ class ValuationServiceTest {
 
         val asset = nzdHouse()
         val trn =
-            TestHelpers.createTestTransaction(
-                asset = asset,
-                portfolio = nzdPortfolio,
-                trnType = TrnType.BUY,
-                quantity = BigDecimal("1"),
-                price = BigDecimal("1000000.00"),
-                tradeDate = LocalDate.of(2024, 1, 15)
-            )
+            TestHelpers
+                .createTestTransaction(
+                    asset = asset,
+                    portfolio = nzdPortfolio,
+                    trnType = TrnType.BUY,
+                    quantity = BigDecimal("1"),
+                    price = BigDecimal("1000000.00"),
+                    tradeDate = LocalDate.of(2024, 1, 15)
+                ).copy(tradeAmount = BigDecimal("1000000.00"))
         whenever(trnService.query(any<Portfolio>(), any<String>()))
             .thenReturn(TrnResponse(listOf(trn)))
-
-        // Source position: cost accumulated in NZD (rate 1.0, unconverted).
-        val held =
-            Positions(nzdPortfolio).apply {
-                add(
-                    Position(asset, nzdPortfolio).apply {
-                        quantityValues = QuantityValues(purchased = BigDecimal("1"))
-                        getMoneyValues(Position.In.PORTFOLIO, Currency("NZD")).apply {
-                            costValue = BigDecimal("1000000.00")
-                            costBasis = BigDecimal("1000000.00")
-                            purchases = BigDecimal("1000000.00")
-                        }
-                    }
-                )
-            }
-        whenever(positionService.build(any(), any()))
-            .thenReturn(PositionResponse(held))
 
         val nzdToUsd = BigDecimal("0.567")
         whenever(fxRateService.getRates(any(), any())).thenReturn(
@@ -904,7 +890,7 @@ class ValuationServiceTest {
 
         // When - aggregate in USD
         val result =
-            valuationService.getAggregatedPositions(
+            valuationService(positionService = accumulating()).getAggregatedPositions(
                 AggregateValuationRequest(portfolios, DateUtils.TODAY, value = false, targetCurrencyCode = "USD")
             )
 
@@ -1027,21 +1013,11 @@ class ValuationServiceTest {
                 )
             )
         )
-        val held =
-            Positions(nzdPortfolio).apply {
-                add(
-                    Position(asset, nzdPortfolio).apply {
-                        quantityValues = QuantityValues(purchased = BigDecimal.ONE)
-                        getMoneyValues(Position.In.PORTFOLIO, Currency("NZD")).costBasis = PRICE_150
-                    }
-                )
-            }
-        whenever(positionService.build(any(), any())).thenReturn(PositionResponse(held))
         // svc-data returns no NZD:USD rate.
         whenever(fxRateService.getRates(any(), any())).thenReturn(FxResponse())
 
         val aggregated =
-            valuationService
+            valuationService(positionService = accumulating())
                 .getAggregatedPositions(
                     AggregateValuationRequest(
                         listOf(nzdPortfolio),
@@ -1080,16 +1056,15 @@ class ValuationServiceTest {
                     tradeDate = LocalDate.of(2024, 1, 15)
                 )
             whenever(trnService.query(argThat { id == p.id }, any<String>())).thenReturn(TrnResponse(listOf(trn)))
-            val held =
-                Positions(p).apply {
-                    add(
-                        Position(usdCash, p).apply {
-                            quantityValues = QuantityValues(purchased = BigDecimal("1000"))
-                            earmarkedQuantity = earmark
-                        }
-                    )
-                }
-            whenever(positionService.build(eq(p), any())).thenReturn(PositionResponse(held))
+            whenever(positionService.build(argThat { id == p.id }, any())).thenAnswer {
+                val view = it.getArgument<Portfolio>(0)
+                val held =
+                    Position(usdCash, view).apply {
+                        quantityValues = QuantityValues(purchased = BigDecimal("1000"))
+                        earmarkedQuantity = earmark
+                    }
+                PositionResponse(Positions(view).apply { add(held) })
+            }
         }
         whenever(fxRateService.getRates(any(), any())).thenReturn(
             FxResponse(
@@ -1582,6 +1557,12 @@ class ValuationServiceTest {
     // bc-data read itself rather than on an EarmarkService mock.
     private fun withRealEarmark(): ValuationService = valuationService(earmarkService = EarmarkService(trnService))
 
+    private fun accumulating() =
+        PositionService(
+            Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour()))),
+            HoldingRates(fxRateService, tokenService)
+        )
+
     /** The one place this class wires a [ValuationService]; each test overrides only what it varies. */
     private fun valuationService(
         positionService: PositionService = this.positionService,
@@ -1596,9 +1577,10 @@ class ValuationServiceTest {
                     positionService,
                     earmarkService,
                     tokenService,
-                    FlowsOnDay(DateUtils())
+                    FlowsOnDay(DateUtils()),
+                    TradeDayRates(fxRateService, tokenService)
                 ),
-            portfolioConsolidation = PortfolioConsolidation(fxRateService, tokenService, staticService),
+            portfolioConsolidation = PortfolioConsolidation(staticService),
             marketValueUpdateProducer = marketValueUpdateProducer,
             tokenService = tokenService,
             cacheTtlSeconds = cacheTtlSeconds

@@ -2,6 +2,7 @@ package com.beancounter.common.model
 
 import com.beancounter.common.exception.BusinessException
 import com.fasterxml.jackson.annotation.JsonIgnore
+import java.time.LocalDate
 import java.util.EnumMap
 
 /**
@@ -75,8 +76,15 @@ class Position(
     fun recordCashFlow(trn: Trn) =
         distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it))) }
 
+    /** When the holding was held before, each time from its opening to its sell-out. */
+    @JsonIgnore
+    val soldOutSpans: MutableList<ClosedRange<LocalDate>> = mutableListOf()
+
     /** Close the holding's cash flow cycle after a sell-out; the re-entry starts a new one. */
-    fun startNewCycle() = cashFlowsByCurrency.values.forEach { it.startNewCycle() }
+    fun startNewCycle() {
+        dateValues.opened?.let { soldOutSpans.add(it..(dateValues.closed ?: it)) }
+        cashFlowsByCurrency.values.forEach { it.startNewCycle() }
+    }
 
     /**
      * View currencies that cost is tracked in.

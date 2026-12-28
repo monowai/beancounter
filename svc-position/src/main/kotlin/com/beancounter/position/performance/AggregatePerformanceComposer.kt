@@ -16,7 +16,6 @@ import com.beancounter.position.irr.GrowthChain
 import com.beancounter.position.irr.GrowthDay
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.TwrCalculator
-import com.beancounter.position.irr.isStake
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -153,7 +152,7 @@ class AggregatePerformanceComposer(
             value = if (steps.isEmpty()) total.mv else steps.map { it.curr.mv }.sumKnown(),
             flow = flow,
             valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
-            isMeasurable = total.mv == null || isStake(total.mv, total.holdsUnits),
+            holdsUnits = total.holdsUnits,
             carriedOn = total.mv
         )
     }

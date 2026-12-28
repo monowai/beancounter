@@ -6,12 +6,6 @@ import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 
-/** Whether [value] is a stake growth can be measured from: see [ValuationSnapshot.isMeasurable]. */
-internal fun isStake(
-    value: BigDecimal,
-    holdsUnits: Boolean
-): Boolean = value.signum() > 0 || (value.signum() == 0 && !holdsUnits)
-
 /**
  * A valuation snapshot at a point in time, optionally with an external cash flow.
  *
@@ -28,14 +22,7 @@ data class ValuationSnapshot(
     val externalCashFlow: BigDecimal? = BigDecimal.ZERO,
     val holdsUnits: Boolean = false,
     val valueBeforeFlow: BigDecimal? = null
-) {
-    /**
-     * Whether growth can be measured from here. Less than nothing is no stake to grow, and nor are
-     * holdings that add up to nothing: shares bought from a cash account no deposit was recorded in.
-     */
-    val isMeasurable: Boolean
-        get() = marketValue == null || isStake(marketValue, holdsUnits)
-}
+)
 
 /**
  * Calculates Time-Weighted Return (TWR) using the chain-linking method.
@@ -79,7 +66,7 @@ class TwrCalculator {
     private fun factors(snapshots: List<ValuationSnapshot>): List<BigDecimal?> {
         val chain = GrowthChain()
         return snapshots.map {
-            chain.next(GrowthDay(it.marketValue, it.externalCashFlow, it.valueBeforeFlow, it.isMeasurable))
+            chain.next(GrowthDay(it.marketValue, it.externalCashFlow, it.valueBeforeFlow, it.holdsUnits))
         }
     }
 

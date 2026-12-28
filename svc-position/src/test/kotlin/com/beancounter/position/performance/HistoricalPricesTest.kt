@@ -30,7 +30,7 @@ class HistoricalPricesTest {
     private val listed = Asset(code = "LISTED", id = "LISTED-id", name = "Listed", market = Market("US", USD.code))
 
     @Test
-    fun `should not know the value when the close on the date is zero`() {
+    fun `should be worth nothing when the close on the date is zero`() {
         val prices =
             HistoricalPrices(
                 pricesOf(MarketData(listed, valuationDate, close = BigDecimal.ZERO)),
@@ -40,8 +40,8 @@ class HistoricalPricesTest {
 
         val held = position(listed, averageCost = "20")
 
-        assertThat(prices.on(valuationDate).unitValue(held, USD)).isNull()
-        assertThat(prices.on(valuationDate).transferValue(held, USD)).isEqualByComparingTo("20")
+        assertThat(prices.on(valuationDate).unitValue(held, USD)).isEqualByComparingTo("0")
+        assertThat(prices.on(valuationDate).transferValue(held, USD)).isEqualByComparingTo("0")
     }
 
     @Test

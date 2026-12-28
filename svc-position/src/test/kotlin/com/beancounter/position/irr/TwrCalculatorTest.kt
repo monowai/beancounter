@@ -297,6 +297,13 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should lose everything when the price of all that is held falls to nothing`() {
+        val held = snapshots("1000" to "0", "0" to "0", "0" to "0", "500" to "500").map { it.copy(holdsUnits = true) }
+
+        assertThat(growth(held)).containsExactly(1000.0, 0.0, 0.0, 0.0)
+    }
+
+    @Test
     fun `should stay at nothing after a total loss`() {
         val days = arrayOf("1000" to "0", "0" to "0", "500" to "500", "600" to "0")
 

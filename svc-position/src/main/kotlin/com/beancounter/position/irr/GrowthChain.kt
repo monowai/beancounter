@@ -10,14 +10,14 @@ import java.math.MathContext
  * @param flow money in (positive) or out (negative) on the day; null when it is not known
  * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
  *   have cost nothing: it is then the value less the flow.
- * @param isMeasurable false when the value is no stake growth can be measured from
+ * @param holdsUnits whether anything is held, cash included, whatever it adds up to
  * @param carriedOn what the next day grows from: [value], and anything only counted from here on
  */
 internal class GrowthDay(
     val value: BigDecimal?,
     val flow: BigDecimal?,
     val valueBeforeFlow: BigDecimal?,
-    val isMeasurable: Boolean,
+    val holdsUnits: Boolean,
     val carriedOn: BigDecimal? = value
 )
 
@@ -27,6 +27,9 @@ internal class GrowthDay(
  * A day whose value is not known has no growth to show, and growth runs from the known day before it to
  * the known day after. Money that came in or left between the two counts from the start of the gap: what
  * it met on its own day is not known. Growth cannot be linked across money whose amount is not known.
+ *
+ * Less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares bought from a
+ * cash account no deposit was recorded in. A stake that falls to nothing is lost, and stays lost.
  */
 internal class GrowthChain {
     /** Null once growth could not be measured: nothing later can be linked to the start. */
@@ -36,7 +39,7 @@ internal class GrowthChain {
 
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
-        if (!day.isMeasurable || day.flow == null) factor = null
+        if (!isMeasurable(day) || day.flow == null) factor = null
         lastKnown?.let { from ->
             val flow = day.flow ?: BigDecimal.ZERO
             beforeFlow(day, flow, from)?.let(::growTo)
@@ -44,8 +47,18 @@ internal class GrowthChain {
             day.value?.let(::growTo)
         }
         day.carriedOn?.let(::startFrom)
-        return factor.takeIf { day.value != null }
+        return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing && !isLost) factor = null }
     }
+
+    private val isLost get() = factor?.signum() == 0
+
+    private val GrowthDay.addsUpToNothing get() = holdsUnits && value?.signum() == 0
+
+    private fun isMeasurable(day: GrowthDay): Boolean =
+        when {
+            day.addsUpToNothing -> isLost || (lastKnown?.signum() ?: 0) > 0
+            else -> day.value == null || day.value.signum() >= 0
+        }
 
     /** What was held before the day's flow; null when there was none, or it is not known. */
     private fun beforeFlow(

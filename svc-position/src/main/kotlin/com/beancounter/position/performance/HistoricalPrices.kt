@@ -37,7 +37,7 @@ class HistoricalPrices(
      * PrivateMarketDataProvider with a single latest-price row and no daily
      * history, so the per-date lookup only ever finds a row on that one date;
      * every other valuation date needs this one.
-     * A row whose close is not positive is no price, so it never hides an earlier one.
+     * Zero is what that provider gives when it has no price, so it never hides an earlier one.
      * Computed once per pass, not per date.
      */
     private val latestPriceIndex: Map<String, MarketData> =
@@ -143,12 +143,16 @@ class PricesOnDate internal constructor(
     /**
      * Close on the date, else a PRIVATE asset's latest known price: it only ever gets one row, stamped
      * today by PrivateMarketDataProvider, and is worth what it was last stated to be. Null when
-     * neither is known. A row whose close is not positive is no price.
+     * neither is known. A listed asset that closed at zero is worth nothing; see [latestPriceIndex] for
+     * a PRIVATE one.
      */
     private fun unitPrice(pos: Position): BigDecimal? {
         val key = pos.key()
-        val onDate = priceMap[key]?.takeIf { it.close.signum() > 0 }
-        val latest = latestPriceIndex[key]?.takeIf { pos.asset.market.code == TwrBoundary.PRIVATE_MARKET }
-        return (onDate ?: latest)?.close
+        val onDate = priceMap[key]?.close
+        return if (pos.asset.market.code == TwrBoundary.PRIVATE_MARKET) {
+            onDate?.takeIf { it.signum() > 0 } ?: latestPriceIndex[key]?.close
+        } else {
+            onDate
+        }
     }
 }

@@ -16,8 +16,8 @@ import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.changePercent
 import com.beancounter.common.utils.convertedAt
-import com.beancounter.common.utils.percentOf
 import com.beancounter.common.utils.plusKnown
+import com.beancounter.common.utils.shareOf
 import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
@@ -267,7 +267,7 @@ class NetWorthService(
                 NetWorthClassification(
                     classification = group,
                     value = value?.let(::money),
-                    percentage = bothKnown(value, total, ::percentOf)
+                    percentage = bothKnown(value, total, ::shareOf)
                 )
             }
     }
@@ -295,7 +295,7 @@ class NetWorthService(
                 code = portfolio.code,
                 name = portfolio.name,
                 value = value?.let(::money),
-                percentage = bothKnown(value, totalValue, ::percentOf),
+                percentage = bothKnown(value, totalValue, ::shareOf),
                 irr = portfolio.irr,
                 gainOnDay = gainOnDay,
                 gainOnDayPercent = bothKnown(gainOnDay, value?.let(::money), ::changePercent)

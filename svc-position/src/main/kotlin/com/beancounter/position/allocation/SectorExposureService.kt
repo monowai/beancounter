@@ -10,6 +10,8 @@ import com.beancounter.common.model.ClassificationLevel
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
+import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.shareOf
 import com.beancounter.common.utils.sumKnown
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -49,13 +51,13 @@ class SectorExposureService(
         val totalValue = if (totals == null) BigDecimal.ZERO else totals.marketValue
         val currency = totals?.currency?.code ?: positions.portfolio.currency.code
 
-        if (totalValue == BigDecimal.ZERO) {
+        val held = positions.valuesIn(valueIn)
+        if (held.isEmpty()) {
             return SectorExposureData(currency = currency)
         }
 
         val exposures =
-            positions
-                .valuesIn(valueIn)
+            held
                 .flatMap { (position, value) -> sectorsOf(position.asset, value) }
                 .groupBy({ (sector, _) -> sector }, { (_, value) -> value })
                 .map { (sector, values) ->
@@ -63,9 +65,9 @@ class SectorExposureService(
                     SectorExposure(
                         sector = sector,
                         marketValue = value?.setScale(2, RoundingMode.HALF_UP),
-                        percentage = shareOf(totalValue, value)
+                        percentage = bothKnown(value, totalValue, ::shareOf)
                     )
-                }.sortedByDescending { it.percentage }
+                }.sortedByDescending { it.marketValue }
 
         return SectorExposureData(
             exposures = exposures,

@@ -16,6 +16,7 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.shareOf
 import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.CpfValuation
@@ -53,27 +54,28 @@ class AllocationService(
         val totalValue = if (totals == null) BigDecimal.ZERO else totals.marketValue
         val currency = totals?.currency?.code ?: positions.portfolio.currency.code
 
-        if (totalValue == BigDecimal.ZERO) {
+        val values = positions.valuesIn(valueIn)
+        if (values.isEmpty()) {
             return AllocationData(currency = currency)
         }
 
         val categoryBreakdown =
-            positions
-                .valuesIn(valueIn)
+            values
                 .groupBy({ (position, _) -> position.asset.effectiveReportCategory }, { (_, value) -> value })
-                .mapValues { (category, values) ->
-                    val value = values.sumKnown()
+                .mapValues { (category, held) ->
+                    val value = held.sumKnown()
                     CategoryAllocation(
                         category = category,
                         marketValue = value?.setScale(2, RoundingMode.HALF_UP),
-                        percentage = shareOf(totalValue, value)
+                        percentage = bothKnown(value, totalValue, ::shareOf)
                     )
                 }
 
         // Aggregate into retirement plan categories
-        val cashAllocation = sumCategoryPercentage(categoryBreakdown, CASH_CATEGORIES)
-        val equityAllocation = sumCategoryPercentage(categoryBreakdown, EQUITY_CATEGORIES)
-        val housingAllocation = sumCategoryPercentage(categoryBreakdown, HOUSING_CATEGORIES)
+        val hasShares = totalValue == null || totalValue.signum() > 0
+        val cashAllocation = sumCategoryPercentage(categoryBreakdown, CASH_CATEGORIES).takeIf { hasShares }
+        val equityAllocation = sumCategoryPercentage(categoryBreakdown, EQUITY_CATEGORIES).takeIf { hasShares }
+        val housingAllocation = sumCategoryPercentage(categoryBreakdown, HOUSING_CATEGORIES).takeIf { hasShares }
 
         val heldAssetIds =
             positions.positions.values
@@ -203,7 +205,7 @@ class AllocationService(
         fxService: FxService,
         rateDate: String = DateUtils.TODAY
     ): AllocationData {
-        if (allocation.totalValue?.signum() == 0) {
+        if (allocation.totalValue?.signum() == 0 && allocation.categoryBreakdown.isEmpty()) {
             return allocation.copy(currency = targetCurrency)
         }
 

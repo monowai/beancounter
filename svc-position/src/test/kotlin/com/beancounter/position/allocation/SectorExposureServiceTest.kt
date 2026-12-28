@@ -339,7 +339,7 @@ class SectorExposureServiceTest {
     }
 
     @Test
-    fun `positions with zero or negative market value are skipped`() {
+    fun `should leave out what is worth nothing, and take what is owed off the rest`() {
         // Given - positions with various market values
         val positions = Positions(portfolio)
 
@@ -351,20 +351,21 @@ class SectorExposureServiceTest {
         val zeroAsset = createAssetWithCategory("ZERO", AssetCategory.REPORT_CASH)
         addPositionToPositions(positions, zeroAsset, BigDecimal.ZERO)
 
-        // Position with negative value (shouldn't happen normally, but defensive)
+        // An overdrawn account
         val negativeAsset = createAssetWithCategory("NEG", AssetCategory.REPORT_CASH)
         addPositionToPositions(positions, negativeAsset, BigDecimal("-100.00"))
 
         val totals = Totals(portfolio.currency)
-        totals.marketValue = BigDecimal("5000.00")
+        totals.marketValue = BigDecimal("4900.00")
         positions.setTotal(Position.In.PORTFOLIO, totals)
 
         // When
         val result = sectorExposureService.calculateSectorExposure(positions)
 
-        // Then - only positive value position contributes
+        // Then
         assertThat(result.exposures).hasSize(1)
-        assertThat(result.exposures.first().marketValue).isEqualByComparingTo(BigDecimal("5000.00"))
+        assertThat(result.exposures.first().marketValue).isEqualByComparingTo(BigDecimal("4900.00"))
+        assertThat(result.exposures.first().percentage).isEqualByComparingTo(BigDecimal("100.00"))
     }
 
     @Test

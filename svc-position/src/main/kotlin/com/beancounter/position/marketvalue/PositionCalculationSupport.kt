@@ -80,6 +80,8 @@ class PositionCalculationSupport {
      * sum values across every trade currency the portfolio holds, so the
      * denominator has no currency. A foreign holding weighed that way comes out
      * wrong by its own FX rate.
+     *
+     * Null when the total is zero or less: nothing is a share of that.
      */
     fun assignWeights(
         moneyValuesGroup: MoneyValuesGroup,
@@ -89,7 +91,7 @@ class PositionCalculationSupport {
             bothKnown(
                 moneyValuesGroup.baseMoneyValues.marketValue,
                 baseTotals.marketValue
-            ) { value, total -> percentUtils.percent(value, total) }
+            ) { value, total -> total.takeIf { it.signum() > 0 }?.let { percentUtils.percent(value, it) } }
         moneyValuesGroup.tradeMoneyValues.weight = weight
         moneyValuesGroup.baseMoneyValues.weight = weight
         moneyValuesGroup.portfolioMoneyValues.weight = weight

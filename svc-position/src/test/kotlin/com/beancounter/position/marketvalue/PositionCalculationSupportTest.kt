@@ -88,6 +88,17 @@ class PositionCalculationSupportTest {
     }
 
     @Test
+    fun `should give no weight in holdings that add up to nothing or less`() {
+        listOf("0", "-250").forEach { total ->
+            val moneyValues = foreignHolding()
+
+            calculationSupport.assignWeights(moneyValues, Totals(SGD, marketValue = BigDecimal(total)))
+
+            assertThat(moneyValues.portfolioMoneyValues.weight).isNull()
+        }
+    }
+
+    @Test
     fun `every bucket carries the same weight because a weight is dimensionless`() {
         // Given
         val moneyValues = foreignHolding()
@@ -102,20 +113,6 @@ class PositionCalculationSupportTest {
             .isEqualByComparingTo(moneyValues.baseMoneyValues.weight)
         assertThat(moneyValues.portfolioMoneyValues.weight)
             .isEqualByComparingTo(moneyValues.baseMoneyValues.weight)
-    }
-
-    @Test
-    fun `an empty portfolio weighs nothing rather than dividing by zero`() {
-        // Given
-        val moneyValues = foreignHolding()
-
-        // When
-        calculationSupport.assignWeights(moneyValues, Totals(SGD, marketValue = BigDecimal.ZERO))
-
-        // Then
-        assertThat(moneyValues.baseMoneyValues.weight).isEqualByComparingTo(BigDecimal.ZERO)
-        assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo(BigDecimal.ZERO)
-        assertThat(moneyValues.portfolioMoneyValues.weight).isEqualByComparingTo(BigDecimal.ZERO)
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
@@ -21,6 +22,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
@@ -199,6 +202,66 @@ class AllocationServiceTest {
         assertThat(data.compositeLiquid).isEqualByComparingTo("0")
         assertThat(data.compositeNonLiquid).isEqualByComparingTo("0")
         verify(assetConfigClient, org.mockito.kotlin.never()).find(any())
+    }
+
+    private val nzd = Currency("NZD")
+    private val nzdPortfolio = TestHelpers.createTestPortfolio(currencyCode = "NZD", baseCurrency = "NZD")
+
+    /** Shares worth 1,000 beside a cash account that holds [cash]. */
+    private fun sharesAnd(cash: String): Positions {
+        val shares = TestHelpers.createTestAsset(code = "AAA", marketCode = "US")
+        val account =
+            TestHelpers.createTestAsset(code = "NZD", marketCode = "CASH").apply {
+                assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+            }
+        val held =
+            listOf(shares to BigDecimal("1000"), account to BigDecimal(cash)).map { (asset, value) ->
+                Position(asset, nzdPortfolio).apply {
+                    moneyValues[Position.In.PORTFOLIO] = MoneyValues(nzd).apply { marketValue = value }
+                }
+            }
+        return TestHelpers.createTestPositions(nzdPortfolio, held).apply {
+            totals[Position.In.PORTFOLIO] = Totals(nzd, marketValue = BigDecimal("1000") + BigDecimal(cash))
+        }
+    }
+
+    @Test
+    fun `should count an overdrawn account against the rest, so the parts add up`() {
+        val data = allocationService.calculateAllocation(sharesAnd(cash = "-200"))
+
+        val shares = data.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY)
+        val cash = data.categoryBreakdown.getValue(AssetCategory.REPORT_CASH)
+        assertThat(data.totalValue).isEqualByComparingTo("800")
+        assertThat(shares.percentage).isEqualByComparingTo("125")
+        assertThat(cash.marketValue).isEqualByComparingTo("-200")
+        assertThat(cash.percentage).isEqualByComparingTo("-25")
+        assertThat(data.cashAllocation).isEqualByComparingTo("-25")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["-1000", "-1500"])
+    fun `should show values but no percentages when they add up to nothing or less`(overdrawn: String) {
+        val data = allocationService.calculateAllocation(sharesAnd(overdrawn))
+
+        assertThat(data.categoryBreakdown.values.map { it.marketValue?.toInt() })
+            .containsExactlyInAnyOrder(1000, overdrawn.toInt())
+        assertThat(data.categoryBreakdown.values.map { it.percentage }).containsOnlyNulls()
+        assertThat(listOf(data.cashAllocation, data.equityAllocation, data.housingAllocation)).containsOnlyNulls()
+        assertThat(data.heldAssetIds).hasSize(2)
+    }
+
+    @Test
+    fun `should convert the parts of an allocation that adds up to nothing`() {
+        val pair = IsoCurrencyPair("NZD", "SGD")
+        whenever(tokenService.bearerToken).thenReturn("token")
+        whenever(fxService.getRates(any(), any()))
+            .thenReturn(FxResponse(FxPairResults(mapOf(pair to FxRate(nzd, Currency("SGD"), BigDecimal("0.8"))))))
+
+        val data = allocationService.calculateAllocation(sharesAnd(cash = "-1000"))
+        val converted = allocationService.convertCurrency(data, "SGD", fxService)
+
+        assertThat(converted.categoryBreakdown.getValue(AssetCategory.REPORT_CASH).marketValue)
+            .isEqualByComparingTo("-800")
     }
 
     @Test

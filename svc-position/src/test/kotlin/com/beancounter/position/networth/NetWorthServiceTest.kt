@@ -106,7 +106,7 @@ class NetWorthServiceTest {
         assertThat(result.standaloneCompositeValue).isEqualByComparingTo("0")
         assertThat(result.healthcareReserve).isEqualByComparingTo("0")
         assertThat(result.gainOnDay).isEqualByComparingTo("0")
-        assertThat(result.gainOnDayPercent).isEqualByComparingTo("0")
+        assertThat(result.gainOnDayPercent).isNull()
         assertThat(result.portfolioCount).isZero()
         assertThat(result.classificationBreakdown).isEmpty()
         assertThat(result.portfolios).isEmpty()
@@ -749,7 +749,7 @@ class NetWorthServiceTest {
         // -150 / (37000 + 150) and 320 / (51200 - 320), in percentage points.
         assertThat(rows["p-sgd"]!!.gainOnDayPercent).isEqualByComparingTo("-0.40")
         assertThat(rows["p-usd"]!!.gainOnDayPercent).isEqualByComparingTo("0.63")
-        assertThat(rows["p-new"]!!.gainOnDayPercent).isEqualByComparingTo("0")
+        assertThat(rows["p-new"]!!.gainOnDayPercent).isNull()
     }
 
     @Test

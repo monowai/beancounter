@@ -166,7 +166,10 @@ class PercentUtilsTest {
     }
 
     @Test
-    fun `should report no change when there was no value before it`() {
-        assertThat(changePercent(BigDecimal("50"), BigDecimal("50"))).isEqualTo(BigDecimal("0.00"))
+    fun `should give no percentage of a value of zero or less`() {
+        assertThat(changePercent(BigDecimal("50"), BigDecimal("50"))).isNull()
+        assertThat(changePercent(BigDecimal("50"), BigDecimal("40"))).isNull()
+        assertThat(shareOf(BigDecimal("50"), BigDecimal("-100"))).isNull()
+        assertThat(shareOf(BigDecimal("-50"), BigDecimal("200"))).isEqualTo(BigDecimal("-25.00"))
     }
 }

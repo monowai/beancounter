@@ -4,20 +4,23 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * What a card statement shows, as read by a model. A proposal: the caller shows its user
+ * What a card statement shows, as read by a model, or an [UnbilledCsv] as it is. A proposal: the caller shows its user
  * each card with a [StatementCard.difference], and the user confirms the lines before
  * anything is recorded. A null field was not on the statement. Nothing that
  * names the card holder is here: no name, no address, no full card number.
  *
  * @property issuer the bank's name as printed
  * @property currency ISO code of the amounts charged
+ * @property unbilled the card's transactions so far, before a statement is made of them; [statementDate]
+ * is then the day they run to
  */
 data class StatementProposal(
     val issuer: String? = null,
     val statementDate: LocalDate? = null,
     val paymentDueDate: LocalDate? = null,
     val currency: String? = null,
-    val cards: List<StatementCard> = emptyList()
+    val cards: List<StatementCard> = emptyList(),
+    val unbilled: Boolean = false
 ) {
     /** This proposal with each card's lines passed through [change]. */
     fun mapLines(change: (StatementLine) -> StatementLine): StatementProposal =

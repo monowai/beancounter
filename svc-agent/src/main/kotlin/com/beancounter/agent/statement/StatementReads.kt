@@ -20,7 +20,7 @@ class StatementReads(
 
     val card =
         StatementRead(StatementKind.CARD) { document, categories ->
-            cardClassifier.classify(cardReader.read(document), categories)
+            cardClassifier.classify(document.unbilled ?: cardReader.read(document), categories)
         }
 
     val bank =

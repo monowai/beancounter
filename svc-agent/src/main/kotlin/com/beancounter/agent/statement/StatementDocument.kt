@@ -41,9 +41,12 @@ enum class StatementKind {
  * before is a page of its own, so its figures are not read with those of the next card. An image
  * cannot be scrubbed: it is sent whole, so it is made only with the user's consent. Held in
  * memory for one read and never stored.
+ *
+ * @property unbilled a card's unbilled transactions, read from their CSV with no page for a model
  */
 class StatementDocument(
-    val pages: List<StatementPage>
+    val pages: List<StatementPage>,
+    val unbilled: StatementProposal? = null
 ) {
     companion object {
         /** A statement longer than this is refused rather than read. */
@@ -56,11 +59,12 @@ class StatementDocument(
 
         /**
          * [bytes] as a statement the model can read, known by the bytes and not by a declared
-         * content type; null when they are neither a PDF nor an image. A scan or an image is
+         * content type; null when they are neither a PDF, an image nor an [UnbilledCsv]. A scan or an image is
          * made into pages only with [consent], before any page is rendered.
          *
          * @throws UnreadableStatementException for a PDF that cannot be opened, is password
-         * protected or has more than [MAX_PAGES] pages
+         * protected or has more than [MAX_PAGES] pages, and for an [UnbilledCsv] that cannot be read or is
+         * uploaded as a bank account's
          * @throws ImageConsentRequiredException for a scan or an image without [consent]
          */
         fun of(
@@ -69,9 +73,20 @@ class StatementDocument(
             kind: StatementKind = StatementKind.CARD
         ): StatementDocument? {
             if (bytes.size >= PDF.size && PDF.indices.all { bytes[it] == PDF[it] }) return pdf(bytes, consent, kind)
-            val format = ImageFormat.of(bytes) ?: return null
+            val format = ImageFormat.of(bytes) ?: return unbilled(bytes, kind)
             consented(consent)
             return StatementDocument(listOf(StatementPage.Image(Screenshot(bytes, format.mediaType))))
+        }
+
+        private fun unbilled(
+            bytes: ByteArray,
+            kind: StatementKind
+        ): StatementDocument? {
+            val proposal = UnbilledCsv.read(bytes) ?: return null
+            if (kind != StatementKind.CARD) {
+                throw UnreadableStatementException("This is a card's transactions, not a bank account's")
+            }
+            return StatementDocument(emptyList(), proposal)
         }
 
         private fun consented(consent: Boolean) {

@@ -38,6 +38,7 @@ class TwrBoundary {
      * SELL are internal (cash <-> equity) and don't. Income, an expense or a deduction is one when
      * it is recorded on cash (a salary, a tax), or on an asset TWR leaves out and settled in cash it
      * measures. On an asset it measures, it is what that asset earned or cost: return.
+     * Currency bought with no account named to pay for it was paid for from outside.
      */
     fun isExternalCashFlow(trn: Trn): Boolean =
         when (trn.trnType) {
@@ -46,6 +47,9 @@ class TwrBoundary {
             }
             TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION -> {
                 cashUtils.isCash(trn.asset) || isExcludedCashLeg(trn)
+            }
+            TrnType.FX_BUY -> {
+                trn.cashAsset == null
             }
             else -> {
                 false

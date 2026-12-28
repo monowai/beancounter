@@ -39,6 +39,8 @@ internal fun Trn.cashLegIn(portfolio: Portfolio): BigDecimal? {
  * money out negative, converted with the trn's stored tradePortfolioRate.
  */
 internal fun Trn.externalFlowIn(portfolio: Portfolio): BigDecimal? {
+    // Without an account that pays, only the currency bought moves, and it comes in.
+    if (trnType == TrnType.FX_BUY) return tradeToPortfolio(quantity.abs(), portfolio)
     // What moves its own asset does so by its quantity (see cashMoved), so the flow is that
     // quantity too. Taken from cashAmount, any difference between the two reads as return.
     val rawAmount =

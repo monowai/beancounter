@@ -104,7 +104,7 @@ class SnapshotReplayerTest {
 
         assertThat(withFlow).containsExactlyInAnyOrder(
             *TrnType.entries
-                .minus(setOf(TrnType.SPLIT, TrnType.COST_ADJUST, TrnType.FX_BUY, TrnType.IGNORE))
+                .minus(setOf(TrnType.SPLIT, TrnType.COST_ADJUST, TrnType.IGNORE))
                 .toTypedArray()
         )
     }

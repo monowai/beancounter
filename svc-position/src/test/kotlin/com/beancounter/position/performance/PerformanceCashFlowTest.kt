@@ -17,6 +17,7 @@ import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.CashAccumulator
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
+import com.beancounter.position.accumulation.FxBuyBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import org.assertj.core.api.Assertions.assertThat
@@ -75,7 +76,11 @@ class PerformanceCashFlowTest {
                 accumulator =
                     Accumulator(
                         TrnBehaviourFactory(
-                            listOf(DepositBehaviour(cashAccumulator), WithdrawalBehaviour(cashAccumulator))
+                            listOf(
+                                DepositBehaviour(cashAccumulator),
+                                WithdrawalBehaviour(cashAccumulator),
+                                FxBuyBehaviour(CurrencyResolver())
+                            )
                         )
                     ),
                 priceService = priceService,
@@ -116,6 +121,22 @@ class PerformanceCashFlowTest {
         assertThat(last.marketValue).isEqualByComparingTo("600")
         assertThat(last.netContributions).isEqualByComparingTo("600")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should count currency bought with no account that paid for it as money paid in`() {
+        val bought = cash(TrnType.FX_BUY, today.minusMonths(3), quantity = "500", cashAmount = "0")
+        givenTrns(
+            cash(TrnType.DEPOSIT, today.minusMonths(6), quantity = "1000", cashAmount = "1000"),
+            bought.copy(cashAsset = null)
+        )
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+
+        assertThat(series.map { it.date }).contains(today.minusMonths(3))
+        assertThat(series.last().marketValue).isEqualByComparingTo("1500")
+        assertThat(series.last().netContributions).isEqualByComparingTo("1500")
+        assertThat(series.last().cumulativeReturn).isEqualByComparingTo("0")
     }
 
     private fun givenTrns(vararg trns: Trn) {

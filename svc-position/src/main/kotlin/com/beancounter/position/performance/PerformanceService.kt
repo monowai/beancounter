@@ -146,7 +146,8 @@ class PerformanceService(
                             ?.subtract(BigDecimal.ONE),
                     cumulativeDividends = snapshot.cumulativeDividends,
                     valueBeforeFlow = snapshot.valueBeforeFlow,
-                    holdsUnits = snapshot.holdsUnits
+                    holdsUnits = snapshot.holdsUnits,
+                    growthValue = snapshot.growthValue
                 )
             }
         return PerformanceResponse(PerformanceData(portfolio.currency, dataPoints, firstTradeDate))

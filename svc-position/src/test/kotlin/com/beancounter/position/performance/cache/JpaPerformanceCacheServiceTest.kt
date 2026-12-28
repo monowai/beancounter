@@ -196,7 +196,8 @@ class JpaPerformanceCacheServiceTest {
                 netContributions = BigDecimal("5.00"),
                 cumulativeDividends = BigDecimal("1.00"),
                 holdsUnits = true,
-                valueBeforeFlow = BigDecimal("240.00")
+                valueBeforeFlow = BigDecimal("240.00"),
+                growthValue = BigDecimal("251.00")
             )
         cacheService.storeSnapshots(portfolioId, listOf(updated))
 
@@ -207,6 +208,7 @@ class JpaPerformanceCacheServiceTest {
         assertThat(result[0].cumulativeDividends).isEqualByComparingTo(BigDecimal("1.00"))
         assertThat(result[0].holdsUnits).isTrue()
         assertThat(result[0].valueBeforeFlow).isEqualByComparingTo(BigDecimal("240.00"))
+        assertThat(result[0].growthValue).isEqualByComparingTo(BigDecimal("251.00"))
     }
 
     @Test

@@ -13,6 +13,8 @@ import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.sumKnown
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.NavigableMap
+import java.util.TreeMap
 
 private fun MarketData.key(): String = "${asset.market.code}:${asset.code}"
 
@@ -52,32 +54,41 @@ class HistoricalPrices(
             }
         }
 
+    /**
+     * Each asset's price rows by the date they were asked for, so that a date without one can be given
+     * the last there was. Listed assets only: a PRIVATE one has [latestPriceIndex].
+     */
+    private val history: Map<String, NavigableMap<LocalDate, MarketData>> by lazy {
+        val byAsset = mutableMapOf<String, NavigableMap<LocalDate, MarketData>>()
+        prices.data.forEach { (date, rows) ->
+            rows.forEach { byAsset.getOrPut(it.key()) { TreeMap() }[LocalDate.parse(date)] = it }
+        }
+        byAsset
+    }
+
     /** Prices as they stood on [date]. */
     fun on(date: LocalDate): PricesOnDate {
         val dateStr = date.toString()
         return PricesOnDate(
-            asTraded(dateStr).associateBy { it.key() },
+            prices.data[dateStr].orEmpty().associate { it.key() to it.asTradedOn(dateStr) },
             fxCache[dateStr]?.rates.orEmpty(),
             latestPriceIndex,
+            { key -> history[key]?.lowerEntry(date)?.value?.asTradedOn(dateStr) },
             boundary
         )
     }
 
-    /** The closes for [dateStr] per share as held that day, before any later split. */
-    private fun asTraded(dateStr: String): List<MarketData> {
-        val factors = prices.splitFactors[dateStr].orEmpty()
-        return prices.data[dateStr].orEmpty().map { marketData ->
-            val factor = factors[marketData.asset.id]
-            if (factor == null) marketData else marketData.copy(close = marketData.close.multiply(factor))
-        }
-    }
+    /** The close per share as held on [dateStr], before any later split. */
+    private fun MarketData.asTradedOn(dateStr: String): BigDecimal =
+        prices.splitFactors[dateStr]?.get(asset.id)?.let(close::multiply) ?: close
 }
 
 /** One valuation date's prices and FX rates within a [HistoricalPrices] pass. */
 class PricesOnDate internal constructor(
-    private val priceMap: Map<String, MarketData>,
+    private val closes: Map<String, BigDecimal>,
     private val rates: Map<IsoCurrencyPair, FxRate>,
     private val latestPriceIndex: Map<String, MarketData>,
+    private val lastKnownClose: (String) -> BigDecimal?,
     private val boundary: TwrBoundary
 ) {
     private val cashUtils = CashUtils()
@@ -98,6 +109,24 @@ class PricesOnDate internal constructor(
             .sumKnown()
 
     /**
+     * [marketValue] with a holding that has no price that day at its own last known one. Null when one
+     * never had a price, or has no rate.
+     */
+    fun growthValue(
+        positions: Positions,
+        currency: Currency
+    ): BigDecimal? =
+        boundary
+            .held(positions)
+            .map { lastKnownValue(it, currency)?.multiply(it.quantityValues.getTotal()) }
+            .sumKnown()
+
+    private fun lastKnownValue(
+        pos: Position,
+        currency: Currency
+    ): BigDecimal? = (unitPriceOf(pos) ?: lastKnownClose(pos.key())) convertedAt rate(pos, currency)
+
+    /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).
      * A cash unit is worth one of its currency, so needs no price. Null when a non-cash asset
      * has no price, or there is no rate that day.
@@ -108,13 +137,13 @@ class PricesOnDate internal constructor(
     ): BigDecimal? = unitPriceOf(pos) convertedAt rate(pos, currency)
 
     /**
-     * What one unit of [pos] moved in or out at: its value, or, when that is not known, the average
-     * cost it is carried at in [currency]. Null when it has neither.
+     * What one unit of [pos] moved in or out at: its value at its last known price, or, when it never had
+     * one, the average cost it is carried at in [currency]. Null when it has neither.
      */
     fun transferValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? = unitValue(pos, currency) ?: averageCost(pos, currency)
+    ): BigDecimal? = lastKnownValue(pos, currency) ?: averageCost(pos, currency)
 
     private fun unitPriceOf(pos: Position): BigDecimal? =
         if (cashUtils.isCash(pos.asset)) BigDecimal.ONE else unitPrice(pos)
@@ -148,7 +177,7 @@ class PricesOnDate internal constructor(
      */
     private fun unitPrice(pos: Position): BigDecimal? {
         val key = pos.key()
-        val onDate = priceMap[key]?.close
+        val onDate = closes[key]
         return if (pos.asset.market.code == TwrBoundary.PRIVATE_MARKET) {
             onDate?.takeIf { it.signum() > 0 } ?: latestPriceIndex[key]?.close
         } else {

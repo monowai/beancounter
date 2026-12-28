@@ -33,6 +33,12 @@ data class PerformanceDataPoint(
      */
     @JsonIgnore
     val valueBeforeFlow: BigDecimal? = null,
+    /**
+     * [marketValue] as growth is measured on it: a holding without a price that day counts at its own
+     * last known one. Null when it never had one. Kept from clients like [valueBeforeFlow].
+     */
+    @JsonIgnore
+    val growthValue: BigDecimal? = marketValue,
     /** Whether anything was held, cash included, whatever it added up to. Kept from clients like [valueBeforeFlow]. */
     @JsonIgnore
     val holdsUnits: Boolean = false

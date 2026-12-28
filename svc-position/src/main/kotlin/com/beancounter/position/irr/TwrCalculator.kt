@@ -21,7 +21,8 @@ data class ValuationSnapshot(
     val marketValue: BigDecimal?,
     val externalCashFlow: BigDecimal? = BigDecimal.ZERO,
     val holdsUnits: Boolean = false,
-    val valueBeforeFlow: BigDecimal? = null
+    val valueBeforeFlow: BigDecimal? = null,
+    val growthValue: BigDecimal? = marketValue
 )
 
 /**
@@ -66,7 +67,9 @@ class TwrCalculator {
     private fun factors(snapshots: List<ValuationSnapshot>): List<BigDecimal?> {
         val chain = GrowthChain()
         return snapshots.map {
-            chain.next(GrowthDay(it.marketValue, it.externalCashFlow, it.valueBeforeFlow, it.holdsUnits))
+            chain.next(
+                GrowthDay(it.marketValue, it.externalCashFlow, it.valueBeforeFlow, it.holdsUnits, it.growthValue)
+            )
         }
     }
 

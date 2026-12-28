@@ -7,6 +7,9 @@ ALTER TABLE performance_snapshot ALTER COLUMN external_cash_flow DROP NOT NULL;
 ALTER TABLE performance_snapshot ALTER COLUMN net_contributions DROP NOT NULL;
 ALTER TABLE performance_snapshot ALTER COLUMN cumulative_dividends DROP NOT NULL;
 
+-- What growth is measured on when money moves on such a day.
+ALTER TABLE performance_snapshot ADD COLUMN growth_value DECIMAL(38, 12);
+
 -- Accumulation rules changed too: a reversed entry undoes the entry it reverses. Cached snapshots
 -- were replayed under the old rules, so drop them all; svc-position rebuilds each portfolio's
 -- series on next request.

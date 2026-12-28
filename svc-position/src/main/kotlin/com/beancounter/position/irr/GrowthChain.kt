@@ -11,19 +11,23 @@ import java.math.MathContext
  * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
  *   have cost nothing: it is then the value less the flow.
  * @param holdsUnits whether anything is held, cash included, whatever it adds up to
+ * @param growthValue [value], or what stands in for it on a day money moved: a holding without a price
+ *   at its own last known one. Null when a holding never had one.
  */
 internal class GrowthDay(
     val value: BigDecimal?,
     val flow: BigDecimal?,
     val valueBeforeFlow: BigDecimal?,
-    val holdsUnits: Boolean
+    val holdsUnits: Boolean,
+    val growthValue: BigDecimal? = value
 )
 
 /**
  * Links the growth of one valued day to the next, starting at 1 on the first day whose value is known.
  *
  * A day whose value is not known has no growth to show, and growth runs from the known day before it to
- * the known day after. Money that came in or left between the two counts from the start of the gap: what
+ * the known day after. A day money moved on must be valued all the same (GIPS 2.A.23), so it is taken at
+ * its [GrowthDay.growthValue]. Without that either, the money counts from the start of the gap: what
  * it met on its own day is not known. Growth cannot be linked across money whose amount is not known.
  *
  * Less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares bought from a
@@ -37,37 +41,42 @@ internal class GrowthChain {
 
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
-        if (!isMeasurable(day) || day.flow == null) factor = null
+        val value = day.value ?: day.growthValue.takeIf { day.flow?.signum() != 0 }
+        if (!isMeasurable(day, value) || day.flow == null) factor = null
         lastKnown?.let { from ->
             val flow = day.flow ?: BigDecimal.ZERO
-            beforeFlow(day, flow, from)?.let(::growTo)
+            beforeFlow(day, flow, from, value)?.let(::growTo)
             flowsSince = flowsSince.add(flow)
         }
-        day.value?.let { if (lastKnown == null) startFrom(it) else growTo(it) }
-        return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing && !isLost) factor = null }
+        value?.let { if (lastKnown == null) startFrom(it) else growTo(it) }
+        return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing(value) && !isLost) factor = null }
     }
 
     private val isLost get() = factor?.signum() == 0
 
-    private val GrowthDay.addsUpToNothing get() = holdsUnits && value?.signum() == 0
+    private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?.signum() == 0
 
-    private fun isMeasurable(day: GrowthDay): Boolean =
+    private fun isMeasurable(
+        day: GrowthDay,
+        value: BigDecimal?
+    ): Boolean =
         when {
-            day.addsUpToNothing -> isLost || (lastKnown?.signum() ?: 0) > 0
-            else -> day.value == null || day.value.signum() >= 0
+            day.addsUpToNothing(value) -> isLost || (lastKnown?.signum() ?: 0) > 0
+            else -> value == null || value.signum() >= 0
         }
 
     /** What was held before the day's flow; null when there was none, or it is not known. */
     private fun beforeFlow(
         day: GrowthDay,
         flow: BigDecimal,
-        from: BigDecimal
+        from: BigDecimal,
+        value: BigDecimal?
     ): BigDecimal? =
         when {
             flow.signum() == 0 -> null
             day.valueBeforeFlow != null -> day.valueBeforeFlow
             from.signum() == 0 && flowsSince.signum() == 0 -> BigDecimal.ZERO
-            else -> day.value?.subtract(flow)
+            else -> value?.subtract(flow)
         }
 
     /**

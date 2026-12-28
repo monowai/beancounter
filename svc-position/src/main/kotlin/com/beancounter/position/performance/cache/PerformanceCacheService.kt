@@ -13,10 +13,13 @@ data class CachedSnapshot(
     val netContributions: BigDecimal?,
     val cumulativeDividends: BigDecimal?,
     val holdsUnits: Boolean = false,
-    val valueBeforeFlow: BigDecimal? = null
+    val valueBeforeFlow: BigDecimal? = null,
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.growthValue]. */
+    val growthValue: BigDecimal? = marketValue
 ) {
     /** What growth is worked out from. */
-    fun toValuation() = ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow)
+    fun toValuation() =
+        ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow, growthValue)
 }
 
 interface PerformanceCacheService {

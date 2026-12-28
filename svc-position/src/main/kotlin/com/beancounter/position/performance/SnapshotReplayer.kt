@@ -98,22 +98,24 @@ private class SnapshotReplay(
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
         val hasFlow = remaining.takeWhile { it.tradeDate == valDate }.any { boundary.isFlowEvent(it) }
-        val valueBeforeFlow = if (hasFlow) marketValueOn(valDate) else null
+        val valueBeforeFlow = if (hasFlow) growthValueOn(valDate) else null
         restatedReturn = BigDecimal.ZERO
         flowOnDay = BigDecimal.ZERO
         advanceWhile { it.tradeDate == valDate }
+        val marketValue = prices.on(valDate).marketValue(positions, portfolio.currency)
         return CachedSnapshot(
             valuationDate = valDate,
-            marketValue = marketValueOn(valDate),
+            marketValue = marketValue,
             externalCashFlow = flowOnDay,
             netContributions = netContributions,
             cumulativeDividends = cumulativeDividends,
             holdsUnits = boundary.held(positions).isNotEmpty(),
-            valueBeforeFlow = valueBeforeFlow plusKnown restatedReturn
+            valueBeforeFlow = valueBeforeFlow plusKnown restatedReturn,
+            growthValue = marketValue ?: growthValueOn(valDate)
         )
     }
 
-    private fun marketValueOn(valDate: LocalDate) = prices.on(valDate).marketValue(positions, portfolio.currency)
+    private fun growthValueOn(valDate: LocalDate) = prices.on(valDate).growthValue(positions, portfolio.currency)
 
     private val remaining get() = transactions.subList(trnIndex, transactions.size)
 

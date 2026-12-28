@@ -85,7 +85,8 @@ class AggregatePerformanceComposer(
                             contrib = p.netContributions convertedAt rate,
                             divs = p.cumulativeDividends convertedAt rate,
                             beforeFlow = p.valueBeforeFlow convertedAt rate,
-                            holdsUnits = p.holdsUnits
+                            holdsUnits = p.holdsUnits,
+                            growthValue = p.growthValue convertedAt rate
                         )
                     }
             }
@@ -96,7 +97,8 @@ class AggregatePerformanceComposer(
             mv = onDay.map { it.mv }.sumKnown(),
             contrib = onDay.map { it.contrib }.sumKnown(),
             divs = onDay.map { it.divs }.sumKnown(),
-            holdsUnits = onDay.any { it.holdsUnits }
+            holdsUnits = onDay.any { it.holdsUnits },
+            growthValue = onDay.map { it.growthValue }.sumKnown()
         )
 
     /**
@@ -116,7 +118,8 @@ class AggregatePerformanceComposer(
                     value = total.mv,
                     flow = steps.map { it.flow }.sumKnown(),
                     valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
-                    holdsUnits = total.holdsUnits
+                    holdsUnits = total.holdsUnits,
+                    growthValue = total.growthValue
                 )
             )
         }
@@ -132,9 +135,9 @@ class AggregatePerformanceComposer(
         /** What it held before the flow. */
         val beforeFlow: BigDecimal? =
             when {
-                curr.beforeFlow != null || flow?.signum() == 0 -> curr.beforeFlow ?: curr.mv
+                curr.beforeFlow != null || flow?.signum() == 0 -> curr.beforeFlow ?: curr.growthValue
                 prev.mv?.signum() == 0 -> BigDecimal.ZERO
-                else -> curr.mv minusKnown flow
+                else -> curr.growthValue minusKnown flow
             }
     }
 
@@ -211,14 +214,16 @@ class AggregatePerformanceComposer(
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
         val beforeFlow: BigDecimal?,
-        val holdsUnits: Boolean
+        val holdsUnits: Boolean,
+        val growthValue: BigDecimal?
     )
 
     private data class AggregateRow(
         val mv: BigDecimal?,
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
-        val holdsUnits: Boolean
+        val holdsUnits: Boolean,
+        val growthValue: BigDecimal?
     )
 
     private companion object {

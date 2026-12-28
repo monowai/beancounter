@@ -165,6 +165,16 @@ class AccountLedgerTest {
     }
 
     @Test
+    fun `should put a leg above the trade it names when two trades share its reference`() {
+        val twin = trn(TrnType.BUY, id = "t1b", callerRef = CallerRef("IMPORT", "x", "c1"))
+        val twinLeg = leg("1").copy(id = "l1b").apply { settlesTrnId = "t1b" }
+        val firstLeg = leg("1").apply { settlesTrnId = "t1" }
+        val gone = leg("1").copy(id = "l9").apply { settlesTrnId = "t9" }
+
+        assertThat(ordered(twinLeg, firstLeg, gone, trade("1"), twin)).containsExactly("l9", "l1", "t1", "l1b", "t1b")
+    }
+
+    @Test
     fun `should keep a balance above the legs of the trade it was edited from`() {
         val balance =
             trn(TrnType.BALANCE, tradeAmount = "500", id = "b1", callerRef = CallerRef("BC", "20260320", "c1"))

@@ -46,6 +46,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultMatcher
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
@@ -189,6 +190,17 @@ class AccountStatementTest {
 
         fun trns(status: TrnStatus): List<Trn> =
             trnRepository.findByPortfolioId(portfolio.id, LocalDate.of(2100, 1, 1), status).toList()
+
+        /** What the cash ladder says the account holds. */
+        fun ladderBalance(): BigDecimal {
+            val ladder = call("/trns/${portfolio.id}/cash-ladder/${bank.id}", token, "", request = ::get)
+            val newest = ladder.path("data").path("trns").first()
+            return ladder
+                .path("balances")
+                .path(newest.path("id").asString())
+                .path("balance")
+                .decimalValue()
+        }
 
         fun cash(): BigDecimal = trns(TrnStatus.SETTLED).fold(BigDecimal.ZERO) { sum, trn -> sum + trn.cashAmount }
 
@@ -427,6 +439,23 @@ class AccountStatementTest {
         val preview = holder.preview(line("1", "18.40", day(3)))
 
         assertThat(recorded(preview)).isEqualByComparingTo("-18.40")
+    }
+
+    @Test
+    fun `should count a trade's cash in a balance set after the trade and before the bank paid`() {
+        val holder = Holder("ast-between")
+        val leg = CallerRef(CashAutoSettleService.AUTO_PROVIDER, "ast-between", "leg")
+        holder.entry(TrnType.DEPOSIT, "6000", day(20))
+        holder.entry(TrnType.WITHDRAWAL, "1000", day(6), callerRef = leg, settleDate = day(4))
+        holder.entry(TrnType.BALANCE, "5000", day(5))
+        val paid = line("1", "1000.00", day(4))
+
+        // An account moves on the trade date, so the balance set the day after has the 1000 in it.
+        val preview = holder.preview(paid)
+        assertThat(preview.match("1")).isEqualTo("RECORDED")
+        assertThat(recorded(preview)).isEqualByComparingTo("5000")
+        assertThat(recorded(preview)).isEqualByComparingTo(holder.ladderBalance())
+        assertThat(recorded(holder.preview(paid, closingDate = day(4)))).isEqualByComparingTo("5000")
     }
 
     private fun recorded(preview: JsonNode): BigDecimal = preview.path("balance").path("recorded").decimalValue()

@@ -11,14 +11,12 @@ import java.math.MathContext
  * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
  *   have cost nothing: it is then the value less the flow.
  * @param holdsUnits whether anything is held, cash included, whatever it adds up to
- * @param carriedOn what the next day grows from: [value], and anything only counted from here on
  */
 internal class GrowthDay(
     val value: BigDecimal?,
     val flow: BigDecimal?,
     val valueBeforeFlow: BigDecimal?,
-    val holdsUnits: Boolean,
-    val carriedOn: BigDecimal? = value
+    val holdsUnits: Boolean
 )
 
 /**
@@ -44,9 +42,8 @@ internal class GrowthChain {
             val flow = day.flow ?: BigDecimal.ZERO
             beforeFlow(day, flow, from)?.let(::growTo)
             flowsSince = flowsSince.add(flow)
-            day.value?.let(::growTo)
         }
-        day.carriedOn?.let(::startFrom)
+        day.value?.let { if (lastKnown == null) startFrom(it) else growTo(it) }
         return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing && !isLost) factor = null }
     }
 

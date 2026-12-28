@@ -8,7 +8,6 @@ import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
-import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
@@ -26,16 +25,15 @@ import java.time.LocalDate
  * series into a single composite series in a display currency. No IO.
  *
  * Algorithm (chained sub-period composite, GIPS):
- *   1. Build the union of valuation dates across portfolios.
- *   2. Forward-fill each portfolio's snapshots onto union dates.
- *   3. Convert market value / contributions / dividends to display ccy.
- *   4. For each sub-period [t_{i-1}, t_i]: add up what the portfolios were worth, before and
+ *   1. Take every portfolio valued on the same dates.
+ *   2. Convert market value / contributions / dividends to display ccy.
+ *   3. For each sub-period [t_{i-1}, t_i]: add up what the portfolios were worth, before and
  *      after the day's flows, and take the growth of that total as [TwrCalculator] does for one
  *      portfolio. Money moved from one of them to another is then no flow at all.
- *   5. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
+ *   4. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
  *
  * Period-relative metrics (`netContributions`, `cumulativeDividends`,
- * `investmentGain`) are baselined against the first union point, so
+ * `investmentGain`) are baselined against the first point, so
  * `series[0]` reports zero for them.
  */
 @Component
@@ -52,18 +50,15 @@ class AggregatePerformanceComposer(
             return AggregatedPerformanceResponse(AggregatedPerformanceData(displayCurrency))
         }
 
-        val sortedDates =
-            perPortfolioFx
-                .flatMap { snaps -> snaps.map { it.date } }
-                .toSortedSet()
-                .toList()
-        val aligned = perPortfolioFx.map { alignToDates(it, sortedDates) }
-        val totals = sortedDates.indices.map { i -> totalAt(aligned, i) }
-        val cumFactor = chainedFactors(aligned, totals)
+        val dates = perPortfolioFx.first().map { it.date }
+        require(perPortfolioFx.all { snaps -> snaps.map { it.date } == dates }) {
+            "Portfolios can only be added up on days that each of them is valued"
+        }
+        val totals = dates.indices.map { i -> totalOf(perPortfolioFx.map { it[i] }) }
+        val cumFactor = chainedFactors(perPortfolioFx, totals)
 
         val firstKnown = totals.firstOrNull { it.mv != null }
-        val points =
-            sortedDates.indices.map { i -> toPoint(sortedDates[i], totals[i], totals[0], firstKnown, cumFactor[i]) }
+        val points = dates.indices.map { i -> toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i]) }
         return AggregatedPerformanceResponse(
             AggregatedPerformanceData(currency = displayCurrency, series = points, xirr = xirr(perPortfolioFx))
         )
@@ -95,80 +90,49 @@ class AggregatePerformanceComposer(
                     }
             }
 
-    /**
-     * Forward-fill one portfolio's snapshots onto the union dates. A portfolio with no snapshot
-     * on/before a union date is "inactive" there (mv contribution 0, excluded from weighting).
-     */
-    private fun alignToDates(
-        snaps: List<DisplaySnapshot>,
-        dates: List<LocalDate>
-    ): List<DisplaySnapshot?> {
-        var cursor = -1
-        return dates.map { date ->
-            while (cursor + 1 < snaps.size && !snaps[cursor + 1].date.isAfter(date)) {
-                cursor++
-            }
-            if (cursor < 0) null else snaps[cursor]
-        }
-    }
-
-    /** Display-ccy totals across the active portfolios on union date [i]. */
-    private fun totalAt(
-        aligned: List<List<DisplaySnapshot?>>,
-        i: Int
-    ): AggregateRow {
-        val active = aligned.mapNotNull { it[i] }
-        return AggregateRow(
-            mv = active.map { it.mv }.sumKnown(),
-            contrib = active.map { it.contrib }.sumKnown(),
-            divs = active.map { it.divs }.sumKnown(),
-            holdsUnits = active.any { it.holdsUnits }
+    /** All the portfolios' money on one day. */
+    private fun totalOf(onDay: List<DisplaySnapshot>) =
+        AggregateRow(
+            mv = onDay.map { it.mv }.sumKnown(),
+            contrib = onDay.map { it.contrib }.sumKnown(),
+            divs = onDay.map { it.divs }.sumKnown(),
+            holdsUnits = onDay.any { it.holdsUnits }
         )
-    }
 
     /**
-     * Chained sub-period composite TWR factor per union date, starting at 1 on the first whose value is
+     * Chained sub-period composite TWR factor per date, starting at 1 on the first whose value is
      * known; see [GrowthChain]. Null on a date whose value is not known, and from the first date the
      * portfolios together are worth less than nothing, or hold units worth nothing.
      */
     private fun chainedFactors(
-        aligned: List<List<DisplaySnapshot?>>,
+        perPortfolio: List<List<DisplaySnapshot>>,
         totals: List<AggregateRow>
     ): List<BigDecimal?> {
         val chain = GrowthChain()
-        return totals.indices.map { i -> chain.next(dayOf(aligned, totals[i], i)) }
+        return totals.mapIndexed { i, total ->
+            val steps = if (i == 0) emptyList() else perPortfolio.map { Step(it[i - 1], it[i]) }
+            chain.next(
+                GrowthDay(
+                    value = total.mv,
+                    flow = steps.map { it.flow }.sumKnown(),
+                    valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
+                    holdsUnits = total.holdsUnits
+                )
+            )
+        }
     }
 
-    /** All the portfolios' money on union date [i]: the flows and growth of those valued before it too. */
-    private fun dayOf(
-        aligned: List<List<DisplaySnapshot?>>,
-        total: AggregateRow,
-        i: Int
-    ): GrowthDay {
-        val steps =
-            aligned.mapNotNull { p -> bothKnown(p.getOrNull(i - 1), p[i]) { prev, curr -> Step(prev, curr) } }
-        val flow = steps.map { it.flow }.sumKnown()
-        return GrowthDay(
-            value = if (steps.isEmpty()) total.mv else steps.map { it.curr.mv }.sumKnown(),
-            flow = flow,
-            valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
-            holdsUnits = total.holdsUnits,
-            carriedOn = total.mv
-        )
-    }
-
-    /** One portfolio's move from its last snapshot to this one. */
+    /** One portfolio's move from one day to the next. */
     private class Step(
         prev: DisplaySnapshot,
-        val curr: DisplaySnapshot
+        curr: DisplaySnapshot
     ) {
         val flow: BigDecimal? = curr.contrib minusKnown prev.contrib
 
-        /** What it held before the flow. A snapshot carried forward from an earlier date has no flow today. */
+        /** What it held before the flow. */
         val beforeFlow: BigDecimal? =
             when {
-                curr === prev -> curr.mv
-                curr.beforeFlow != null -> curr.beforeFlow
+                curr.beforeFlow != null || flow?.signum() == 0 -> curr.beforeFlow ?: curr.mv
                 prev.mv?.signum() == 0 -> BigDecimal.ZERO
                 else -> curr.mv minusKnown flow
             }

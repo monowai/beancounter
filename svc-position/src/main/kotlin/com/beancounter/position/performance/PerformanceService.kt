@@ -7,6 +7,7 @@ import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.contracts.PerformanceResponse
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Trn
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.irr.TwrCalculator
@@ -51,50 +52,76 @@ class PerformanceService(
     fun calculate(
         portfolio: Portfolio,
         months: Int = 12
-    ): PerformanceResponse = calculate(portfolio, months, historyAssetIds = null)
+    ): PerformanceResponse {
+        val endDate = dateUtils.date
+        val chart = chart(portfolio, endDate.minusMonths(months.toLong()), endDate)
+        return value(chart, chart.dates, historyAssetIds = null)
+    }
 
     /**
+     * What a chart of [portfolio] from [startDate] to [endDate] takes. Its trns are only read when the cached
+     * snapshots do not open on [startDate]: an earlier one has the prices of an earlier day.
+     */
+    private fun chart(
+        portfolio: Portfolio,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): Chart {
+        val cached = snapshotCache.fresh(portfolio, endDate)
+        val dates = cached.map { it.valuationDate }.filterNot { it.isBefore(startDate) }
+        if (dates.firstOrNull() == startDate) return Chart(portfolio, dates, cached)
+        val transactions = inputs.transactions(portfolio)
+        val own =
+            if (transactions.isEmpty()) emptyList() else replayer.valuationDates(transactions, startDate, endDate)
+        return Chart(portfolio, own, cached, transactions)
+    }
+
+    /**
+     * [chart] valued on each of [dates], or an empty response when it has nothing to value.
+     *
      * [historyAssetIds] collects the assets to nudge for price history instead of
      * nudging here, so [aggregate] can send one request for every portfolio. Null
      * nudges at once.
      */
-    private fun calculate(
-        portfolio: Portfolio,
-        months: Int,
+    private fun value(
+        chart: Chart,
+        dates: List<LocalDate>,
         historyAssetIds: MutableSet<String>?
     ): PerformanceResponse {
-        val endDate = dateUtils.date
-        val startDate = endDate.minusMonths(months.toLong())
-
-        // Check cache BEFORE fetching transactions to skip all HTTP calls on hit
-        val cached = snapshotCache.window(portfolio, startDate, endDate)
-        return if (cached != null) {
-            response(portfolio, cached)
-        } else {
-            recompute(portfolio, startDate, endDate, historyAssetIds)
+        val portfolio = chart.portfolio
+        val cached = chart.cached.associateBy { it.valuationDate }
+        return when {
+            chart.dates.isEmpty() -> {
+                PerformanceResponse(PerformanceData(portfolio.currency, emptyList()))
+            }
+            cached.keys.containsAll(dates) -> {
+                response(portfolio, dates.map(cached::getValue))
+            }
+            else -> {
+                val transactions = chart.transactions ?: inputs.transactions(portfolio)
+                // The dates other charts asked for today stay, or each would throw out the other's.
+                val valued = (dates + cached.keys).distinct().sorted()
+                log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, valued.size)
+                val prices = inputs.prices(portfolio, transactions, valued, historyAssetIds)
+                val snapshots = replayer.replay(portfolio, transactions, valued, prices)
+                snapshotCache.store(portfolio.id, snapshots)
+                val asked = dates.toSet()
+                response(
+                    portfolio,
+                    snapshots.filter { it.valuationDate in asked },
+                    transactions.firstOrNull()?.tradeDate
+                )
+            }
         }
     }
 
-    /** Values [portfolio] from its transactions, or an empty response when there is nothing to value. */
-    private fun recompute(
-        portfolio: Portfolio,
-        startDate: LocalDate,
-        endDate: LocalDate,
-        historyAssetIds: MutableSet<String>?
-    ): PerformanceResponse {
-        val transactions = inputs.transactions(portfolio)
-        val valuationDates =
-            if (transactions.isEmpty()) emptyList() else replayer.valuationDates(transactions, startDate, endDate)
-        if (valuationDates.isEmpty()) {
-            return PerformanceResponse(PerformanceData(portfolio.currency, emptyList()))
-        }
-        log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, valuationDates.size)
-
-        val prices = inputs.prices(portfolio, transactions, valuationDates, historyAssetIds)
-        val snapshots = replayer.replay(portfolio, transactions, valuationDates, prices)
-        snapshotCache.store(portfolio.id, snapshots)
-        return response(portfolio, snapshots, transactions.first().tradeDate)
-    }
+    /** One portfolio's part in a chart: when to value it, and what is at hand to do so. */
+    private class Chart(
+        val portfolio: Portfolio,
+        val dates: List<LocalDate>,
+        val cached: List<CachedSnapshot>,
+        val transactions: List<Trn>? = null
+    )
 
     private fun response(
         portfolio: Portfolio,
@@ -127,9 +154,10 @@ class PerformanceService(
 
     /**
      * Aggregate per-portfolio TWR series into a single composite series in
-     * `displayCurrency`. Uses each portfolio's existing cached / computed TWR
-     * (`calculate()`) and combines with chained sub-period AUM-weighted
+     * `displayCurrency`, combined with chained sub-period AUM-weighted
      * composite per GIPS; see [AggregatePerformanceComposer].
+     *
+     * Every portfolio is valued on the days any of them is, so that each day adds up that day's values.
      */
     fun aggregate(
         portfolios: List<Portfolio>,
@@ -139,42 +167,43 @@ class PerformanceService(
         if (portfolios.isEmpty()) {
             return AggregatedPerformanceResponse(AggregatedPerformanceData(displayCurrency))
         }
-        val perPortfolio = calculateAll(portfolios, months)
-        val fxRates = inputs.displayCurrencyRates(perPortfolio, displayCurrency, dateUtils.date)
+        val endDate = dateUtils.date
+        val startDate = endDate.minusMonths(months.toLong())
+        val charts = concurrently(portfolios) { chart(it, startDate, endDate) }
+        val dates = charts.flatMap { it.dates }.distinct().sorted()
+        val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
+        val perPortfolio = concurrently(charts) { it.portfolio to value(it, dates, historyAssetIds).data }
+        inputs.ensureAssetHistory(historyAssetIds, startDate)
+        val fxRates = inputs.displayCurrencyRates(perPortfolio, displayCurrency, endDate)
         return aggregateComposer.compose(perPortfolio, displayCurrency, fxRates)
     }
 
     /**
-     * Calculates each portfolio, [AGGREGATE_CONCURRENCY] at a time, then nudges price
-     * history once for the assets of every portfolio that missed the cache. One at a
+     * [work] on each of [items], [AGGREGATE_CONCURRENCY] at a time, as the caller. One at a
      * time, a cold 18-portfolio wealth page ran over 100s on kauri and hit the 60s
      * bulk-price read timeout.
      */
-    private fun calculateAll(
-        portfolios: List<Portfolio>,
-        months: Int
-    ): List<Pair<Portfolio, PerformanceData>> {
+    private fun <T, R> concurrently(
+        items: List<T>,
+        work: (T) -> R
+    ): List<R> {
         val securityContext = SecurityContextHolder.getContext()
-        val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
         val permits = Semaphore(AGGREGATE_CONCURRENCY)
-        val perPortfolio =
-            runBlockingTraced(Dispatchers.IO) {
-                portfolios
-                    .map { portfolio ->
-                        async {
-                            permits.withPermit {
-                                SecurityContextHolder.setContext(securityContext)
-                                try {
-                                    portfolio to calculate(portfolio, months, historyAssetIds).data
-                                } finally {
-                                    SecurityContextHolder.clearContext()
-                                }
+        return runBlockingTraced(Dispatchers.IO) {
+            items
+                .map { item ->
+                    async {
+                        permits.withPermit {
+                            SecurityContextHolder.setContext(securityContext)
+                            try {
+                                work(item)
+                            } finally {
+                                SecurityContextHolder.clearContext()
                             }
                         }
-                    }.awaitAll()
-            }
-        inputs.ensureAssetHistory(historyAssetIds, dateUtils.date.minusMonths(months.toLong()))
-        return perPortfolio
+                    }
+                }.awaitAll()
+        }
     }
 
     companion object {

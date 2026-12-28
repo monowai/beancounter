@@ -100,20 +100,6 @@ object SplitAdjuster {
     }
 
     /**
-     * The day's change from a rebased row's own close and previousClose. The stored change was
-     * taken on the raw basis, so it no longer agrees with the rebased pair. A row with no
-     * previousClose keeps its stored change: there is nothing to measure from.
-     */
-    private fun withChange(p: PricePoint): PricePoint {
-        if (p.previousClose.signum() <= 0) return p
-        val change = p.close.subtract(p.previousClose)
-        return p.copy(
-            change = change,
-            changePercent = DayChange.changePercent(change, p.previousClose)
-        )
-    }
-
-    /**
      * Cumulative split factor for every split with an ex-date strictly after [after], from a
      * chronological `(priceDate, split)` series, using the same transition rule as [adjust].
      * Divide a price observed on [after] by it to put the price on the latest share basis.
@@ -277,6 +263,20 @@ private fun distance(
     a: BigDecimal,
     b: BigDecimal
 ): Double = abs(ln(a.toDouble() / b.toDouble()))
+
+/**
+ * The day's change from a rebased row's own close and previousClose. The stored change was
+ * taken on the raw basis, so it no longer agrees with the rebased pair. A row with no
+ * previousClose keeps its stored change: there is nothing to measure from.
+ */
+private fun withChange(p: PricePoint): PricePoint {
+    if (p.previousClose.signum() <= 0) return p
+    val change = p.close.subtract(p.previousClose)
+    return p.copy(
+        change = change,
+        changePercent = DayChange.changePercent(change, p.previousClose)
+    )
+}
 
 private fun divideIfPositive(
     value: BigDecimal,

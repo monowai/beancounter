@@ -97,8 +97,8 @@ private class SnapshotReplay(
 
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
-        val hasFlow = remaining.takeWhile { it.tradeDate == valDate }.any { boundary.isFlowEvent(it) }
-        val valueBeforeFlow = if (hasFlow) growthValueOn(valDate) else null
+        // Any entry can be on the day of another portfolio's flow, and what it gained or cost is after that.
+        val valueBeforeFlow = if (remaining.firstOrNull()?.tradeDate == valDate) growthValueOn(valDate) else null
         restatedReturn = BigDecimal.ZERO
         flowOnDay = BigDecimal.ZERO
         advanceWhile { it.tradeDate == valDate }

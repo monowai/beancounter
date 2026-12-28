@@ -50,6 +50,7 @@ class GrowthBetweenChartDatesTest {
     private val portfolio = Portfolio(id = "gap", code = "GAP", currency = USD, base = USD, owner = owner)
     private var closes: (LocalDate) -> String? = { "100" }
     private var paidIn = "2000"
+    private var later = emptyList<Trn>()
     private val priceService =
         mock<PriceService> {
             on { getBulkPrices(any(), any()) } doAnswer { asked ->
@@ -67,7 +68,8 @@ class GrowthBetweenChartDatesTest {
                 mock<TrnService> {
                     on { query(any<Portfolio>(), any()) } doAnswer {
                         TrnResponse(
-                            listOf(trn(TrnType.DEPOSIT, usdCashBalance, paidIn), trn(TrnType.BUY, share, "2000"))
+                            listOf(trn(TrnType.DEPOSIT, usdCashBalance, paidIn), trn(TrnType.BUY, share, "2000")) +
+                                later
                         )
                     }
                 },
@@ -111,6 +113,25 @@ class GrowthBetweenChartDatesTest {
             assertThat(growth[today]).isNull()
             assertThat(growth[between.withDayOfMonth(1)]).isEqualByComparingTo("1000")
             assertThat(growth).doesNotContainKey(between.plusDays(1))
+        }
+    }
+
+    @Test
+    fun `should value a deposit on a day without a price at the last one known, between the chart's dates`() {
+        closes = {
+            if (it == between) {
+                null
+            } else if (it == between.minusDays(1)) {
+                "150"
+            } else {
+                "100"
+            }
+        }
+        later = listOf(trn(TrnType.DEPOSIT, usdCashBalance, "3000").copy(tradeDate = between))
+
+        // 2,000 grew to 3,000 before the deposit, and 6,000 fell to 5,000 after it.
+        listOf(alone(), together()).forEach { growth ->
+            assertThat(growth[today]).isEqualByComparingTo("1250")
         }
     }
 

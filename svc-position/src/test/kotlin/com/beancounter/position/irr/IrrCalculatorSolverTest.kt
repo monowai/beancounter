@@ -1,5 +1,6 @@
 package com.beancounter.position.irr
 
+import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -7,6 +8,7 @@ import com.beancounter.common.utils.AssetUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.US
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -220,5 +222,19 @@ class IrrCalculatorSolverTest {
         assertThat(result).isNotNull
         assertThat(result).isFinite
         // A more sophisticated initial guess might improve convergence
+    }
+
+    @Test
+    fun `should find the nearest of the rates that fit when two are close together`() {
+        // Each hundred days the money grows 1.55, 1.56 or 100 times: all three make these flows worth nothing.
+        val start = LocalDate.of(2024, 1, 2)
+        val flows =
+            listOf(-1.0, 103.11, -313.418, 241.8).mapIndexed { i, amount ->
+                CashFlow(amount, start.plusDays(i * 100L))
+            }
+
+        val result = IrrCalculator(365, DateUtils()).calculate(PeriodicCashFlows().apply { addAll(flows) })
+
+        assertThat(result).isCloseTo(1.55 * 1.55 * 1.55 - 1, within(1e-6))
     }
 }

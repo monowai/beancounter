@@ -16,8 +16,12 @@ import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.broker.TrnBrokerService
+import com.beancounter.marketdata.trn.broker.TrnBrokerService.Companion.NO_BROKER
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.InstanceOfAssertFactories.BIG_DECIMAL
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -64,9 +68,11 @@ class BrokerHoldingsSplitTest {
         brokerName: String,
         portfolioCode: String,
         assetCode: String,
-        sellQty: String
+        sellQty: String,
+        splitBroker: String? = null
     ): Broker {
         val broker = brokerRepository.save(Broker(name = brokerName, owner = user))
+        val splitAt = splitBroker?.let { if (it == brokerName) broker else brokerRepository.save(Broker(it, it, user)) }
         val portfolio =
             portfolioService
                 .save(
@@ -98,14 +104,14 @@ class BrokerHoldingsSplitTest {
                 tradeDate = LocalDate.of(2026, 1, 1)
             )
         )
-        // 4:1 SPLIT — corporate action, carries NO broker
+        // 4:1 SPLIT, a corporate action: usually it carries no broker
         trnRepository.save(
             Trn(
                 trnType = TrnType.SPLIT,
                 asset = asset,
                 quantity = BigDecimal("4"),
                 portfolio = portfolio,
-                broker = null,
+                broker = splitAt,
                 tradeDate = LocalDate.of(2026, 4, 21)
             )
         )
@@ -208,5 +214,36 @@ class BrokerHoldingsSplitTest {
         assertThat(trns.map { it.trnType })
             .describedAs("split must be returned so the Accumulator can apply it")
             .contains(TrnType.SPLIT)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["DBS", "IBKR"])
+    fun `a split recorded at any broker applies once at each that holds the asset`(splitBroker: String) {
+        val user = SystemUser(id = "split-at-$splitBroker", email = "split-at-$splitBroker@test.com")
+        mockAuthConfig.login(user, systemUserService)
+        val broker = seedSplitScenario(user, "DBS", "BSPLIT-$splitBroker", "BSPL", sellQty = "40", splitBroker)
+
+        assertThat(trnBrokerService.getBrokerHoldings(broker.id).holdings.map { it.quantity })
+            .singleElement(BIG_DECIMAL)
+            .isEqualByComparingTo("8")
+        assertThat(trnBrokerService.findForBroker(broker.id, LocalDate.of(2026, 6, 23)).map { it.trnType })
+            .containsExactlyInAnyOrder(TrnType.BUY, TrnType.SPLIT, TrnType.SELL)
+    }
+
+    @Test
+    fun `a split applies to units held at no broker`() {
+        val user = SystemUser(id = "split-no-broker", email = "split-no-broker@test.com")
+        mockAuthConfig.login(user, systemUserService)
+        val broker = seedSplitScenario(user, "DBS", "BSPLIT-NB", "BSPL", sellQty = "40", splitBroker = "DBS")
+        trnRepository.findAllByBrokerId(broker.id, user).filter { it.trnType != TrnType.SPLIT }.forEach {
+            it.broker = null
+            trnRepository.save(it)
+        }
+
+        assertThat(trnBrokerService.getBrokerHoldings(NO_BROKER).holdings.map { it.quantity })
+            .singleElement(BIG_DECIMAL)
+            .isEqualByComparingTo("8")
+        assertThat(trnBrokerService.findForBroker(NO_BROKER, LocalDate.of(2026, 6, 23)).map { it.trnType })
+            .containsExactlyInAnyOrder(TrnType.BUY, TrnType.SPLIT, TrnType.SELL)
     }
 }

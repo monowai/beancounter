@@ -126,13 +126,13 @@ internal object BrokerHoldingAggregation {
         }
 
     /**
-     * Holdings for [transactions] by asset, sorted by asset code. Assets that net to zero are
-     * dropped; sold-out portfolio groups are kept so reconciliation shows their history.
+     * Holdings for [transactions] by asset, sorted by asset code. Assets that every portfolio sold out
+     * of are dropped; otherwise sold-out groups are kept so reconciliation shows their history.
      */
     fun holdings(transactions: Collection<Trn>): List<BrokerHoldingPosition> =
         aggregateByAsset(transactions)
             .values
-            .filter { it.quantity.compareTo(BigDecimal.ZERO) != 0 }
+            .filter { asset -> asset.portfolioMap.values.any { it.quantity.signum() != 0 } }
             .sortedBy { it.assetCode }
             .map { agg ->
                 BrokerHoldingPosition(
@@ -174,16 +174,14 @@ internal object BrokerHoldingAggregation {
 
     /**
      * Aggregate [transactions] (all for the same [assetId]) into a single
-     * [BrokerHoldingPosition], excluding zero-quantity portfolio groups. Returns
-     * null when the asset's net quantity across all groups is zero, or every
-     * portfolio group nets to zero.
+     * [BrokerHoldingPosition], excluding zero-quantity portfolio groups. Null when
+     * every portfolio group nets to zero.
      */
     fun assetHolding(
         assetId: String,
         transactions: Collection<Trn>
     ): BrokerHoldingPosition? {
         val agg = aggregateByAsset(transactions)[assetId] ?: return null
-        if (agg.quantity.compareTo(BigDecimal.ZERO) == 0) return null
         val portfolioGroups =
             buildPortfolioGroups(agg.portfolioMap.values)
                 .filter { it.quantity.compareTo(BigDecimal.ZERO) != 0 }

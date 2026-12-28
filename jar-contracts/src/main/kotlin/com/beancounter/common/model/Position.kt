@@ -35,7 +35,7 @@ class Position(
     var moneyValues: MutableMap<In, MoneyValues> = EnumMap(In::class.java)
 
     /**
-     * Tracks quantity held at each broker.
+     * Tracks quantity held at each broker: negative where units were sold that the broker did not hold.
      * Key is the broker name, value is the quantity held.
      * Only populated when transactions have broker information.
      */
@@ -148,6 +148,15 @@ class Position(
     fun getMoneyValues(reportCurrency: In): MoneyValues =
         moneyValues[reportCurrency]
             ?: throw BusinessException("$reportCurrency Position does not exist for ${asset.name}")
+
+    /** Adds [quantity] to what [brokerName] holds; a broker that holds none is not listed. */
+    fun addHeld(
+        brokerName: String,
+        quantity: BigDecimal
+    ) {
+        val total = (held[brokerName] ?: BigDecimal.ZERO).add(quantity)
+        if (total.signum() == 0) held.remove(brokerName) else held[brokerName] = total
+    }
 
     override fun toString(): String = "Position(asset=$asset)"
 }

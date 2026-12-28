@@ -104,7 +104,7 @@ private fun Position.addHolding(source: Position) {
     source.moneyValues.forEach { (bucket, values) -> getMoneyValues(bucket, values.currency).add(values) }
     // Per-broker holdings survive aggregation so the UI can cap
     // a sell at what the chosen broker actually holds.
-    source.held.forEach { (broker, qty) -> held.merge(broker, qty, BigDecimal::add) }
+    source.held.forEach(::addHeld)
     source.subAccounts.forEach { (code, balance) -> subAccounts.merge(code, balance, BigDecimal::add) }
 }
 

@@ -73,6 +73,19 @@ class BrokerHoldingAggregationTest {
     }
 
     @Test
+    fun `units one portfolio sold without holding them show, though another holds as many`() {
+        val trns = listOf(trn(TrnType.BUY, "10"), trn(TrnType.SELL, "10", portfolio = second))
+
+        listOf(
+            BrokerHoldingAggregation.holdings(trns).singleOrNull(),
+            BrokerHoldingAggregation.assetHolding(asset.id, trns)
+        ).forEach { holding ->
+            assertThat(holding?.portfolioGroups?.associate { it.portfolioId to it.quantity.toInt() })
+                .isEqualTo(mapOf("first" to 10, "second" to -10))
+        }
+    }
+
+    @Test
     fun `an asset holding leaves out sold-out portfolio groups`() {
         val holding =
             BrokerHoldingAggregation.assetHolding(

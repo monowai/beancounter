@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.trn.broker
 
 import com.beancounter.common.exception.NotFoundException
+import com.beancounter.common.model.Broker
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
@@ -47,33 +48,14 @@ class TrnBrokerService(
     ): Collection<Trn> {
         val user = systemUserService.getOrThrow()
 
-        val results =
+        val trades =
             if (brokerId == NO_BROKER) {
-                trnRepository.findAllWithNoBrokerForPositions(
-                    user,
-                    tradeDate,
-                    TrnStatus.SETTLED
-                )
+                trnRepository.findAllWithNoBrokerForPositions(user, tradeDate, TrnStatus.SETTLED)
             } else {
-                val broker =
-                    brokerService.findById(brokerId, user).orElseThrow {
-                        NotFoundException("Broker not found: $brokerId")
-                    }
-                // Splits carry no broker; merge them so the Accumulator applies the
-                // split adjustment to the broker-scoped position.
-                trnRepository.findAllByBrokerIdForPositions(
-                    broker.id,
-                    user,
-                    tradeDate,
-                    TrnStatus.SETTLED
-                ) +
-                    trnRepository.findBrokerSplits(
-                        broker.id,
-                        user,
-                        tradeDate,
-                        TrnStatus.SETTLED
-                    )
+                val broker = brokerOf(brokerId, user)
+                trnRepository.findAllByBrokerIdForPositions(broker.id, user, tradeDate, TrnStatus.SETTLED)
             }
+        val results = trades + trnRepository.findBrokerSplits(brokerId, user, tradeDate, TrnStatus.SETTLED)
         log.trace("trns: ${results.size}, broker: $brokerId, asAt: $tradeDate")
         return postProcess(results.toList())
     }
@@ -191,27 +173,24 @@ class TrnBrokerService(
     private fun resolveBrokerTransactions(
         brokerId: String,
         user: SystemUser
-    ): Triple<String, String, Collection<Trn>> =
-        if (brokerId == NO_BROKER) {
-            Triple(
-                NO_BROKER,
-                "No Broker",
-                trnRepository.findWithNoBroker(user, TrnStatus.SETTLED)
-            )
-        } else {
-            val broker =
-                brokerService.findById(brokerId, user).orElseThrow {
-                    NotFoundException("Broker not found: $brokerId")
-                }
-            // Splits carry no broker; merge them so BrokerHoldingAggregation is
-            // split-adjusted instead of reading negative on a sold-out holding.
-            val trades = trnRepository.findByBrokerIdAndOwner(brokerId, user, TrnStatus.SETTLED)
-            val splits = trnRepository.findBrokerSplits(brokerId, user, DateUtils().date, TrnStatus.SETTLED)
-            Triple(
-                broker.id,
-                broker.name,
-                trades + splits
-            )
+    ): Triple<String, String, Collection<Trn>> {
+        val (name, trades) =
+            if (brokerId == NO_BROKER) {
+                "No Broker" to trnRepository.findWithNoBroker(user, TrnStatus.SETTLED)
+            } else {
+                val broker = brokerOf(brokerId, user)
+                broker.name to trnRepository.findByBrokerIdAndOwner(broker.id, user, TrnStatus.SETTLED)
+            }
+        val splits = trnRepository.findBrokerSplits(brokerId, user, DateUtils().date, TrnStatus.SETTLED)
+        return Triple(brokerId, name, trades + splits)
+    }
+
+    private fun brokerOf(
+        brokerId: String,
+        user: SystemUser
+    ): Broker =
+        brokerService.findById(brokerId, user).orElseThrow {
+            NotFoundException("Broker not found: $brokerId")
         }
 
     /**

@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.marketvalue.PositionValuationService
+import com.beancounter.position.valuation.PortfolioConsolidation
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -21,7 +22,8 @@ import org.springframework.stereotype.Service
 class BrokerPositionService(
     private val trnService: TrnService,
     private val positionService: PositionService,
-    private val positionValuationService: PositionValuationService
+    private val positionValuationService: PositionValuationService,
+    private val portfolioConsolidation: PortfolioConsolidation
 ) {
     private val log = LoggerFactory.getLogger(BrokerPositionService::class.java)
 
@@ -53,20 +55,14 @@ class BrokerPositionService(
             return PositionResponse()
         }
 
-        // Sort transactions by trade date (required by Accumulator)
-        val sortedTransactions = trns.sortedBy { it.tradeDate }
-
-        // Use the first transaction's portfolio as context for currency settings
-        val contextPortfolio = sortedTransactions.first().portfolio
-
-        // Build positions from broker transactions using the normal accumulation flow
-        val positionRequest =
-            PositionRequest(
-                contextPortfolio.id,
-                sortedTransactions
-            )
-        val positionResponse = positionService.build(contextPortfolio, positionRequest)
-        val positions = positionResponse.data
+        // The first transaction's portfolio gives the currencies.
+        val context = trns.minBy { it.tradeDate }.portfolio
+        // Each portfolio on its own: they all record the same split, and it scales their own units only.
+        val perPortfolio =
+            trns.groupBy { it.portfolio.id }.values.map { own ->
+                own.first().portfolio to positionService.build(context, PositionRequest(context.id, own)).data
+            }
+        val positions = portfolioConsolidation.consolidate(context, perPortfolio)
 
         // Filter out cash positions - they are accumulated from trade settlements
         // but not relevant for broker reconciliation

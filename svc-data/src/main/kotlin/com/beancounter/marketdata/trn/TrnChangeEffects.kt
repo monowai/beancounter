@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.AutoSettleResult
@@ -50,6 +51,17 @@ class TrnChangeEffects(
 
     /** The auto-settled cash legs of [trn]. */
     fun cashLegs(trn: Trn): CashLegs = tradeCashLegs.of(trn)
+
+    /**
+     * Refused (403) unless the caller may change every portfolio that holds a cash leg of [trns]: a
+     * leg moves with its transaction. Asked before the first of them is changed.
+     */
+    fun requireWriteToCashLegs(trns: Collection<Trn>) {
+        val portfolios = trns.flatMap { cashLegs(it).legs }.map { it.portfolio }.distinctBy { it.id }
+        if (!portfolios.all(portfolioAccessControl::canWrite)) {
+            throw ForbiddenException("Cash of this transaction is in a portfolio you cannot change")
+        }
+    }
 
     /** True when [trn]'s type auto-settles, so its cash legs follow it through later writes. */
     fun autoSettles(trn: Trn): Boolean = cashAutoSettleService.autoSettles(trn.trnType)

@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.trn
 
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
@@ -90,6 +91,15 @@ interface TrnRepository :
      * different column) and must be checked separately before delete.
      */
     fun existsByCashAssetId(assetId: String): Boolean
+
+    /** The portfolios with a transaction in the asset, or one that settles its cash to it. */
+    @Query(
+        "select distinct p from Trn t join t.portfolio p " +
+            "where t.asset.id = :assetId or t.cashAsset.id = :assetId"
+    )
+    fun findPortfoliosUsing(
+        @Param("assetId") assetId: String
+    ): List<Portfolio>
 
     @Modifying
     @Query("UPDATE Trn t SET t.cashAsset = null WHERE t.cashAsset.id = :assetId")

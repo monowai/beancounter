@@ -14,6 +14,8 @@ import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
+import com.beancounter.marketdata.cash.CashLegs
+import com.beancounter.marketdata.cash.TradeCashLegs
 import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnPostProcessor
@@ -72,6 +74,8 @@ class TrnSettleTest {
                 com.beancounter.marketdata.cash
                     .AutoSettleResult()
             )
+        val tradeCashLegs = mock<TradeCashLegs>()
+        whenever(tradeCashLegs.of(any(), anyOrNull())).thenReturn(CashLegs())
         trnPostProcessor = mock()
         whenever(trnPostProcessor.postProcess(any<List<Trn>>()))
             .thenAnswer { it.getArgument<List<Trn>>(0) }
@@ -79,7 +83,13 @@ class TrnSettleTest {
             TrnSettlementService(
                 trnRepository = trnRepository,
                 fxTransactions = fxTransactions,
-                trnChangeEffects = TrnChangeEffects(cashAutoSettleService, mock(), cacheInvalidationProducer, mock()),
+                trnChangeEffects =
+                    TrnChangeEffects(
+                        cashAutoSettleService,
+                        tradeCashLegs,
+                        cacheInvalidationProducer,
+                        mock()
+                    ),
                 writablePortfolios = writablePortfolios,
                 trnPostProcessor = trnPostProcessor,
                 cashTrnServices = mock()

@@ -25,6 +25,7 @@ import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.utils.BcMvcHelper
 import com.beancounter.marketdata.utils.PORTFOLIO_ROOT
 import com.beancounter.marketdata.utils.RegistrationUtils
+import com.beancounter.marketdata.utils.TRNS_ROOT
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -121,6 +122,16 @@ class FundingPortfolioTest {
             return objectMapper.readValue(body, TrnResponse::class.java)
         }
 
+        fun settle(
+            portfolio: Portfolio,
+            trnIds: List<String>,
+            action: String = "settle"
+        ): MockHttpServletResponse =
+            send(post("$TRNS_ROOT/portfolio/{id}/{action}", portfolio.id, action), mapOf("trnIds" to trnIds))
+
+        fun unsettle(trnId: String): MockHttpServletResponse =
+            send(patch("$TRNS_ROOT/{id}/status", trnId), mapOf("status" to "PROPOSED"))
+
         private fun send(
             request: MockHttpServletRequestBuilder,
             body: Any
@@ -157,6 +168,8 @@ class FundingPortfolioTest {
         portfolio: Portfolio,
         fundingId: String
     ): Portfolio = portfolioRepository.save(portfolio.copy(cashPortfolioId = fundingId))
+
+    private fun statuses() = trnRepository.findAll().associate { it.id to it.status }
 
     private fun entriesIn(portfolio: Portfolio) =
         trnRepository.findAll().filter { it.portfolio.id == portfolio.id }.map { it.trnType }
@@ -279,5 +292,39 @@ class FundingPortfolioTest {
 
         assertThat(entriesIn(bob.funding)).containsExactly(TrnType.WITHDRAWAL)
         assertThat(entriesIn(invest)).containsExactlyInAnyOrder(TrnType.EXPENSE, TrnType.DEPOSIT)
+    }
+
+    @Test
+    fun `should settle and unsettle a trade only while every portfolio with its cash may be changed`() {
+        val ann = Holder()
+        val bob = Holder()
+        val invest = fundedBy(ann.created(null), bob.funding.id)
+        val shared = share(bob.funding, invest.owner)
+        val (first, second) =
+            List(2) {
+                ann
+                    .spend(invest)
+                    .data.trns
+                    .single()
+                    .id
+            }
+        assertThat(ann.settle(invest, listOf(first)).status).isEqualTo(200)
+        val before = statuses()
+
+        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+
+        listOf(
+            ann.unsettle(first),
+            ann.settle(invest, listOf(first), "unsettle"),
+            ann.settle(invest, listOf(second))
+        ).forEach {
+            assertThat(it.status).`as`(it.contentAsString).isEqualTo(403)
+            assertThat(it.contentAsString).doesNotContain(bob.funding.code)
+        }
+        assertThat(statuses()).isEqualTo(before)
+
+        portfolioShareRepository.save(shared.copy(status = ShareStatus.ACTIVE))
+        assertThat(ann.settle(invest, listOf(second)).status).isEqualTo(200)
+        assertThat(ann.unsettle(first).status).isEqualTo(200)
     }
 }

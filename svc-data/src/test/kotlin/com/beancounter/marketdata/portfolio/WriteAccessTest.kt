@@ -98,6 +98,9 @@ class WriteAccessTest {
         fun portfolio(): Portfolio =
             helper.portfolio(PortfolioInput("WA${UUID.randomUUID().toString().take(8)}".uppercase()))
 
+        fun account(code: String): Asset =
+            helper.asset(AssetRequest(AssetInput.toAccount(USD, code, code, owner = own.owner.id)))
+
         fun send(
             method: String,
             path: String,
@@ -306,7 +309,7 @@ class WriteAccessTest {
                     "POST /fx/bulk",
                     "POST /classifications/bulk"
                 ),
-            "changes only what the caller recorded, and asks for write access where that is" to
+            "deletes only what the caller recorded, and is refused when they cannot change each portfolio it is in" to
                 setOf(
                     "DELETE /cash/statements/{statementId}"
                 ),
@@ -325,7 +328,22 @@ class WriteAccessTest {
                     "POST /resource-shares/{shareId}/accept",
                     "DELETE /resource-shares/{shareId}"
                 ),
-            "changes the caller's own account, brokers, assets and lists" to
+            "deletes the caller's own assets, and is refused while a portfolio they cannot change uses one" to
+                setOf(
+                    "DELETE /offboard/account",
+                    "DELETE /offboard/assets",
+                    "DELETE /offboard/wealth",
+                    "DELETE /assets/me/{assetId}"
+                ),
+            "describes the caller's own assets, and changes no transaction in them, whoever holds them" to
+                setOf(
+                    "PATCH /assets/me/{assetId}",
+                    "POST /assets/config/{assetId}",
+                    "DELETE /assets/config/{assetId}",
+                    "POST /assets/valuations/confirm",
+                    "PUT /assets/valuations/order"
+                ),
+            "changes the caller's own account, portfolios, brokers and lists" to
                 setOf(
                     "POST /register",
                     "PATCH /me",
@@ -336,21 +354,12 @@ class WriteAccessTest {
                     "POST /me/api-keys/widget",
                     "DELETE /me/api-keys/current",
                     "DELETE /me/api-keys/{id}",
-                    "DELETE /offboard/account",
-                    "DELETE /offboard/assets",
                     "DELETE /offboard/portfolios",
-                    "DELETE /offboard/wealth",
                     "DELETE /payslips/recurring",
                     "POST /brokers",
                     "PATCH /brokers/{id}",
                     "DELETE /brokers/{id}",
                     "POST /assets/me/import",
-                    "PATCH /assets/me/{assetId}",
-                    "DELETE /assets/me/{assetId}",
-                    "POST /assets/config/{assetId}",
-                    "DELETE /assets/config/{assetId}",
-                    "POST /assets/valuations/confirm",
-                    "PUT /assets/valuations/order",
                     "POST /watchlist/items",
                     "PATCH /watchlist/items/{itemId}",
                     "DELETE /watchlist/items/{itemId}",
@@ -360,7 +369,7 @@ class WriteAccessTest {
                     "POST /tax-rates",
                     "DELETE /tax-rates/{countryCode}"
                 ),
-            "changes market and reference data, which no portfolio owns" to
+            "changes prices and what is known of an asset, for everyone, and no transaction" to
                 setOf(
                     "POST /assets",
                     "POST /assets/{assetId}/enrich",
@@ -400,7 +409,7 @@ class WriteAccessTest {
             trnRepository
                 .findAll()
                 .filter { it.portfolio.id == shared.id }
-                .map { listOf(it.id, it.status, it.quantity.toDouble(), it.tradeDate).toString() }
+                .map { listOf(it.id, it.status, it.quantity.toDouble(), it.tradeDate, it.cashAsset?.id).toString() }
         return listOf(portfolio?.name) + trns.sorted()
     }
 
@@ -531,5 +540,45 @@ class WriteAccessTest {
 
         assertThat(listOf(changed, purged).map { it.status }).containsOnly(200)
         assertThat(deleted.status).isNotIn(403, 404)
+    }
+
+    @Test
+    fun `should keep an asset that a portfolio the caller cannot change still uses`() {
+        val adviser = Holder()
+        val share = share(adviser, ShareAccessLevel.FULL)
+        val traded = adviser.account("TRADED")
+        val settlesTo = adviser.account("CASH")
+        val use = trn().copy(assetId = traded.id, trnType = TrnType.ADD)
+        assertThat(adviser.send("POST", "/trns", TrnRequest(shared.id, listOf(use))).status).isEqualTo(200)
+        // As an older one can be: a cash account must be the portfolio owner's now.
+        trnRepository.save(trnRepository.findById(settled).get().apply { cashAsset = settlesTo })
+        portfolioShareRepository.save(share.copy(status = ShareStatus.REVOKED))
+        val before = contents()
+
+        listOf(
+            "/assets/me/${traded.id}",
+            "/assets/me/${settlesTo.id}",
+            "/offboard/assets",
+            "/offboard/wealth",
+            "/offboard/account"
+        ).forEach { path ->
+            val response = adviser.send("DELETE", path)
+            assertThat(response.status).`as`("$path: ${response.contentAsString}").isEqualTo(400)
+            assertThat(response.contentAsString).contains("is still used elsewhere").doesNotContain(shared.code)
+            assertThat(contents()).`as`(path).isEqualTo(before)
+        }
+        assertThat(portfolioRepository.findById(adviser.own.id)).isPresent
+    }
+
+    @Test
+    fun `should delete an asset that only portfolios the caller may change use`() {
+        val adviser = Holder()
+        share(adviser, ShareAccessLevel.FULL)
+        val asset = adviser.account("OPEN")
+        val use = trn().copy(assetId = asset.id, trnType = TrnType.ADD)
+        assertThat(adviser.send("POST", "/trns", TrnRequest(shared.id, listOf(use))).status).isEqualTo(200)
+
+        assertThat(adviser.send("DELETE", "/assets/me/${asset.id}").status).isEqualTo(200)
+        assertThat(trnRepository.existsByAssetId(asset.id)).isFalse()
     }
 }

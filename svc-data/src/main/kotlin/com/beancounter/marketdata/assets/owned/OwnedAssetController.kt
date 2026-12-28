@@ -108,6 +108,7 @@ class OwnedAssetController(
         description = """
             Deletes an asset owned by the authenticated user.
             Only assets with a systemUser matching the current user can be deleted.
+            Refused (400) while transactions the caller cannot change still use the asset.
         """
     )
     @ApiResponses(

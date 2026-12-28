@@ -60,8 +60,9 @@ class TrnSettlementController(
             For Unsettle, the response includes the ids of any auto-settled
             sibling transactions (the WITHDRAWAL + DEPOSIT cash legs). They are
             reverted to PROPOSED with the transaction. For a transaction whose
-            type does not auto-settle they are deleted instead, which needs write
-            access (403 otherwise), and the ids say only what to refresh.
+            type does not auto-settle they are deleted instead, and the ids say
+            only what to refresh. Both need write access to the portfolios the legs
+            are in (403 otherwise, and nothing changes).
         """
     )
     fun updateStatus(

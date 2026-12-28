@@ -51,57 +51,46 @@ class TrnSettlementService(
     private val log = LoggerFactory.getLogger(TrnSettlementService::class.java)
 
     /**
-     * Settle transactions by updating their status from PROPOSED to SETTLED.
+     * Settle transactions by updating their status from PROPOSED to SETTLED. Refused (403) as a
+     * whole, before any is settled, unless the caller may change each portfolio with a cash leg of theirs.
      */
     fun settleTransactions(
         portfolioId: String,
         trnIds: List<String>
     ): TrnSaveResult {
         val portfolio = writablePortfolios.find(portfolioId)
-        val settled = trnIds.mapNotNull { settleOne(portfolio, it) }
+        val (ahead, due) =
+            inStatus(portfolio, trnIds, TrnStatus.PROPOSED)
+                .partition { DateUtils.isAfterMarketToday(it.tradeDate, it.asset.market) }
+        ahead.forEach { log.warn("Cannot settle transaction {} - tradeDate {} is in the future", it.id, it.tradeDate) }
+        trnChangeEffects.requireWriteToCashLegs(due)
+        // Null when FX can't resolve yet: that one stays PROPOSED for retry.
+        val settled = due.mapNotNull { settleWithCash(portfolio, it) }
         log.info("Settled {} transactions for portfolio {}", settled.size, portfolio.code)
         val trns = settled.map { it.trn }
         trnChangeEffects.invalidate(portfolio.id, trns, settled.flatMap { it.cashLegs })
         return TrnSaveResult(trnPostProcessor.postProcess(trns).toList(), settled.flatMap { it.warnings })
     }
 
-    /**
-     * Settle a single PROPOSED transaction. Returns it with the cash legs it moved, or null
-     * (with a warning) when it is missing, not PROPOSED, future-dated, or FX
-     * can't resolve yet (leaving it PROPOSED for retry).
-     */
-    private fun settleOne(
+    /** The transactions of [portfolio] among [trnIds] that are [status]. Any other is left out, with a warning. */
+    private fun inStatus(
         portfolio: Portfolio,
-        trnId: String
-    ): Settled? {
-        val trn = trnRepository.findByPortfolioIdAndId(portfolio.id, trnId).orElse(null)
-        return when {
-            trn == null -> {
-                log.warn("Transaction {} not found in portfolio {}", trnId, portfolio.code)
-                null
+        trnIds: List<String>,
+        status: TrnStatus
+    ): List<Trn> =
+        trnIds.distinct().mapNotNull { trnId ->
+            val trn = trnRepository.findByPortfolioIdAndId(portfolio.id, trnId).orElse(null)
+            if (trn?.status != status) {
+                log.warn("Transaction {} in portfolio {} is {}, not {}", trnId, portfolio.code, trn?.status, status)
             }
-            trn.status != TrnStatus.PROPOSED -> {
-                log.warn("Cannot settle transaction {} - status is {} not PROPOSED", trnId, trn.status)
-                null
-            }
-            DateUtils.isAfterMarketToday(trn.tradeDate, trn.asset.market) -> {
-                log.warn("Cannot settle transaction {} - tradeDate {} is in the future", trnId, trn.tradeDate)
-                null
-            }
-            // Shared settle core: FX + status flip + cash emit. Returns null when FX
-            // can't resolve yet (leaves it PROPOSED for retry).
-            else -> {
-                settleWithCash(portfolio, trn)?.also {
-                    log.debug("Settled transaction {} for portfolio {}", trnId, portfolio.code)
-                }
-            }
+            trn?.takeIf { it.status == status }
         }
-    }
 
     /**
      * Toggle a trn from SETTLED to PROPOSED. Its auto-emitted cash legs revert to
      * PROPOSED when its type auto-settles, and are deleted when it does not (see the per-trn
-     * [unsettle], which needs write access to the legs' portfolios for the delete). `siblings` reports the ids of the
+     * [unsettle]). Either way the caller must be able to change the legs' portfolios (403 otherwise,
+     * and nothing changes). `siblings` reports the ids of the
      * legs reverted or deleted: after a delete they no longer exist, and say only what to
      * refresh. Both portfolios the legs were in are invalidated here.
      *
@@ -114,6 +103,7 @@ class TrnSettlementService(
         require(parent.status == TrnStatus.SETTLED) {
             "Cannot unsettle trn $trnId: status is ${parent.status}, expected SETTLED"
         }
+        trnChangeEffects.requireWriteToCashLegs(listOf(parent))
         val (siblings, warnings) = unsettle(parent)
         trnChangeEffects.invalidate(parent.portfolio.id, listOf(parent), siblings)
         return TrnStatusUpdateResponse(updated = parent, siblings = siblings.map { it.id }, warnings = warnings)
@@ -124,32 +114,17 @@ class TrnSettlementService(
      * [settleTransactions]. Each SETTLED trn flows through the same per-trn
      * [unsettle] core (cash-leg cascade) as the single path, so behaviour is
      * identical regardless of UI. Non-SETTLED / missing ids are skipped with a
-     * log, never aborting the batch. One case does abort it: a trn whose cash legs must be
-     * deleted (see [unsettle]) by a caller without write access to theirs is refused (403), and the
-     * transaction rolls back, so no trn of the batch is left unsettled.
+     * log, never aborting the batch. One case does abort it: a trn with a cash leg in a portfolio
+     * the caller may not change. The batch is then refused (403) before any trn is unsettled.
      */
     fun unsettleTransactions(
         portfolioId: String,
         trnIds: List<String>
     ): TrnSaveResult {
         val portfolio = writablePortfolios.find(portfolioId)
-        val unsettled = mutableListOf<Trn>()
-        val cash = mutableListOf<CashLegs>()
-        for (trnId in trnIds) {
-            val trn = trnRepository.findByPortfolioIdAndId(portfolio.id, trnId).orElse(null)
-            when {
-                trn == null -> {
-                    log.warn("Transaction {} not found in portfolio {}", trnId, portfolio.code)
-                }
-                trn.status != TrnStatus.SETTLED -> {
-                    log.warn("Cannot unsettle {} - status is {} not SETTLED", trnId, trn.status)
-                }
-                else -> {
-                    cash += unsettle(trn)
-                    unsettled.add(trn)
-                }
-            }
-        }
+        val unsettled = inStatus(portfolio, trnIds, TrnStatus.SETTLED)
+        trnChangeEffects.requireWriteToCashLegs(unsettled)
+        val cash = unsettled.map(::unsettle)
         log.info("Unsettled {} transactions for portfolio {}", unsettled.size, portfolio.code)
         trnChangeEffects.invalidate(portfolio.id, unsettled, cash.flatMap { it.legs })
         return TrnSaveResult(trnPostProcessor.postProcess(unsettled).toList(), cash.flatMap { it.warnings })

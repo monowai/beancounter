@@ -359,7 +359,7 @@ interface TrnRepository :
      * - FX_BUY transactions where asset matches (the purchased currency)
      * - BALANCE transactions where asset matches, which set the account's balance
      *
-     * Newest first. A BALANCE applies last on its day, so it comes first in it.
+     * Newest first. A BALANCE applies last on its day ([TrnType.sameDayOrder]), so it comes first in it.
      */
     @Query(
         "select t from Trn t " +

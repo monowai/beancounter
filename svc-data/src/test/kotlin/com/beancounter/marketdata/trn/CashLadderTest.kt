@@ -100,11 +100,7 @@ class CashLadderTest {
 
     @Test
     fun `cash ladder shows a balance set on the account last in its day`() {
-        val usdCash =
-            assetService
-                .handle(AssetRequest(mapOf(USD.code to AssetUtils.getCash(USD.code))))
-                .data
-                .getValue(USD.code)
+        val usdCash = bcMvcHelper.asset(AssetRequest(AssetUtils.getCash(USD.code)))
         val portfolio = bcMvcHelper.portfolio(PortfolioInput(code = "ladderBalance", currency = USD.code))
         val setOn = LocalDate.now().minusDays(5)
 

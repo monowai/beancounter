@@ -6,6 +6,7 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
+import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.price.MarketDataRepo
 import com.beancounter.marketdata.providers.MarketDataPriceProvider
@@ -25,46 +26,21 @@ class PrivateMarketDataProvider(
     val marketDataRepo: MarketDataRepo,
     val dateUtils: DateUtils
 ) : MarketDataPriceProvider {
-    // ACCOUNT and POLICY (retirement fund) assets are treated like cash - always price = 1
-    private fun isCashLike(asset: Asset): Boolean =
-        asset.assetCategory.id == AssetCategory.ACCOUNT || asset.assetCategory.id == AssetCategory.POLICY
+    private val cashUtils = CashUtils()
 
+    // Accounts and POLICY (retirement fund) assets are treated like cash - always price = 1
+    private fun isCashLike(asset: Asset): Boolean =
+        cashUtils.isCash(asset) || asset.assetCategory.id == AssetCategory.POLICY
+
+    /** Null when nobody has said what [asset] is worth: a price of zero would say it is worth nothing. */
     private fun resolvePrice(
         asset: Asset,
         closest: MarketData?,
         defaultPrice: BigDecimal
-    ): MarketData {
-        if (isCashLike(asset)) {
-            return MarketData(
-                asset,
-                priceDate,
-                close = BigDecimal.ONE
-            )
-        }
-
-        return if (closest != null) {
-            getMarketData(
-                asset,
-                closest
-            )
-        } else {
-            MarketData(
-                asset,
-                priceDate,
-                close = defaultPrice
-            )
-        }
+    ): MarketData? {
+        val close = if (isCashLike(asset)) BigDecimal.ONE else closest?.close ?: defaultPrice
+        return close.takeIf { it.signum() > 0 }?.let { MarketData(asset, priceDate, close = it) }
     }
-
-    fun getMarketData(
-        asset: Asset,
-        from: MarketData
-    ): MarketData =
-        MarketData(
-            asset,
-            close = from.close,
-            priceDate = priceDate
-        )
 
     /**
      * DATA-6G: this provider runs on every `POST /api/prices` call that includes a
@@ -88,7 +64,7 @@ class PrivateMarketDataProvider(
                     .associateBy { it.asset.id }
             }
 
-        return assets.map { asset ->
+        return assets.mapNotNull { asset ->
             resolvePrice(asset, closestByAssetId[asset.id], priceRequest.closePrice)
         }
     }

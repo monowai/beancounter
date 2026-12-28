@@ -91,7 +91,7 @@ class PrivateMarketPriceDataTest {
                 .next()
                 .value
 
-        // No price exists, so return 0
+        // Nobody has priced it: a close of 0 would say it is worth nothing.
         val prices =
             marketDataService.getPriceResponse(
                 priceRequest =
@@ -103,12 +103,7 @@ class PrivateMarketPriceDataTest {
                     )
             )
 
-        assertThat(prices.data).hasSize(1)
-        assertThat(prices.data.iterator().next())
-            .hasFieldOrPropertyWithValue(
-                "close",
-                BigDecimal.ZERO
-            )
+        assertThat(prices.data).isEmpty()
     }
 
     @Test

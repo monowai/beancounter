@@ -1,6 +1,7 @@
 package com.beancounter.position.performance
 
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -95,7 +96,11 @@ private class SnapshotReplay(
      */
     private var restatedReturn: BigDecimal? = BigDecimal.ZERO
 
+    /** Whether anything measured was below nothing since the snapshot before the one being taken. */
+    private var owes = false
+
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
+        owes = boundary.held(positions).any { boundary.owes(positions, it.asset) }
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
         // Any entry can be on the day of another portfolio's flow, and what it gained or cost is after that.
         val valueBeforeFlow = if (remaining.firstOrNull()?.tradeDate == valDate) growthValueOn(valDate) else null
@@ -111,7 +116,8 @@ private class SnapshotReplay(
             cumulativeDividends = cumulativeDividends,
             holdsUnits = boundary.held(positions).isNotEmpty(),
             valueBeforeFlow = valueBeforeFlow plusKnown restatedReturn,
-            growthValue = marketValue ?: growthValueOn(valDate)
+            growthValue = marketValue ?: growthValueOn(valDate),
+            owes = owes
         )
     }
 
@@ -127,6 +133,7 @@ private class SnapshotReplay(
         while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
             val amount = accumulateFlow(trn)
+            owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
             // What an asset growth leaves out pays is money in from outside.

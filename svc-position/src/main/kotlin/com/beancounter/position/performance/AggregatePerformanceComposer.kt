@@ -38,9 +38,11 @@ import java.time.LocalDate
 class AggregatePerformanceComposer(
     private val irrCalculator: IrrCalculator
 ) {
+    /** Growth runs over every date the portfolios are valued on; a point is given for those [isShown]. */
     fun compose(
         perPortfolio: List<Pair<Portfolio, PerformanceData>>,
-        displayCurrency: Currency
+        displayCurrency: Currency,
+        isShown: (LocalDate) -> Boolean = { true }
     ): AggregatedPerformanceResponse {
         val perPortfolioDays = toDisplaySeries(perPortfolio.map { it.second })
         if (perPortfolioDays.isEmpty()) {
@@ -55,7 +57,10 @@ class AggregatePerformanceComposer(
         val cumFactor = chainedFactors(perPortfolioDays, totals)
 
         val firstKnown = totals.firstOrNull { it.mv != null }
-        val points = dates.indices.map { i -> toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i]) }
+        val points =
+            dates.indices.filter { isShown(dates[it]) }.map { i ->
+                toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i])
+            }
         return AggregatedPerformanceResponse(
             AggregatedPerformanceData(currency = displayCurrency, series = points, xirr = xirr(perPortfolioDays))
         )

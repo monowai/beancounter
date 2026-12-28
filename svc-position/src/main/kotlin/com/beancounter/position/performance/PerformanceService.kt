@@ -54,8 +54,10 @@ class PerformanceService(
         months: Int = 12
     ): PerformanceResponse {
         val endDate = dateUtils.date
-        val chart = chart(portfolio, endDate.minusMonths(months.toLong()), endDate)
-        return value(chart, chart.dates, historyAssetIds = null)
+        val startDate = endDate.minusMonths(months.toLong())
+        val chart = chart(portfolio, startDate, endDate)
+        val (valued, shown) = valued(listOf(chart), startDate)
+        return response(chart, valued.single()) { it in shown }
     }
 
     /**
@@ -68,7 +70,7 @@ class PerformanceService(
         endDate: LocalDate
     ): Chart {
         val cached = snapshotCache.fresh(portfolio, endDate)
-        val dates = cached.map { it.valuationDate }.filterNot { it.isBefore(startDate) }
+        val dates = cached.filter { it.charted && !it.valuationDate.isBefore(startDate) }.map { it.valuationDate }
         if (dates.firstOrNull() == startDate) return Chart(portfolio, dates, cached)
         val transactions = inputs.transactions(portfolio)
         val own =
@@ -77,41 +79,66 @@ class PerformanceService(
     }
 
     /**
-     * [chart] valued on each of [dates], or an empty response when it has nothing to value.
-     *
-     * [historyAssetIds] collects the assets to nudge for price history instead of
-     * nudging here, so [aggregate] can send one request for every portfolio. Null
-     * nudges at once.
+     * Every one of [charts] valued on the dates of them all and on the days between that growth turns on, with
+     * the days to show; see [DaysBetween]. A chart without a date of its own has nothing to value.
      */
-    private fun value(
+    private fun valued(
+        charts: List<Chart>,
+        startDate: LocalDate
+    ): Pair<List<List<CachedSnapshot>>, Set<LocalDate>> {
+        val dates = charts.flatMap { it.dates }.toSortedSet()
+        val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
+        val onDates = concurrently(charts) { snapshots(it, dates, emptyList(), historyAssetIds) }
+        val between = DaysBetween.toLookInto(onDates)
+        val valued =
+            if (between.isEmpty()) {
+                onDates
+            } else {
+                concurrently(charts) { snapshots(it, dates, between, historyAssetIds) }
+            }
+        inputs.ensureAssetHistory(historyAssetIds, startDate)
+        return valued to dates + listOfNotNull(DaysBetween.startOf(valued))
+    }
+
+    /** [chart] valued on each of [dates], and of the days [between] them that are kept but not shown. */
+    private fun snapshots(
         chart: Chart,
-        dates: List<LocalDate>,
-        historyAssetIds: MutableSet<String>?
-    ): PerformanceResponse {
-        val portfolio = chart.portfolio
+        dates: Set<LocalDate>,
+        between: Collection<LocalDate>,
+        historyAssetIds: MutableSet<String>
+    ): List<CachedSnapshot> {
+        val asked = dates + between
         val cached = chart.cached.associateBy { it.valuationDate }
         return when {
             chart.dates.isEmpty() -> {
-                PerformanceResponse(PerformanceData(portfolio.currency, emptyList()))
+                emptyList()
             }
-            cached.keys.containsAll(dates) -> {
-                response(portfolio, dates.map(cached::getValue))
+            cached.keys.containsAll(asked) -> {
+                chart.cached.on(asked)
             }
             else -> {
-                val transactions = chart.transactions ?: inputs.transactions(portfolio)
+                val portfolio = chart.portfolio
+                val transactions = chart.transactions ?: inputs.transactions(portfolio).also { chart.transactions = it }
                 // The dates other charts asked for today stay, or each would throw out the other's.
-                val valued = (dates + cached.keys).distinct().sorted()
-                log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, valued.size)
-                val prices = inputs.prices(portfolio, transactions, valued, historyAssetIds)
-                val snapshots = replayer.replay(portfolio, transactions, valued, prices)
+                val all = (asked + cached.keys).sorted()
+                log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, all.size)
+                val prices = inputs.prices(portfolio, transactions, all, historyAssetIds)
+                val snapshots =
+                    replayer.replay(portfolio, transactions, all, prices).map {
+                        it.copy(charted = it.valuationDate in dates || cached[it.valuationDate]?.charted == true)
+                    }
                 snapshotCache.store(portfolio, snapshots)
-                val asked = dates.toSet()
-                response(
-                    portfolio,
-                    snapshots.filter { it.valuationDate in asked },
-                    transactions.firstOrNull()?.tradeDate
-                )
+                snapshots.on(asked)
             }
+        }
+    }
+
+    /** Those of these snapshots on [days]: one owes what any since the one before it did. */
+    private fun List<CachedSnapshot>.on(days: Set<LocalDate>): List<CachedSnapshot> {
+        var owes = false
+        return mapNotNull { snapshot ->
+            owes = owes || snapshot.owes
+            if (snapshot.valuationDate in days) snapshot.copy(owes = owes).also { owes = false } else null
         }
     }
 
@@ -120,37 +147,42 @@ class PerformanceService(
         val portfolio: Portfolio,
         val dates: List<LocalDate>,
         val cached: List<CachedSnapshot>,
-        val transactions: List<Trn>? = null
+        var transactions: List<Trn>? = null
     )
 
     private fun response(
-        portfolio: Portfolio,
+        chart: Chart,
         snapshots: List<CachedSnapshot>,
-        firstTradeDate: LocalDate? = null
+        isShown: (LocalDate) -> Boolean = { true }
     ): PerformanceResponse {
         val series =
             twrCalculator.calculateSeries(
                 snapshots.map { it.toValuation() }
             )
         val dataPoints =
-            snapshots.mapIndexed { index, snapshot ->
-                val growthOf1000 = series[index]
-                PerformanceDataPoint(
-                    date = snapshot.valuationDate,
-                    growthOf1000 = growthOf1000,
-                    marketValue = snapshot.marketValue,
-                    netContributions = snapshot.netContributions,
-                    cumulativeReturn =
-                        growthOf1000
-                            ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
-                            ?.subtract(BigDecimal.ONE),
-                    cumulativeDividends = snapshot.cumulativeDividends,
-                    valueBeforeFlow = snapshot.valueBeforeFlow,
-                    holdsUnits = snapshot.holdsUnits,
-                    growthValue = snapshot.growthValue
-                )
-            }
-        return PerformanceResponse(PerformanceData(portfolio.currency, dataPoints, firstTradeDate))
+            snapshots
+                .zip(series)
+                .filter { (snapshot) ->
+                    isShown(snapshot.valuationDate)
+                }.map { (snapshot, growthOf1000) ->
+                    PerformanceDataPoint(
+                        date = snapshot.valuationDate,
+                        growthOf1000 = growthOf1000,
+                        marketValue = snapshot.marketValue,
+                        netContributions = snapshot.netContributions,
+                        cumulativeReturn =
+                            growthOf1000
+                                ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
+                                ?.subtract(BigDecimal.ONE),
+                        cumulativeDividends = snapshot.cumulativeDividends,
+                        valueBeforeFlow = snapshot.valueBeforeFlow,
+                        holdsUnits = snapshot.holdsUnits,
+                        growthValue = snapshot.growthValue
+                    )
+                }
+        return PerformanceResponse(
+            PerformanceData(chart.portfolio.currency, dataPoints, chart.transactions?.firstOrNull()?.tradeDate)
+        )
     }
 
     /**
@@ -173,11 +205,9 @@ class PerformanceService(
         val startDate = endDate.minusMonths(months.toLong())
         val charts =
             concurrently(portfolios.map { it.copy(currency = displayCurrency) }) { chart(it, startDate, endDate) }
-        val dates = charts.flatMap { it.dates }.distinct().sorted()
-        val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
-        val perPortfolio = concurrently(charts) { it.portfolio to value(it, dates, historyAssetIds).data }
-        inputs.ensureAssetHistory(historyAssetIds, startDate)
-        return aggregateComposer.compose(perPortfolio, displayCurrency)
+        val (valued, shown) = valued(charts, startDate)
+        val everyDay = charts.zip(valued) { chart, series -> chart.portfolio to response(chart, series).data }
+        return aggregateComposer.compose(everyDay, displayCurrency) { it in shown }
     }
 
     /**

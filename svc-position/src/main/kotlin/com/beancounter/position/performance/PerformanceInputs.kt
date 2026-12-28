@@ -59,29 +59,20 @@ class PerformanceInputs(
 
     /**
      * Prices and FX rates for every date in [valuationDates], which always open and
-     * close the requested window. The assets valued are
-     * nudged for deep price history, or collected into [historyAssetIds] when the
-     * caller sends one nudge for several portfolios.
+     * close the requested window. The assets valued are added to [historyAssetIds], for the
+     * caller to send one nudge for all its portfolios; see [ensureAssetHistory].
      */
     fun prices(
         portfolio: Portfolio,
         transactions: List<Trn>,
         valuationDates: List<LocalDate>,
-        historyAssetIds: MutableSet<String>?
+        historyAssetIds: MutableSet<String>
     ): HistoricalPrices {
         val token = tokenService.bearerToken
-        val startDate = valuationDates.first()
         val assets = collectAssets(transactions)
-
-        // Fire-and-forget — nudge svc-data to backfill deep history for the
-        // assets we're about to value. This lets long-window growth / wealth
-        // charts converge to a complete series across requests without
-        // blocking the current calculation on a multi-year provider call.
-        val assetIds = assets.mapNotNull { it.resolvedAsset?.id ?: it.assetId.takeIf { id -> id.isNotEmpty() } }
-        when (historyAssetIds) {
-            null -> ensureAssetHistory(assetIds, startDate, token)
-            else -> historyAssetIds.addAll(assetIds)
-        }
+        historyAssetIds.addAll(
+            assets.mapNotNull { it.resolvedAsset?.id ?: it.assetId.takeIf { id -> id.isNotEmpty() } }
+        )
         return HistoricalPrices(
             prefetchPrices(assets, collectSplits(transactions), valuationDates, token),
             prefetchFxRates(collectFxPairs(transactions, portfolio), valuationDates, token),
@@ -89,7 +80,10 @@ class PerformanceInputs(
         )
     }
 
-    /** Asks svc-data to backfill price history for [assetIds] from [startDate], without waiting. */
+    /**
+     * Asks svc-data to backfill price history for [assetIds] from [startDate], without waiting: long charts
+     * become complete over several requests, and none waits for years of prices from a provider.
+     */
     fun ensureAssetHistory(
         assetIds: Collection<String>,
         startDate: LocalDate

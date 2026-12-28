@@ -7,6 +7,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.rateFor
+import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
 import org.springframework.stereotype.Component
@@ -32,6 +33,18 @@ class TwrBoundary {
     /** The positions time-weighted return measures that hold any units. */
     fun held(positions: Positions): List<Position> =
         positions.positions.values.filter { it.quantityValues.hasPosition() && !isExcluded(it.asset) }
+
+    /** Whether time-weighted return measures [asset], and [positions] hold less than none of it. */
+    fun owes(
+        positions: Positions,
+        asset: Asset
+    ): Boolean =
+        !isExcluded(asset) && (
+            positions.positions[toKey(asset)]
+                ?.quantityValues
+                ?.getTotal()
+                ?.signum() ?: 0
+        ) < 0
 
     /**
      * Money entering or leaving the portfolio from outside, which breaks a TWR sub-period. BUY and

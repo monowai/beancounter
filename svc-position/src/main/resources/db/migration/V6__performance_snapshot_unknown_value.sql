@@ -20,3 +20,8 @@ ALTER TABLE performance_snapshot ADD COLUMN currency VARCHAR(3) NOT NULL;
 ALTER TABLE performance_snapshot DROP CONSTRAINT uk_portfolio_date;
 ALTER TABLE performance_snapshot
     ADD CONSTRAINT uk_portfolio_date UNIQUE (portfolio_id, currency, valuation_date);
+
+-- Growth can turn on a day between a chart's dates: such a day is kept but not shown, and is only looked for
+-- where a holding was below nothing.
+ALTER TABLE performance_snapshot ADD COLUMN owes BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE performance_snapshot ADD COLUMN charted BOOLEAN NOT NULL DEFAULT TRUE;

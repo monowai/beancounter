@@ -18,6 +18,7 @@ import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.IsoCurrencyPair.Companion.toPair
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
@@ -45,12 +46,13 @@ class PerformanceInputs(
 ) {
     private val cashUtils = CashUtils()
 
-    /** [portfolio]'s trns to date, oldest first, with [fundedWhenTraded]. */
+    /** [portfolio]'s settled trns to date, oldest first, with [fundedWhenTraded]. */
     fun transactions(portfolio: Portfolio): List<Trn> =
         trnService
             .query(portfolio, DateUtils.TODAY)
             .data
             .toTrns()
+            .filter { it.status == TrnStatus.SETTLED }
             .fundedWhenTraded()
             .sortedBy { it.tradeDate }
 

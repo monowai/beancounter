@@ -10,6 +10,7 @@ import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.FxPairResults
+import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
@@ -18,6 +19,7 @@ import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.NZD
@@ -205,35 +207,49 @@ class PerformanceInKindTransferTest {
     }
 
     /** Ten units held, worth 1,000; then 100 more bought for 10,030, the cash coming from a funding portfolio. */
-    private fun growthOfPurchaseFundedOn(settled: LocalDate): BigDecimal? {
-        val bought = today.minusMonths(3)
+    private fun purchaseFundedOn(
+        settled: LocalDate,
+        bought: LocalDate = today.minusMonths(3),
+        legStatus: TrnStatus = TrnStatus.SETTLED
+    ): List<PerformanceDataPoint> {
         val purchase =
             trade(TrnType.BUY, bought, quantity = "100", price = "100.30", settledInPortfolio = true)
                 .copy(callerRef = CallerRef("BC", "", "purchase-1"))
-        givenTrns(
-            inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "100"),
-            purchase,
-            deposit(settled, "10030").copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, "purchase-1", "leg-1"))
-        )
+        val leg =
+            deposit(settled, "10030")
+                .copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, "purchase-1", "leg-1"), status = legStatus)
+        givenTrns(inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "100"), purchase, leg)
         givenPrices { "100" }
-        val last =
-            performanceService
-                .calculate(portfolio, 12)
-                .data.series
-                .last()
-        assertThat(last.marketValue).isEqualByComparingTo("11000")
-        return last.growthOf1000
+        return performanceService.calculate(portfolio, 12).data.series
     }
 
     @Test
     fun `should charge the cost of a purchase to the money that came in for it too`() {
-        assertThat(growthOfPurchaseFundedOn(today.minusMonths(3))?.toDouble()).isCloseTo(997.28, Offset.offset(0.001))
+        val last = purchaseFundedOn(today.minusMonths(3)).last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("11000")
+        assertThat(last.growthOf1000?.toDouble()).isCloseTo(997.28, Offset.offset(0.001))
     }
 
     @Test
     fun `should bring a purchase's cash in on the day it was bought, not the day it settled`() {
-        assertThat(growthOfPurchaseFundedOn(today.minusMonths(3).plusDays(2))?.toDouble())
-            .isCloseTo(997.28, Offset.offset(0.001))
+        // Bought on the last of a month and settled on the 2nd: the portfolio is valued on the 1st between.
+        val firstOfMonth = today.minusMonths(3).withDayOfMonth(1)
+        val series = purchaseFundedOn(settled = firstOfMonth.plusDays(1), bought = firstOfMonth.minusDays(1))
+
+        val between = series.single { it.date == firstOfMonth }
+        assertThat(between.marketValue).isEqualByComparingTo("11000")
+        assertThat(between.growthOf1000?.toDouble()).isCloseTo(997.28, Offset.offset(0.001))
+        assertThat(series.last().growthOf1000).isEqualByComparingTo(between.growthOf1000)
+    }
+
+    @Test
+    fun `should not count the cash of a purchase that is only proposed`() {
+        // The purchase is settled and its cash is not: the portfolio still owes 10,030.
+        val last = purchaseFundedOn(today.minusMonths(3).plusDays(2), legStatus = TrnStatus.PROPOSED).last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("970")
+        assertThat(last.netContributions).isEqualByComparingTo("1000")
     }
 
     @Test

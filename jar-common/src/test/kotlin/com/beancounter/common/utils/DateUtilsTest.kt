@@ -124,9 +124,9 @@ internal class DateUtilsTest {
         val endDate = LocalDate.of(2024, 7, 1)
         val result = dateUtils.calculateYearFraction(startDate, endDate)
 
-        // Expected: 182 days / 366 days = 0.4972...
+        // Actual/365: 182 days / 365, as XIRR counts them, whatever the length of the year
         assertThat(result).isCloseTo(
-            0.4973,
+            0.4986,
             org.assertj.core.data.Offset
                 .offset(0.0001)
         )
@@ -138,13 +138,7 @@ internal class DateUtilsTest {
         val endDate = LocalDate.of(2024, 1, 1)
         val result = dateUtils.calculateYearFraction(startDate, endDate)
 
-        // ACTUAL/ACTUAL convention: 365 days across year boundary using weighted average
-        // Expected around 0.999 due to 365.25 average for multi-year calculation
-        assertThat(result).isCloseTo(
-            0.999,
-            org.assertj.core.data.Offset
-                .offset(0.001)
-        )
+        assertThat(result).isEqualTo(1.0)
     }
 
     @Test
@@ -153,12 +147,11 @@ internal class DateUtilsTest {
         val endDate = LocalDate.of(2025, 1, 1)
         val result = dateUtils.calculateYearFraction(startDate, endDate)
 
-        // ACTUAL/ACTUAL convention: 366 days across year boundary using weighted average
-        // Expected around 1.002 due to leap year having more days than 365.25 average
+        // Actual/365: 366 days / 365
         assertThat(result).isCloseTo(
-            1.002,
+            1.00274,
             org.assertj.core.data.Offset
-                .offset(0.001)
+                .offset(0.00001)
         )
     }
 
@@ -226,11 +219,11 @@ internal class DateUtilsTest {
         val endDate = LocalDate.of(2030, 1, 1)
         val result = dateUtils.calculateYearFraction(startDate, endDate)
 
-        // Should be exactly 10.0 years
+        // Actual/365: 3653 days / 365
         assertThat(result).isCloseTo(
-            10.0,
+            10.00822,
             org.assertj.core.data.Offset
-                .offset(0.01)
+                .offset(0.00001)
         )
     }
 
@@ -241,12 +234,11 @@ internal class DateUtilsTest {
         val endDate = LocalDate.of(2024, 1, 1)
         val result = dateUtils.calculateYearFraction(startDate, endDate)
 
-        // ACTUAL/ACTUAL convention: 10 years with 2 leap years (2016, 2020)
-        // Total days: 3653 (vs 3652.5 for average) so slightly less than 10.0
+        // Actual/365: ten years with two leap days (2016, 2020) is 3652 days / 365
         assertThat(result).isCloseTo(
-            9.999,
+            10.00548,
             org.assertj.core.data.Offset
-                .offset(0.002)
+                .offset(0.00001)
         )
     }
 

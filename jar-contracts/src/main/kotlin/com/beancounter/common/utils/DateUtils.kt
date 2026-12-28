@@ -1,5 +1,7 @@
 package com.beancounter.common.utils
 
+import com.beancounter.common.accrual.DayCountConvention
+import com.beancounter.common.accrual.InterestAccrual
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Market
 import jakarta.annotation.PostConstruct
@@ -14,12 +16,10 @@ import java.time.ZoneOffset
 import java.time.ZoneOffset.UTC
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.TimeZone
 
-private const val YEAR_FRACTION = 365.25
+private val interestAccrual = InterestAccrual()
 
 /**
  * Utility class for handling dates and times with respect to a configurable time zone.
@@ -204,65 +204,17 @@ class DateUtils(
         }
 
     /**
-     * Calculates precise year fraction between two dates, accounting for leap years.
-     * Uses the ACTUAL/ACTUAL day count convention for financial accuracy.
-     *
-     * This method provides more accurate calculations than simple day division by:
-     * - Properly handling leap years (366 vs 365 days)
-     * - Using weighted averages for periods spanning multiple years
-     * - Following financial industry standards for year fraction calculations
-     *
-     * @param startDate the start date (inclusive)
-     * @param endDate the end date (exclusive)
-     * @return the precise year fraction as a Double
+     * Years between two dates: actual days over 365, the day count of the GIPS handbook's own IRR
+     * formula and of XIRR in Excel and LibreOffice. A leap year counts as 366/365 of a year.
+     * Negative when [endDate] precedes [startDate].
      */
     fun calculateYearFraction(
         startDate: LocalDate,
         endDate: LocalDate
-    ): Double {
-        if (startDate.isEqual(endDate)) return 0.0
-
-        val totalDays = ChronoUnit.DAYS.between(startDate, endDate).toDouble()
-
-        // For periods spanning multiple years, calculate weighted average of year lengths
-        var currentDate = startDate
-        var weightedDays = 0.0
-        var actualDays = 0.0
-
-        while (currentDate.year <= endDate.year) {
-            val yearStart =
-                if (currentDate.year ==
-                    startDate.year
-                ) {
-                    currentDate
-                } else {
-                    LocalDate.of(currentDate.year, 1, 1)
-                }
-            val yearEnd =
-                if (currentDate.year ==
-                    endDate.year
-                ) {
-                    endDate
-                } else {
-                    currentDate.with(TemporalAdjusters.firstDayOfNextYear())
-                }
-
-            val daysInThisYear = ChronoUnit.DAYS.between(yearStart, yearEnd).toDouble()
-            val daysInYear = currentDate.lengthOfYear().toDouble()
-
-            weightedDays += daysInThisYear
-            actualDays += daysInThisYear / daysInYear * daysInYear
-
-            currentDate = LocalDate.of(currentDate.year + 1, 1, 1)
-        }
-
-        // For simple cases within same year, use year-specific day count
-        return if (startDate.year == endDate.year) {
-            val daysInYear = startDate.lengthOfYear().toDouble()
-            totalDays / daysInYear
+    ): Double =
+        if (endDate.isBefore(startDate)) {
+            -calculateYearFraction(endDate, startDate)
         } else {
-            // For multi-year periods, use average
-            totalDays / (actualDays / weightedDays * YEAR_FRACTION)
+            interestAccrual.yearFraction(startDate, endDate, DayCountConvention.ACT_365_FIXED).toDouble()
         }
-    }
 }

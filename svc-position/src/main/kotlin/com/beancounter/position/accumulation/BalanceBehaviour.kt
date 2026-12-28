@@ -9,6 +9,7 @@ import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
@@ -32,6 +33,7 @@ class BalanceBehaviour(
         positions: Positions,
         position: Position
     ): Position {
+        val moved = trn.tradeAmount.subtract(position.quantityValues.getTotal())
         position.quantityValues.resetTo(trn.tradeAmount)
         // Composite policies (CPF / ILP / generic pension) carry a per-bucket
         // map on the BALANCE trn. Snapshot semantics: overwrite (not add) so
@@ -42,45 +44,43 @@ class BalanceBehaviour(
             position.subAccounts.clear()
             position.subAccounts.putAll(subAccounts)
         }
-        val isCash = cashUtils.isCash(position.asset)
-        Position.In.entries.forEach { pool -> applyMoneyValues(pool, trn, position, trn.rateFor(pool), isCash) }
+        if (cashUtils.isCash(position.asset)) {
+            Position.In.entries.forEach {
+                cashCost.value(valuesIn(it, trn, position), position, moved, trn.rateFor(it))
+            }
+        } else {
+            val paidIn = Position.In.entries.associateWith { restateCost(valuesIn(it, trn, position), trn, it) }
+            position.distinctCurrencies().forEach { position.cashFlowsIn(it).add(paidIn[it]?.negate(), trn.tradeDate) }
+        }
         return position
     }
 
-    private fun applyMoneyValues(
+    private fun valuesIn(
         pool: Position.In,
         trn: Trn,
-        position: Position,
-        rate: BigDecimal?,
-        isCash: Boolean
-    ) {
-        val moneyValues =
-            currencyResolver.getMoneyValues(
-                pool,
-                trn.tradeCurrency,
-                trn.portfolio,
-                position
-            )
-        // Capture the prior cost basis before CashCost.value resets it; a
-        // non-zero prior means a previous BALANCE already set the principal,
-        // so this snapshot grows cost by its contribution rather than
-        // re-pinning the whole balance as gain.
-        val priorCostBasis = moneyValues.costBasis
-        cashCost.value(
-            moneyValues,
-            position,
-            trn.tradeAmount,
-            rate
-        )
-        if (!isCash) {
-            setSnapshotCost(
-                moneyValues,
-                trn.tradeAmount,
-                trn.contribution,
-                rate,
-                priorCostBasis
-            )
+        position: Position
+    ) = currencyResolver.getMoneyValues(pool, trn.tradeCurrency, trn.portfolio, position)
+
+    /**
+     * Moves the cost of a non-cash holding to what [trn] states, and returns the money that came in with
+     * it: only a rise in cost was paid in, so stating the same balance again buys nothing.
+     */
+    private fun restateCost(
+        moneyValues: MoneyValues,
+        trn: Trn,
+        pool: Position.In
+    ): BigDecimal? {
+        val cost = snapshotCost(trn.tradeAmount, trn.contribution, trn.rateFor(pool), moneyValues.costBasis)
+        val paidIn = cost minusKnown moneyValues.costBasis
+        if (paidIn == null || paidIn.signum() > 0) {
+            moneyValues.purchases = moneyValues.purchases plusKnown paidIn
+        } else {
+            moneyValues.sales = moneyValues.sales minusKnown paidIn
         }
+        moneyValues.costBasis = cost
+        moneyValues.costValue = cost
+        moneyValues.averageCost = BigDecimal.ONE
+        return paidIn
     }
 
     /**
@@ -102,23 +102,15 @@ class BalanceBehaviour(
      *   show a phantom loss. When no contribution is supplied, cost tracks the
      *   balance (gain = 0) — never a phantom gain.
      */
-    private fun setSnapshotCost(
-        moneyValues: MoneyValues,
+    private fun snapshotCost(
         tradeAmount: BigDecimal,
         contribution: BigDecimal?,
         rate: BigDecimal?,
         priorCostBasis: BigDecimal?
-    ) {
+    ): BigDecimal? {
         val marketValue = (tradeAmount convertedAt rate)?.abs()
-        val cost =
-            if (priorCostBasis?.signum() == 0 || contribution == null) {
-                marketValue
-            } else {
-                val contributed = (contribution convertedAt rate)?.abs()
-                bothKnown(priorCostBasis plusKnown contributed, marketValue, BigDecimal::min)
-            }
-        moneyValues.costBasis = cost
-        moneyValues.costValue = cost
-        moneyValues.averageCost = BigDecimal.ONE
+        if (priorCostBasis?.signum() == 0 || contribution == null) return marketValue
+        val contributed = (contribution convertedAt rate)?.abs()
+        return bothKnown(priorCostBasis plusKnown contributed, marketValue, BigDecimal::min)
     }
 }

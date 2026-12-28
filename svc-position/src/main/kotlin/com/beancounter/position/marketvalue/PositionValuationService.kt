@@ -278,7 +278,6 @@ class PositionValuationService(
         moneyValues: MoneyValues,
         asAtDate: LocalDate
     ): HoldingIrr {
-        positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
         if (moneyValues.totalGain == null) return HoldingIrr(current = null, lifetime = null)
         val current = positionIrr.ofPosition(position, bucket)

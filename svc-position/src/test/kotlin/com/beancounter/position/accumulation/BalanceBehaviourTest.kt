@@ -9,6 +9,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants
 import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.PROP_COST_BASIS
@@ -17,6 +18,7 @@ import com.beancounter.position.Constants.Companion.PROP_CURRENCY
 import com.beancounter.position.Constants.Companion.PROP_SALES
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.irr.IrrCalculator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -160,7 +162,7 @@ class BalanceBehaviourTest {
             code = RUBY_CPF,
             id = RUBY_CPF,
             name = "Ruby CPF",
-            market = Market("PRIVATE"),
+            market = Market("PRIVATE", currencyId = SGD.code),
             priceSymbol = RUBY_CPF,
             category = AssetCategory.POLICY
         )
@@ -232,6 +234,49 @@ class BalanceBehaviourTest {
         assertThat(position.getMoneyValues(Position.In.BASE))
             .hasFieldOrPropertyWithValue(PROP_COST_BASIS, expectedCost)
             .hasFieldOrPropertyWithValue(PROP_COST_VALUE, expectedCost)
+    }
+
+    @Test
+    fun `should buy nothing when the same balance is stated again`() {
+        val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
+        val positions = Positions(portfolio)
+        val stated = LocalDate.of(2024, 1, 5)
+
+        listOf("100000", "100000", "130000", "120000").forEachIndexed { month, balance ->
+            accumulator.accumulate(
+                balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal(balance))
+                    .copy(tradeDate = stated.plusMonths(month.toLong())),
+                positions
+            )
+        }
+
+        val position = positions.positions.values.single()
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.purchases).isEqualByComparingTo("130000")
+            assertThat(it.sales).isEqualByComparingTo("10000")
+            assertThat(it.costBasis).isEqualByComparingTo("120000")
+        }
+        // Each paid in or taken out on the day it was stated.
+        assertThat(position.periodicCashFlows.cashFlows.map { it.date.toString() to it.amount.toInt() })
+            .containsExactly("2024-01-05" to -100000, "2024-03-05" to -30000, "2024-04-05" to 10000)
+    }
+
+    @Test
+    fun `should earn nothing on an opening balance that only grew by what was added`() {
+        val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
+        val positions = Positions(portfolio)
+        val opened = LocalDate.of(2024, 1, 5)
+        val stated = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("88000"))
+        val added = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("2312.5")).copy(trnType = TrnType.ADD)
+
+        accumulator.accumulate(stated.copy(tradeDate = opened), positions)
+        val position = accumulator.accumulate(added.copy(tradeDate = opened.plusMonths(1)), positions)
+
+        val flows = position.periodicCashFlows
+        assertThat(flows.cashFlows.map { it.amount }).containsExactly(-88000.0, -2312.5)
+        position.getMoneyValues(Position.In.TRADE).marketValue = position.quantityValues.getTotal()
+        flows.add(position, opened.plusYears(2))
+        assertThat(IrrCalculator(dateUtils = DateUtils()).calculate(flows)).isEqualTo(0.0)
     }
 
     @Test
@@ -396,6 +441,8 @@ class BalanceBehaviourTest {
         val position = accumulator.accumulate(cashTrn(TrnType.BALANCE, "5000", 3), positions)
 
         assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("5000")
+        // 1,000 paid in, then the 4,300 the account turned out to hold beyond the 700 known of.
+        assertThat(position.getMoneyValues(Position.In.TRADE).purchases).isEqualByComparingTo("5300")
 
         accumulator.accumulate(cashTrn(TrnType.WITHDRAWAL, "200", 4), positions)
         assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("4800")

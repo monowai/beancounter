@@ -11,6 +11,7 @@ import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
+import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
@@ -175,6 +176,29 @@ class ReturnCurrencyTest {
                 .hasSize(3)
                 .allSatisfy { assertThat(it).isCloseTo(mixedReturn, within(0.0005)) }
         }
+    }
+
+    @Test
+    fun `should pool the return of each group a view can show`() {
+        val positions = mixed(Portfolio("P", currency = USD, base = USD))
+        val returns = positions.groupReturns
+
+        fun irr(
+            groupBy: GroupByPreference,
+            key: String,
+            bucket: Position.In = Position.In.BASE
+        ) = returns.getValue(groupBy).getValue(key).getValue(bucket)?.toDouble()
+
+        assertThat(returns.keys).containsExactlyInAnyOrder(*GroupByPreference.entries.toTypedArray())
+        // One group of everything has the portfolio's own return, not the average of its holdings'.
+        assertThat(irr(GroupByPreference.ASSET_CLASS, "Equity")).isCloseTo(mixedReturn, within(0.0005))
+        assertThat(irr(GroupByPreference.SECTOR, "Unclassified")).isCloseTo(mixedReturn, within(0.0005))
+        assertThat(irr(GroupByPreference.MARKET, "US")).isCloseTo(sqrt(1.5) - 1, within(0.0005))
+        assertThat(irr(GroupByPreference.MARKET, "NZX")).isCloseTo(sqrt(0.9) - 1, within(0.0005))
+        assertThat(irr(GroupByPreference.MARKET_CURRENCY, "NZD", Position.In.TRADE))
+            .isCloseTo(sqrt(0.9) - 1, within(0.0005))
+        // Dollars of two kinds cannot be added up.
+        assertThat(irr(GroupByPreference.ASSET_CLASS, "Equity", Position.In.TRADE)).isNull()
     }
 
     @Test

@@ -80,7 +80,7 @@ class PeriodicCashFlowsTest {
         ?.amount
 
     @ParameterizedTest
-    @EnumSource(TrnType::class, names = ["BUY", "ADD", "EXPENSE", "DEDUCTION", "DEPOSIT"])
+    @EnumSource(TrnType::class, names = ["BUY", "ADD", "EXPENSE", "COST_ADJUST", "DEDUCTION", "DEPOSIT"])
     fun `should take money paid into the holding as an outflow`(trnType: TrnType) {
         assertThat(flowOf(trnType, "10000")).isEqualTo(-10000.0)
     }

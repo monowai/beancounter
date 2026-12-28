@@ -7,13 +7,13 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.MoneyValues
-import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -35,6 +35,7 @@ class PositionValuationService(
     private val calculationSupport: PositionCalculationSupport
 ) {
     private val cashUtils = CashUtils()
+    private val pooledReturns = PooledReturns(positionIrr)
     private val logger = LoggerFactory.getLogger(PositionValuationService::class.java)
 
     /** [live] values at live (delayed) quotes while each market is in session. */
@@ -100,6 +101,7 @@ class PositionValuationService(
         weightsAndGains(positions)
         totalReturns(positions)
         classify(positions, classifications)
+        positions.groupReturns = pooledReturns.byGroup(positions)
 
         logger.trace(
             "Completed valuation of {} positions.",
@@ -133,31 +135,11 @@ class PositionValuationService(
      * different currencies cannot be added, so a mixed-currency TRADE total is the base total.
      */
     private fun totalReturns(positions: Positions) {
-        val totals = positions.totals
-        val irrs = mutableMapOf<String, BigDecimal?>()
-        for ((bucket, total) in totals) {
-            if (bucket == Position.In.TRADE && positions.isMixedCurrencies) continue
-            total.irr = irrs.getOrPut(total.currency.code) { positionIrr.of(pooledCashFlows(positions, bucket)) }
-        }
+        pooledReturns.total(positions)
         if (positions.isMixedCurrencies) {
             val base = positions.totalsFor(Position.In.BASE)
             positions.setTotal(Position.In.TRADE, base.copy(gainOnDay = BigDecimal.ZERO))
         }
-    }
-
-    /**
-     * Every cash flow of every holding, earlier times it was held included, as the total gain
-     * includes theirs. Cash is not a holding.
-     */
-    private fun pooledCashFlows(
-        positions: Positions,
-        bucket: Position.In
-    ): PeriodicCashFlows {
-        val pool = if (bucket == Position.In.BASE) positions.periodicCashFlows else PeriodicCashFlows()
-        positions.positions.values
-            .filterNot { cashUtils.isCash(it.asset) }
-            .forEach { pool.cashFlows.addAll(it.cashFlowsIn(bucket).lifetime().cashFlows) }
-        return pool
     }
 
     private fun tradeCurrency(positions: Positions): Currency =

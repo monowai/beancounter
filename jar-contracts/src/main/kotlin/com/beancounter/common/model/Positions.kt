@@ -41,6 +41,13 @@ class Positions(
         fun getTradeCurrency(asset: Asset): Currency = asset.accountingType?.currency ?: asset.market.currency
     }
 
+    /**
+     * The return of each group of holdings, by how they are grouped, the group's key (see [groupKey])
+     * and the view's currency. Holdings are pooled as they are for [totals]. Null when a group has no
+     * return, or when its trade values are in different currencies. A group of cash alone is left out.
+     */
+    var groupReturns: Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>> = emptyMap()
+
     /** Every holding's cash flows in the portfolio's base currency, set by valuation. */
     @JsonIgnore
     val periodicCashFlows = PeriodicCashFlows()

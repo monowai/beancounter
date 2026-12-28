@@ -100,7 +100,7 @@ class PositionValuationServiceTest {
     private fun service(support: PositionCalculationSupport): PositionValuationService {
         val gains = Gains()
         return PositionValuationService(
-            marketValue = MarketValue(gains, DateUtils()),
+            marketValue = MarketValue(gains),
             gains = gains,
             dateUtils = DateUtils(),
             positionIrr = PositionIrr(irrCalculator),

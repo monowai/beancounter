@@ -7,7 +7,7 @@ import java.math.MathContext
  * One valued day as [GrowthChain] links it.
  *
  * @param value what is held is worth after the day's [flow]; null when it is not known
- * @param flow money in (positive) or out (negative) on the day
+ * @param flow money in (positive) or out (negative) on the day; null when it is not known
  * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
  *   have cost nothing: it is then the value less the flow.
  * @param isMeasurable false when the value is no stake growth can be measured from
@@ -15,7 +15,7 @@ import java.math.MathContext
  */
 internal class GrowthDay(
     val value: BigDecimal?,
-    val flow: BigDecimal,
+    val flow: BigDecimal?,
     val valueBeforeFlow: BigDecimal?,
     val isMeasurable: Boolean,
     val carriedOn: BigDecimal? = value
@@ -26,7 +26,7 @@ internal class GrowthDay(
  *
  * A day whose value is not known has no growth to show, and growth runs from the known day before it to
  * the known day after. Money that came in or left between the two counts from the start of the gap: what
- * it met on its own day is not known.
+ * it met on its own day is not known. Growth cannot be linked across money whose amount is not known.
  */
 internal class GrowthChain {
     /** Null once growth could not be measured: nothing later can be linked to the start. */
@@ -36,10 +36,11 @@ internal class GrowthChain {
 
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
-        if (!day.isMeasurable) factor = null
+        if (!day.isMeasurable || day.flow == null) factor = null
         lastKnown?.let { from ->
-            beforeFlow(day, from)?.let(::growTo)
-            flowsSince = flowsSince.add(day.flow)
+            val flow = day.flow ?: BigDecimal.ZERO
+            beforeFlow(day, flow, from)?.let(::growTo)
+            flowsSince = flowsSince.add(flow)
             day.value?.let(::growTo)
         }
         day.carriedOn?.let(::startFrom)
@@ -49,13 +50,14 @@ internal class GrowthChain {
     /** What was held before the day's flow; null when there was none, or it is not known. */
     private fun beforeFlow(
         day: GrowthDay,
+        flow: BigDecimal,
         from: BigDecimal
     ): BigDecimal? =
         when {
-            day.flow.signum() == 0 -> null
+            flow.signum() == 0 -> null
             day.valueBeforeFlow != null -> day.valueBeforeFlow
             from.signum() == 0 && flowsSince.signum() == 0 -> BigDecimal.ZERO
-            else -> day.value?.subtract(day.flow)
+            else -> day.value?.subtract(flow)
         }
 
     /**

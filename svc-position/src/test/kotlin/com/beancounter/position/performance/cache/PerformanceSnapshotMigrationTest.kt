@@ -60,4 +60,12 @@ class PerformanceSnapshotMigrationTest {
         assertThat(jdbc.queryForList("SELECT market_value FROM performance_snapshot").single().values)
             .containsOnlyNulls()
     }
+
+    @Test
+    fun `should make room for flows whose amount is not known`() {
+        migrateTo("6")
+        store("100")
+        val unknown = "external_cash_flow = NULL, net_contributions = NULL, cumulative_dividends = NULL"
+        assertThat(jdbc.update("UPDATE performance_snapshot SET $unknown")).isEqualTo(1)
+    }
 }

@@ -8,7 +8,6 @@ import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.contracts.TrnResponse
-import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.input.TrustedTrnQuery
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
@@ -36,7 +35,6 @@ import com.beancounter.position.networth.FlowsOnDay
 import com.beancounter.position.utils.ConcurrencyProbe
 import com.beancounter.position.utils.TestHelpers
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -968,7 +966,7 @@ class ValuationServiceTest {
     }
 
     @Test
-    fun `getAggregatedPositions fails naming the pair when a cash flow conversion rate is missing`() {
+    fun `should not know the flows on day when their conversion rate is missing`() {
         val nzdPortfolio = TestHelpers.createTestPortfolio("nzd-pf", currencyCode = "NZD", baseCurrency = "NZD")
         val today = dateUtils.getFormattedDate(DateUtils.TODAY)
         whenever(trnService.query(any<Portfolio>(), any<String>()))
@@ -976,19 +974,18 @@ class ValuationServiceTest {
         whenever(positionService.build(any(), any())).thenAnswer { PositionResponse(Positions(it.getArgument(0))) }
         whenever(fxRateService.getRates(any(), any())).thenReturn(FxResponse())
 
-        val thrown =
-            catchThrowable {
-                valuationService.getAggregatedPositions(
+        val aggregated =
+            valuationService
+                .getAggregatedPositions(
                     AggregateValuationRequest(
                         listOf(nzdPortfolio),
                         DateUtils.TODAY,
                         value = false,
                         targetCurrencyCode = "USD"
                     )
-                )
-            }
+                ).data
 
-        assertThat(thrown).isInstanceOf(BusinessException::class.java).hasMessageContaining("NZD:USD")
+        assertThat(aggregated.flowsOnDay.inflow).isNull()
     }
 
     // Traded, held and reported in NZD, so no view of it is already in USD.
@@ -1013,7 +1010,7 @@ class ValuationServiceTest {
         )
 
     @Test
-    fun `getAggregatedPositions fails naming the pair when a cost conversion rate is missing`() {
+    fun `should not know the cost in a currency that has no conversion rate, but know it in its own`() {
         val nzdPortfolio = TestHelpers.createTestPortfolio("nzd-pf", currencyCode = "NZD", baseCurrency = "NZD")
         val asset = nzdHouse()
         whenever(trnService.query(any<Portfolio>(), any<String>())).thenReturn(
@@ -1043,19 +1040,20 @@ class ValuationServiceTest {
         // svc-data returns no NZD:USD rate.
         whenever(fxRateService.getRates(any(), any())).thenReturn(FxResponse())
 
-        val thrown =
-            catchThrowable {
-                valuationService.getAggregatedPositions(
+        val aggregated =
+            valuationService
+                .getAggregatedPositions(
                     AggregateValuationRequest(
                         listOf(nzdPortfolio),
                         DateUtils.TODAY,
                         value = false,
                         targetCurrencyCode = "USD"
                     )
-                )
-            }
+                ).data
 
-        assertThat(thrown).isInstanceOf(BusinessException::class.java).hasMessageContaining("NZD:USD")
+        val holding = aggregated.positions.values.single()
+        assertThat(holding.getMoneyValues(Position.In.PORTFOLIO).costBasis).isNull()
+        assertThat(holding.quantityValues.getTotal()).isEqualByComparingTo("1")
     }
 
     @Test

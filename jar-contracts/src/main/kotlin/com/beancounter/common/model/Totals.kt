@@ -15,13 +15,13 @@ data class Totals(
     @get:Money
     var marketValue: BigDecimal? = BigDecimal.ZERO,
     @get:Money
-    var purchases: BigDecimal = BigDecimal.ZERO,
+    var purchases: BigDecimal? = BigDecimal.ZERO,
     @get:Money
-    var sales: BigDecimal = BigDecimal.ZERO,
+    var sales: BigDecimal? = BigDecimal.ZERO,
     @get:Money
     var cash: BigDecimal? = BigDecimal.ZERO,
     @get:Money
-    var income: BigDecimal = BigDecimal.ZERO,
+    var income: BigDecimal? = BigDecimal.ZERO,
     @get:Money
     var gain: BigDecimal? = BigDecimal.ZERO,
     var irr: BigDecimal? = null,

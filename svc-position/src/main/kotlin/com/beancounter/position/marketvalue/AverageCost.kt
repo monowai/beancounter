@@ -16,19 +16,19 @@ class AverageCost {
      *
      * @param costBasis accumulation of all trn values that affect cost
      * @param total     current quantity
-     * @return unit cost
+     * @return unit cost; null when the cost is not known
      */
     fun value(
-        costBasis: BigDecimal,
+        costBasis: BigDecimal?,
         total: BigDecimal?
-    ): BigDecimal {
+    ): BigDecimal? {
         if (total == null || total.signum() == 0) {
             return BigDecimal.ZERO
         }
-        if (costBasis.signum() == 0) {
+        if (costBasis?.signum() == 0) {
             return BigDecimal.ZERO
         }
-        return costBasis.divide(total, MathContext.DECIMAL64)
+        return costBasis?.divide(total, MathContext.DECIMAL64)
     }
 
     /** Restates [moneyValues]' unit cost and cost value once its cost basis or [position]'s quantity moved. */
@@ -44,5 +44,5 @@ class AverageCost {
     fun getCostValue(
         position: Position,
         moneyValues: MoneyValues
-    ): BigDecimal = if (position.quantityValues.hasPosition()) moneyValues.costBasis else BigDecimal.ZERO
+    ): BigDecimal? = if (position.quantityValues.hasPosition()) moneyValues.costBasis else BigDecimal.ZERO
 }

@@ -11,19 +11,22 @@ data class PerformanceDataPoint(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val date: LocalDate,
     /**
-     * Null on a day [marketValue] is, and from the first day growth cannot be measured: the portfolio is worth less than nothing,
-     * or holds units that add up to nothing. So is [cumulativeReturn].
+     * Null on a day [marketValue] is, and from the first day growth cannot be measured: the portfolio is
+     * worth less than nothing, holds units that add up to nothing, or was paid an amount that is not
+     * known. So is [cumulativeReturn].
      */
     @get:Money
     val growthOf1000: BigDecimal? = null,
-    /** Null when the price of something held that day is not known. */
+    /** Null when the price or rate of something held that day is not known. */
     @get:Money
     val marketValue: BigDecimal? = BigDecimal.ZERO,
+    /** Null from the first day money moved at a rate that is not known. */
     @get:Money
-    val netContributions: BigDecimal = BigDecimal.ZERO,
+    val netContributions: BigDecimal? = BigDecimal.ZERO,
     val cumulativeReturn: BigDecimal? = null,
+    /** Null from the first dividend paid at a rate that is not known. */
     @get:Money
-    val cumulativeDividends: BigDecimal = BigDecimal.ZERO,
+    val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
     /**
      * On a day with an external flow, what was held at the start of the day (after a split) at the
      * day's prices. Kept from clients; it lets portfolios be combined. Null when there was no flow.

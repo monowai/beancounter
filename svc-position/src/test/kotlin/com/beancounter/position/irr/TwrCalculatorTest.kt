@@ -333,9 +333,21 @@ class TwrCalculatorTest {
         assertThat(growthWithGaps("1000" to "0", null to "1000", "2200" to "0")).containsExactly(1000.0, null, 1100.0)
         // 500 leaves, and what stays is worth 600.
         assertThat(growthWithGaps("1000" to "0", null to "-500", "600" to "0")).containsExactly(1000.0, null, 1100.0)
-        // The first money of all: there was nothing for it to grow from.
+        // The first money of all grows from the first close that is known.
         assertThat(growthWithGaps("0" to "0", null to "1000", "1100" to "0", "1210" to "0"))
             .containsExactly(1000.0, null, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should have no growth once money moved whose amount is not known`() {
+        val days =
+            listOf(
+                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("1000")),
+                ValuationSnapshot(LocalDate.of(2024, 1, 2), BigDecimal("2000"), null),
+                ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("2200"))
+            )
+
+        assertThat(growth(days)).containsExactly(1000.0, null, null)
     }
 
     @Test

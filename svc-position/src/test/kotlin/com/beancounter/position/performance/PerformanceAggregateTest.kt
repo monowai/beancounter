@@ -8,7 +8,6 @@ import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PerformanceDataPoint
-import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
@@ -20,7 +19,6 @@ import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.performance.cache.CachedSnapshot
 import com.beancounter.position.performance.cache.PerformanceCacheService
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.catchThrowable
 import org.assertj.core.data.Offset
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -323,7 +321,7 @@ class PerformanceAggregateTest {
     }
 
     @Test
-    fun `missing FX rate fails naming the pair`() {
+    fun `should not know the combined value of a portfolio whose currency has no rate`() {
         // A missing rate never applies 1.0: an unconverted NZD figure under a USD label
         // is wrong money. Same policy as the net-worth headline.
         val p = portfolio("P1", nzd)
@@ -333,20 +331,24 @@ class PerformanceAggregateTest {
                 point("2025-12-01", "1100", "110", netContributions = "100")
             )
 
-        val thrown =
-            catchThrowable {
-                composer.compose(
+        val composed =
+            composer
+                .compose(
                     perPortfolio = listOf(p to PerformanceData(nzd, series)),
                     displayCurrency = usd,
                     fxRates = mapOf("USD" to BigDecimal.ONE) // NZD missing
-                )
-            }
+                ).data
 
-        assertThat(thrown).isInstanceOf(BusinessException::class.java).hasMessageContaining("NZD:USD")
+        assertThat(composed.series).hasSize(2)
+        composed.series.forEach {
+            assertThat(listOf(it.marketValue, it.growthOf1000, it.netContributions, it.investmentGain))
+                .containsOnlyNulls()
+        }
+        assertThat(composed.xirr).isNull()
     }
 
     @Test
-    fun `aggregate fails naming the pair when svc-data has no display currency rate`() {
+    fun `should answer the combined chart without values when svc-data has no display currency rate`() {
         whenever(cacheService.isAvailable()).thenReturn(true)
         val today = LocalDate.now()
         whenever(cacheService.findAllSnapshots(eq("NZPF"))).thenReturn(
@@ -363,9 +365,9 @@ class PerformanceAggregateTest {
         lenient().`when`(tokenService.bearerToken).thenReturn("test-token")
         whenever(fxRateService.getBulkRates(any(), any())).thenReturn(BulkFxResponse(emptyMap()))
 
-        val thrown = catchThrowable { service.aggregate(listOf(portfolio("NZPF", nzd)), 12, usd) }
+        val series = service.aggregate(listOf(portfolio("NZPF", nzd)), 12, usd).data.series
 
-        assertThat(thrown).isInstanceOf(BusinessException::class.java).hasMessageContaining("NZD:USD")
+        assertThat(series).isNotEmpty.allSatisfy { assertThat(it.marketValue).isNull() }
     }
 
     @Test

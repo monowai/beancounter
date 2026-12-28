@@ -6,9 +6,10 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.cashMoved
+import com.beancounter.common.model.cashRateFor
 import com.beancounter.common.model.isReversal
-import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -76,7 +77,7 @@ class CashAccumulator(
             moneyValues,
             movement.cashPosition,
             movement.signedQuantity,
-            movement.trn.rateFor(pool),
+            movement.trn.cashRateFor(pool, moneyValues),
             credits = TrnType.isCashCredited(movement.trn.trnType)
         )
         if (movement.applySnapshot) {
@@ -95,12 +96,12 @@ class CashAccumulator(
         // sales is already stored as a signed-negative figure for
         // WITHDRAWAL/DEDUCTION, so the net is purchases + sales (not
         // purchases - sales which double-counts the outflow).
-        val net = moneyValues.purchases.add(moneyValues.sales).abs()
+        val net = (moneyValues.purchases plusKnown moneyValues.sales)?.abs()
         moneyValues.costBasis = net
         moneyValues.costValue = net
         moneyValues.averageCost =
             if (totalQuantity.signum() != 0) {
-                net.divide(totalQuantity.abs(), AVERAGE_COST_SCALE, java.math.RoundingMode.HALF_UP)
+                net?.divide(totalQuantity.abs(), AVERAGE_COST_SCALE, java.math.RoundingMode.HALF_UP)
             } else {
                 BigDecimal.ZERO
             }

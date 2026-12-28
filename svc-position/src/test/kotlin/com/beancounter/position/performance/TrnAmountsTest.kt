@@ -15,8 +15,8 @@ import java.math.BigDecimal
 
 /**
  * A trn's amounts in its portfolio's currency, converted through the rates stored on
- * the trn. One rule for all of them: no stored trade -> portfolio rate leaves the
- * amount unconverted, and every result is money at 2 dp.
+ * the trn. One rule for all of them: without a stored trade -> portfolio rate an
+ * amount in another currency is not known.
  */
 class TrnAmountsTest {
     private val sgdPortfolio =
@@ -26,10 +26,10 @@ class TrnAmountsTest {
     private val fund = Asset(code = "FUND", id = "FUND-id", name = "Fund", market = Market("US", USD.code))
 
     @Test
-    fun `should leave the cash leg unconverted when no trade to portfolio rate is stored`() {
+    fun `should not know the cash leg when no trade to portfolio rate is stored`() {
         val trn = buy(cashAmount = "-100", tradePortfolioRate = BigDecimal.ZERO, portfolio = sgdPortfolio)
 
-        assertThat(trn.cashLegIn(sgdPortfolio)).isEqualByComparingTo("-100")
+        assertThat(trn.cashLegIn(sgdPortfolio)).isNull()
     }
 
     @Test

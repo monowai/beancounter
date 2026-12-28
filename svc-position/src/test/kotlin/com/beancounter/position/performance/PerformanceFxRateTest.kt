@@ -43,7 +43,7 @@ import java.time.LocalDate
 
 /**
  * Every currency a performance pass holds is converted to portfolio currency at a
- * fetched rate. A missing rate fails the pass, so the pass must ask for the rate of
+ * fetched rate. Without one the day is not known, so the pass must ask for the rate of
  * each cash currency as well as each trade currency.
  */
 @ExtendWith(MockitoExtension::class)
@@ -135,6 +135,27 @@ class PerformanceFxRateTest {
 
         // 10 units at 20 USD, less 300 NZD at 0.6.
         assertThat(last.marketValue).isEqualByComparingTo("20")
+    }
+
+    @Test
+    fun `should not know what was paid in, nor the growth, from a purchase that kept no rate`() {
+        // Bought for 200 NZD paid from outside: how many USD that was is not known.
+        val unrated =
+            buyFromNzdCash(today.minusMonths(3)).copy(
+                cashAsset = null,
+                cashCurrency = null,
+                tradeCurrency = NZD,
+                tradePortfolioRate = BigDecimal.ZERO
+            )
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenReturn(TrnResponse(listOf(unrated)))
+        whenever(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse())
+        whenever(fxRateService.getBulkRates(any(), any())).thenReturn(BulkFxResponse())
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+
+        assertThat(series.first().netContributions).isEqualByComparingTo("0")
+        assertThat(series.last().netContributions).isNull()
+        assertThat(series.last().growthOf1000).isNull()
     }
 
     private fun buyFromNzdCash(date: LocalDate) =

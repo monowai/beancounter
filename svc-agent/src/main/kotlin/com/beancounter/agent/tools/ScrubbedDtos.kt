@@ -5,6 +5,8 @@ import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -147,11 +149,11 @@ class ResponseScrubber {
     private fun dayChangePercent(positions: Positions): Double? {
         val buckets = positions.positions.values.mapNotNull { it.moneyValues[Position.In.PORTFOLIO] }
         val moved = buckets.filter { it.priceData.changePercent?.signum() != 0 }
-        val value = buckets.map { it.marketValue }.sumKnown() ?: return null
-        val gain = moved.map { it.gainOnDay }.sumKnown() ?: return null
-        val yesterday = value.subtract(gain)
-        if (moved.isEmpty() || yesterday.signum() == 0) return null
-        return gain.divide(yesterday, DAY_CHANGE_SCALE, RoundingMode.HALF_UP).toDouble()
+        val gain = moved.map { it.gainOnDay }.sumKnown()
+        val yesterday = buckets.map { it.marketValue }.sumKnown() minusKnown gain
+        return bothKnown(gain, yesterday?.takeIf { moved.isNotEmpty() && it.signum() != 0 }) { change, from ->
+            change.divide(from, DAY_CHANGE_SCALE, RoundingMode.HALF_UP).toDouble()
+        }
     }
 
     private fun Position.isClosed(): Boolean = quantityValues.getTotal().signum() == 0

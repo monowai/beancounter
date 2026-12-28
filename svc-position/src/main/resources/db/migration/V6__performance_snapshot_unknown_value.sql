@@ -1,6 +1,11 @@
--- A day the price of something held is not known has no value, rather than one that counts the
--- holding at its cost.
+-- A day the price or rate of something held is not known has no value, rather than one that counts
+-- the holding at its cost or at another day's rate.
 ALTER TABLE performance_snapshot ALTER COLUMN market_value DROP NOT NULL;
+
+-- Money that moved at a rate that is not known has no amount in the portfolio's currency.
+ALTER TABLE performance_snapshot ALTER COLUMN external_cash_flow DROP NOT NULL;
+ALTER TABLE performance_snapshot ALTER COLUMN net_contributions DROP NOT NULL;
+ALTER TABLE performance_snapshot ALTER COLUMN cumulative_dividends DROP NOT NULL;
 
 -- Accumulation rules changed too: a reversed entry undoes the entry it reverses. Cached snapshots
 -- were replayed under the old rules, so drop them all; svc-position rebuilds each portfolio's

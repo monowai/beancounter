@@ -95,7 +95,7 @@ class FirstEngine {
     private val gains = Gains()
     private val valuationService =
         PositionValuationService(
-            marketValue = MarketValue(gains, dateUtils),
+            marketValue = MarketValue(gains),
             gains = gains,
             dateUtils = dateUtils,
             positionIrr = PositionIrr(IrrCalculator(dateUtils = dateUtils)),
@@ -135,14 +135,14 @@ class FirstEngine {
     private fun report(values: MoneyValues) =
         mapOf(
             "currency" to values.currency.code,
-            "costBasis" to values.costBasis.money(),
-            "costValue" to values.costValue.money(),
-            "averageCost" to values.averageCost.toPlainString(),
+            "costBasis" to values.costBasis?.money(),
+            "costValue" to values.costValue?.money(),
+            "averageCost" to values.averageCost?.toPlainString(),
             "marketValue" to values.marketValue?.money(),
-            "purchases" to values.purchases.money(),
-            "sales" to values.sales.money(),
-            "dividends" to values.dividends.money(),
-            "realisedGain" to values.realisedGain.money(),
+            "purchases" to values.purchases?.money(),
+            "sales" to values.sales?.money(),
+            "dividends" to values.dividends?.money(),
+            "realisedGain" to values.realisedGain?.money(),
             "unrealisedGain" to values.unrealisedGain?.money(),
             "totalGain" to values.totalGain?.money(),
             "roi" to values.roi?.toDouble(),
@@ -155,9 +155,9 @@ class FirstEngine {
             bucket.name to
                 mapOf(
                     "marketValue" to totals.marketValue?.money(),
-                    "purchases" to totals.purchases.money(),
-                    "sales" to totals.sales.money(),
-                    "dividends" to totals.income.money(),
+                    "purchases" to totals.purchases?.money(),
+                    "sales" to totals.sales?.money(),
+                    "dividends" to totals.income?.money(),
                     "totalGain" to totals.gain?.money(),
                     "irr" to totals.irr?.toDouble()
                 )
@@ -188,7 +188,7 @@ class FirstEngine {
                     "date" to snapshot.valuationDate.toString(),
                     "growthOf1000" to growth?.money(),
                     "marketValue" to snapshot.marketValue?.money(),
-                    "externalFlow" to snapshot.externalCashFlow.money()
+                    "externalFlow" to snapshot.externalCashFlow?.money()
                 )
             }
     }

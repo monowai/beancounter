@@ -250,12 +250,12 @@ class PerformanceServiceTest {
         assertThat(result.data.series).isNotEmpty
         // The last data point should have accumulated the dividend
         val lastPoint = result.data.series.last()
-        assertThat(lastPoint.cumulativeDividends.toDouble())
+        assertThat(lastPoint.cumulativeDividends!!.toDouble())
             .isCloseTo(500.0, Offset.offset(0.01))
 
         // First data point (before the dividend date) should be zero
         val firstPoint = result.data.series.first()
-        assertThat(firstPoint.cumulativeDividends.toDouble())
+        assertThat(firstPoint.cumulativeDividends!!.toDouble())
             .isCloseTo(0.0, Offset.offset(0.01))
     }
 

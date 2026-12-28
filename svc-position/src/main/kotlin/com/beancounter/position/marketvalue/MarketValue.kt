@@ -1,15 +1,14 @@
 package com.beancounter.position.marketvalue
 
-import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
-import com.beancounter.common.model.PriceData.Companion.of
+import com.beancounter.common.model.PriceData
 import com.beancounter.common.utils.CashUtils
-import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.convertedAt
 import com.beancounter.position.performance.TwrBoundary
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -31,7 +30,6 @@ private fun MarketData.changeOnDay(): BigDecimal? =
 @Service
 class MarketValue(
     private val gains: Gains,
-    private val dateUtils: DateUtils = DateUtils(),
     private val cashUtils: CashUtils = CashUtils()
 ) {
     fun value(
@@ -54,28 +52,11 @@ class MarketValue(
                 Position.In.PORTFOLIO to portfolio.currency
             )
         valuationContexts.forEach { (context, currency) ->
-            val rate =
-                if (context == Position.In.TRADE) {
-                    FxRate(
-                        tradeCurrency,
-                        tradeCurrency,
-                        BigDecimal.ONE,
-                        dateUtils.getDate(positions.asAt)
-                    )
-                } else {
-                    rate(
-                        tradeCurrency,
-                        currency,
-                        positions.asAt,
-                        rates
-                    )
-                }
-
             value(
                 position,
                 context,
                 marketData,
-                rate,
+                rate(tradeCurrency, currency, rates),
                 isCash
             )
         }
@@ -87,23 +68,18 @@ class MarketValue(
         position: Position,
         positionIn: Position.In,
         mktData: MarketData,
-        rate: FxRate,
+        rate: BigDecimal?,
         isCash: Boolean
     ) {
         val total = position.quantityValues.getTotal()
         val moneyValues = position.getMoneyValues(positionIn)
 
-        moneyValues.priceData = of(mktData, rate.rate)
-        if (!isCash && mktData.changeOnDay() == null) {
-            moneyValues.priceData =
-                moneyValues.priceData.copy(previousClose = null, change = null, changePercent = null)
-        }
+        moneyValues.priceData = priceData(mktData, rate, isCash)
         // From the price as quoted: priceData's converted unit price is rounded for display.
-        val close = mktData.close.multiply(rate.rate)
-        val marketValue = close.multiply(total)
+        val marketValue = mktData.close.multiply(total) convertedAt rate
         moneyValues.marketValue = marketValue
         if (total.signum() != 0 && !isCash) {
-            moneyValues.gainOnDay = mktData.changeOnDay()?.multiply(rate.rate)?.multiply(total)
+            moneyValues.gainOnDay = mktData.changeOnDay()?.multiply(total) convertedAt rate
         }
 
         if (isCash) {
@@ -111,11 +87,11 @@ class MarketValue(
             moneyValues.unrealisedGain = BigDecimal.ZERO // moneyValues.marketValue.subtract(moneyValues.costBasis)
             moneyValues.totalGain = BigDecimal.ZERO
             // moneyValues.realisedGain.add(moneyValues.unrealisedGain) // moneyValues.marketValue
-            // Signed earmark, priced with the SAME per-bucket close as marketValue so
+            // Signed earmark, priced with the SAME close and rate as marketValue so
             // marketValue + earmarked = nominal in the same currency.
-            moneyValues.earmarked = close.multiply(position.earmarkedQuantity)
+            moneyValues.earmarked = mktData.close.multiply(position.earmarkedQuantity) convertedAt rate
         } else if (mktData.asset.assetCategory.id == "POLICY" &&
-            moneyValues.costBasis.signum() == 0
+            moneyValues.costBasis?.signum() == 0
         ) {
             // Legacy composite/pension positions reached via DEPOSIT trns
             // carry no cost basis (CashCost cost-tracking is disabled), so a
@@ -136,26 +112,35 @@ class MarketValue(
         }
     }
 
+    /** The price in a view's currency, without the parts that are not known. */
+    private fun priceData(
+        marketData: MarketData,
+        rate: BigDecimal?,
+        isCash: Boolean
+    ): PriceData {
+        val converted = PriceData.of(marketData, rate ?: BigDecimal.ONE)
+        return when {
+            !isCash && marketData.changeOnDay() == null -> {
+                converted.copy(
+                    close = converted.close.takeIf { rate != null },
+                    previousClose = null,
+                    change = null,
+                    changePercent = null
+                )
+            }
+            rate == null -> {
+                converted.copy(close = null, previousClose = null, change = null)
+            }
+            else -> {
+                converted
+            }
+        }
+    }
+
+    /** Null when the pair has no rate: what is held is then not known in [to]. */
     private fun rate(
         from: Currency,
         to: Currency,
-        asAt: String,
         rates: Map<IsoCurrencyPair, FxRate>
-    ): FxRate =
-        if (from.code == to.code) {
-            FxRate(
-                from,
-                to,
-                BigDecimal.ONE,
-                dateUtils.getDate(asAt)
-            )
-        } else {
-            rates[
-                IsoCurrencyPair(
-                    from.code,
-                    to.code
-                )
-            ]
-                ?: throw BusinessException("No rate available for ${from.code} to ${to.code}")
-        }
+    ): BigDecimal? = if (from.code == to.code) BigDecimal.ONE else rates[IsoCurrencyPair(from.code, to.code)]?.rate
 }

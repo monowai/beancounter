@@ -33,7 +33,6 @@ import com.beancounter.position.utils.TestHelpers
 import com.beancounter.position.valuation.AggregateValuationRequest
 import com.beancounter.position.valuation.Valuation
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -276,18 +275,22 @@ class NetWorthServiceTest {
     }
 
     @Test
-    fun `should fail when a required fx rate is missing`() {
-        val portfolio = portfolio("p1", "SGD", marketValue = "0")
-        val positions = positions(portfolio, "SGD", totalMarketValue = "0")
+    fun `should leave unknown only what needs an fx rate that is missing`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "700")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "700")
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(
             listOf(config("thb-policy", "THB", SubAccountDto(code = "POL", balance = BigDecimal("500"))))
         )
         stubRates(emptyMap())
 
-        assertThatThrownBy { netWorthService.calculate(listOf(portfolio), asAt, "SGD") }
-            .isInstanceOf(BusinessException::class.java)
-            .hasMessageContaining("THB:SGD")
+        val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(listOf(netWorth.standaloneCompositeValue, netWorth.totalValue)).containsOnlyNulls()
+        assertThat(netWorth.holdingsValue).isEqualByComparingTo("700")
+        assertThat(netWorth.healthcareReserve).isEqualByComparingTo("0")
+        assertThat(netWorth.portfolios.single().value).isEqualByComparingTo("700")
+        assertThat(netWorth.portfolios.single().percentage).isNull()
     }
 
     @Test

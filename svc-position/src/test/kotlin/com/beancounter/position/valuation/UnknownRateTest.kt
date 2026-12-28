@@ -1,0 +1,118 @@
+package com.beancounter.position.valuation
+
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Currency
+import com.beancounter.common.model.Market
+import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
+import com.beancounter.position.Constants.Companion.NZD
+import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.irr.VALUED_ON
+import com.beancounter.position.irr.valued
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/**
+ * An exchange rate that is not known makes what needs it unknown, never one: the views the rate leads
+ * to, and their totals. The view in the holding's own currency is answered as usual.
+ *
+ * SHARES are bought for 1,000 USD in an NZD portfolio, and are worth 1,200 USD.
+ */
+class UnknownRateTest {
+    private val portfolio = Portfolio("P", currency = NZD, base = NZD)
+    private val shares = Asset(code = "SHARES", id = "SHARES", name = "Shares", market = Market("US", USD.code))
+    private val bought = VALUED_ON.minusYears(2)
+    private val rateNow = mapOf((USD to NZD) to "1.60")
+
+    private fun trn(
+        type: TrnType,
+        amount: String,
+        rate: String,
+        date: LocalDate = bought,
+        units: String = "10"
+    ) = Trn(
+        trnType = type,
+        asset = shares,
+        quantity = BigDecimal(units),
+        tradeDate = date,
+        tradeAmount = BigDecimal(amount),
+        tradeCurrency = USD,
+        tradePortfolioRate = BigDecimal(rate),
+        tradeBaseRate = BigDecimal(rate),
+        portfolio = portfolio
+    )
+
+    private fun valuedWith(
+        rates: Map<Pair<Currency, Currency>, String>,
+        vararg trns: Trn
+    ): Positions = valued(portfolio, trns.toList(), mapOf(shares to "120"), rates)
+
+    private fun Positions.sharesIn(view: Position.In): MoneyValues = getOrThrow(shares).getMoneyValues(view)
+
+    @Test
+    fun `should answer in the holding's own currency when today's rate is not known`() {
+        val valued = valuedWith(emptyMap(), trn(TrnType.BUY, "1000", "1.50"))
+
+        val own = valued.sharesIn(Position.In.TRADE)
+        assertThat(own.marketValue).isEqualByComparingTo("1200")
+        assertThat(own.totalGain).isEqualByComparingTo("200")
+        val inNzd = valued.sharesIn(Position.In.PORTFOLIO)
+        assertThat(listOf(inNzd.marketValue, inNzd.unrealisedGain, inNzd.totalGain, inNzd.irr, inNzd.roi))
+            .containsOnlyNulls()
+        assertThat(inNzd.priceData.close).isNull()
+        assertThat(inNzd.costValue).isEqualByComparingTo("1500")
+        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).marketValue).isNull()
+        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).purchases).isEqualByComparingTo("1500")
+    }
+
+    @Test
+    fun `should not know the cost, nor what is worked out from it, of a purchase with no rate`() {
+        val valued =
+            valuedWith(rateNow, trn(TrnType.BUY, "1000", "0"), trn(TrnType.DIVI, "50", "1.50", bought.plusYears(1)))
+
+        val inNzd = valued.sharesIn(Position.In.PORTFOLIO)
+        assertThat(listOf(inNzd.costBasis, inNzd.costValue, inNzd.averageCost, inNzd.purchases)).containsOnlyNulls()
+        assertThat(listOf(inNzd.unrealisedGain, inNzd.totalGain, inNzd.roi, inNzd.irr)).containsOnlyNulls()
+        assertThat(inNzd.marketValue).isEqualByComparingTo("1920")
+        assertThat(inNzd.dividends).isEqualByComparingTo("75")
+        assertThat(inNzd.sales).isEqualByComparingTo("0")
+        assertThat(valued.sharesIn(Position.In.TRADE).totalGain).isEqualByComparingTo("250")
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(listOf(total.purchases, total.gain, total.irr)).containsOnlyNulls()
+        assertThat(total.income).isEqualByComparingTo("75")
+    }
+
+    @Test
+    fun `should not know the gain of a sale with no rate, but know nothing is held any more`() {
+        val valued =
+            valuedWith(rateNow, trn(TrnType.BUY, "1000", "1.50"), trn(TrnType.SELL, "1100", "0", bought.plusYears(1)))
+
+        val inNzd = valued.sharesIn(Position.In.PORTFOLIO)
+        assertThat(listOf(inNzd.sales, inNzd.realisedGain, inNzd.totalGain, inNzd.irr)).containsOnlyNulls()
+        assertThat(inNzd.costBasis).isEqualByComparingTo("0")
+        assertThat(inNzd.marketValue).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should know the return of a holding bought again after one with no rate was sold`() {
+        val again = bought.plusYears(1)
+        val valued =
+            valuedWith(
+                rateNow,
+                trn(TrnType.BUY, "1000", "0"),
+                trn(TrnType.SELL, "1100", "1.50", bought.plusMonths(1)),
+                trn(TrnType.BUY, "1000", "1.50", again)
+            )
+
+        val inNzd = valued.sharesIn(Position.In.PORTFOLIO)
+        assertThat(inNzd.costBasis).isEqualByComparingTo("1500")
+        assertThat(inNzd.unrealisedGain).isEqualByComparingTo("420")
+        assertThat(listOf(inNzd.totalGain, inNzd.lifetimeIrr)).containsOnlyNulls()
+    }
+}

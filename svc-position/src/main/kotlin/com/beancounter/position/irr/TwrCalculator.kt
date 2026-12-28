@@ -25,7 +25,7 @@ internal fun isStake(
 data class ValuationSnapshot(
     val date: LocalDate,
     val marketValue: BigDecimal?,
-    val externalCashFlow: BigDecimal = BigDecimal.ZERO,
+    val externalCashFlow: BigDecimal? = BigDecimal.ZERO,
     val holdsUnits: Boolean = false,
     val valueBeforeFlow: BigDecimal? = null
 ) {

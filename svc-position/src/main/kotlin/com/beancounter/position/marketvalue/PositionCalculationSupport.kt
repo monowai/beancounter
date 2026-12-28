@@ -7,6 +7,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.PercentUtils
 import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.plusKnown
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -125,10 +126,10 @@ class PositionCalculationSupport {
     ) {
         moneyValues.roi = roi
         moneyValues.irr = irr
-        totals.purchases = totals.purchases.add(moneyValues.purchases)
-        totals.sales = totals.sales.add(moneyValues.sales)
-        totals.income = totals.income.add(moneyValues.dividends)
-        totals.gain = bothKnown(totals.gain, moneyValues.totalGain, BigDecimal::add)
+        totals.purchases = totals.purchases plusKnown moneyValues.purchases
+        totals.sales = totals.sales plusKnown moneyValues.sales
+        totals.income = totals.income plusKnown moneyValues.dividends
+        totals.gain = totals.gain plusKnown moneyValues.totalGain
     }
 
     /**
@@ -144,6 +145,6 @@ class PositionCalculationSupport {
     }
 
     private fun Totals.addCash(moneyValues: MoneyValues) {
-        cash = bothKnown(cash, moneyValues.marketValue, BigDecimal::add)
+        cash = cash plusKnown moneyValues.marketValue
     }
 }

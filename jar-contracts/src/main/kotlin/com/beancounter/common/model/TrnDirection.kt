@@ -56,32 +56,33 @@ val Trn.takesCash: Boolean
 /**
  * What this trn returned from the holding to its investor, in trade currency: negative when it
  * paid money in. It is the trade amount, which cost and gains use too, in the direction of its type.
+ * Null when no trade amount was recorded and there is no rate to take the cash amount instead.
  */
-val Trn.returned: BigDecimal
+val Trn.returned: BigDecimal?
     get() =
         when (trnType) {
             TrnType.SPLIT, TrnType.BALANCE, TrnType.IGNORE -> BigDecimal.ZERO
             // Takes the sign it was recorded with: a cost can be raised or lowered.
             TrnType.COST_ADJUST -> if (tradeAmount.signum() == 0) cashInTradeCurrency else tradeAmount.negate()
             TrnType.REDUCE -> moved
-            TrnType.ADD -> moved.negate()
+            TrnType.ADD -> moved?.negate()
             // Money put into the holding itself, so what is a credit to it is paid in by its investor.
-            TrnType.DEPOSIT, TrnType.WITHDRAWAL -> signed(moved).negate()
-            else -> signed(moved)
+            TrnType.DEPOSIT, TrnType.WITHDRAWAL -> moved?.let(::signed)?.negate()
+            else -> moved?.let(::signed)
         }
 
 /** The money moved, unsigned. */
-private val Trn.moved: BigDecimal
-    get() = (if (tradeAmount.signum() == 0) cashInTradeCurrency else tradeAmount).abs()
+private val Trn.moved: BigDecimal?
+    get() = (if (tradeAmount.signum() == 0) cashInTradeCurrency else tradeAmount)?.abs()
 
 /**
  * The signed cash amount, which is in the currency the trade settled in, taken to trade currency.
- * It stands in for a trade amount that was never recorded. Zero when there is no rate to take it.
+ * It stands in for a trade amount that was never recorded. Null when there is no rate to take it.
  */
-private val Trn.cashInTradeCurrency: BigDecimal
+private val Trn.cashInTradeCurrency: BigDecimal?
     get() =
         when {
-            (cashCurrency ?: tradeCurrency).code == tradeCurrency.code -> cashAmount
+            cashAmount.signum() == 0 || (cashCurrency ?: tradeCurrency).code == tradeCurrency.code -> cashAmount
             tradeCashRate.signum() != 0 -> cashAmount.divide(tradeCashRate, MathContext.DECIMAL64)
-            else -> BigDecimal.ZERO
+            else -> null
         }

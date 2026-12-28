@@ -1,6 +1,6 @@
 package com.beancounter.common.model
 
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.convertedAt
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.SortedMap
@@ -15,24 +15,49 @@ class PeriodicCashFlows {
     /** Cash flows of the cycles that ended in a sell-out, kept for the lifetime IRR. */
     val closedCycles: MutableList<CashFlow> = mutableListOf()
 
+    /** False when the amount of a flow in the current cycle is not known: there is no return to work out. */
+    var isKnown: Boolean = true
+        private set
+    private var closedCyclesKnown = true
+
     /** [trn]'s cash flow, taken from trade currency at [rate] as its cost is. */
     fun add(
         trn: Trn,
-        rate: BigDecimal = BigDecimal.ONE
+        rate: BigDecimal? = BigDecimal.ONE
     ) {
         trn.takeIf { it.asset.market.code != "CASH" }?.let {
-            val amount = MathUtils.convert(it.returned, rate).toDouble()
-            if (amount != 0.0) {
-                // Dated when the cost was paid: an ADD's cost date can precede its trade date.
-                cashFlows.add(
-                    CashFlow(
-                        amount,
-                        it.costPaidOn
-                    )
-                )
-            }
+            // Dated when the cost was paid: an ADD's cost date can precede its trade date.
+            add(it.returned convertedAt rate, it.costPaidOn)
         }
     }
+
+    /** A flow of [amount] on [date]; null when what it came to is not known. */
+    fun add(
+        amount: BigDecimal?,
+        date: LocalDate
+    ) {
+        if (amount == null) {
+            isKnown = false
+        } else if (amount.signum() != 0) {
+            cashFlows.add(CashFlow(amount.toDouble(), date))
+        }
+    }
+
+    /** Adds [source]'s flows, those of closed cycles as such, at [rate] and dated as they were. */
+    fun addConverted(
+        source: PeriodicCashFlows,
+        rate: BigDecimal?
+    ) {
+        val closed = source.closedCycles.at(rate)
+        val current = source.cashFlows.at(rate)
+        addAll(current.orEmpty())
+        closedCycles.addAll(closed.orEmpty())
+        isKnown = isKnown && source.isKnown && current != null
+        closedCyclesKnown = closedCyclesKnown && source.closedCyclesKnown && closed != null
+    }
+
+    private fun List<CashFlow>.at(rate: BigDecimal?): List<CashFlow>? =
+        if (isEmpty()) this else rate?.toDouble()?.let { by -> map { it.copy(amount = it.amount * by) } }
 
     /**
      * Add a terminal cash flow for valuation purposes.
@@ -55,7 +80,7 @@ class PeriodicCashFlows {
     fun addAll(toAdd: List<CashFlow>) {
         cashFlows.addAll(toAdd)
         val net = netByDay()
-        clear()
+        cashFlows.clear()
         cashFlows.addAll(net.map { (date, amount) -> CashFlow(amount.toDouble(), date) })
     }
 
@@ -77,16 +102,18 @@ class PeriodicCashFlows {
     }
 
     /** Every cash flow the asset has had: closed cycles, then the current one. */
-    fun lifetime(): PeriodicCashFlows = PeriodicCashFlows().also { it.cashFlows.addAll(closedCycles + cashFlows) }
+    fun lifetime(): PeriodicCashFlows =
+        PeriodicCashFlows().also {
+            it.cashFlows.addAll(closedCycles + cashFlows)
+            it.isKnown = isKnown && closedCyclesKnown
+        }
 
     /** Close the current cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() {
         closedCycles.addAll(cashFlows)
         cashFlows.clear()
-    }
-
-    fun clear() {
-        cashFlows.clear()
+        closedCyclesKnown = closedCyclesKnown && isKnown
+        isKnown = true
     }
 
     companion object {

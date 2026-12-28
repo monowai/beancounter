@@ -5,7 +5,8 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.returned
-import com.beancounter.common.utils.MathUtils.Companion.convert
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.plusKnown
 import java.math.BigDecimal
 import kotlin.reflect.KMutableProperty1
 
@@ -16,8 +17,8 @@ import kotlin.reflect.KMutableProperty1
  */
 abstract class AmountBehaviour(
     currencyResolver: CurrencyResolver,
-    private val accrues: KMutableProperty1<MoneyValues, BigDecimal>,
-    private val amount: (Trn) -> BigDecimal = { it.returned }
+    private val accrues: KMutableProperty1<MoneyValues, BigDecimal?>,
+    private val amount: (Trn) -> BigDecimal? = { it.returned }
 ) : BaseAccumulationStrategy(currencyResolver) {
     override fun accumulate(
         trn: Trn,
@@ -26,7 +27,7 @@ abstract class AmountBehaviour(
     ): Position {
         val currencyContext = createCurrencyContext(trn, position)
         applyMultiCurrencyUpdate(currencyContext, trn) { moneyValues, rate ->
-            accrues.set(moneyValues, accrues.get(moneyValues).add(convert(amount(trn), rate)))
+            accrues.set(moneyValues, accrues.get(moneyValues) plusKnown (amount(trn) convertedAt rate))
         }
         return position
     }

@@ -62,7 +62,7 @@ class SnapshotReplayerTest {
         return assets.flatMap { asset -> listOf(cash, null).map { trn(type, asset, day, it) } }
     }
 
-    private fun flowOn(trn: Trn): BigDecimal {
+    private fun flowOn(trn: Trn): BigDecimal? {
         val held =
             listOf(
                 cash,
@@ -88,7 +88,7 @@ class SnapshotReplayerTest {
     @ParameterizedTest
     @EnumSource(TrnType::class, names = ["IGNORE"], mode = EnumSource.Mode.EXCLUDE)
     fun `should value every day that has a flow`(type: TrnType) {
-        assertThat(trnsOf(type).filter { flowOn(it).signum() != 0 }).allSatisfy {
+        assertThat(trnsOf(type).filter { flowOn(it)?.signum() != 0 }).allSatisfy {
             assertThat(boundary.isFlowEvent(it)).isTrue()
             assertThat(replayer.valuationDates(listOf(it), opened, end)).contains(day)
         }
@@ -99,7 +99,7 @@ class SnapshotReplayerTest {
         val withFlow =
             TrnType.entries.filter {
                 it != TrnType.IGNORE &&
-                    trnsOf(it).any { trn -> flowOn(trn).signum() != 0 }
+                    trnsOf(it).any { trn -> flowOn(trn)?.signum() != 0 }
             }
 
         assertThat(withFlow).containsExactlyInAnyOrder(

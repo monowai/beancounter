@@ -140,10 +140,10 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should value units added in specie before the window at the closest rate held`() {
+    fun `should value units added in specie before the window at cost and the rate of the trade`() {
         // An NZD fund moved into a USD portfolio 14 months ago. The 12 month window
         // fetches prices and rates for its own dates only, so the day the units
-        // arrived has neither: the units go in at cost, at the closest rate held.
+        // arrived has neither: the units go in at cost, at the rate kept with the trade.
         val nzFund =
             Asset(code = "NZFUND", id = "NZFUND-id", name = "NZ Fund", market = Market("NZX", currencyId = NZD.code))
         givenTrns(
@@ -155,6 +155,7 @@ class PerformanceInKindTransferTest {
                 price = BigDecimal("5"),
                 tradeAmount = BigDecimal("50"),
                 tradeCurrency = NZD,
+                tradePortfolioRate = BigDecimal("0.6"),
                 portfolio = portfolio
             )
         )

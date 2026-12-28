@@ -334,4 +334,16 @@ class AllocationServiceTest {
         assertThat(result.compositeNonLiquid).isEqualByComparingTo(BigDecimal("58237.45"))
         assertThat(result.heldWrapperValue).isEqualByComparingTo(BigDecimal("12873.00"))
     }
+
+    @Test
+    fun `should not know an allocation in a currency that has no rate`() {
+        whenever(tokenService.bearerToken).thenReturn("bearer")
+        whenever(fxService.getRates(any<FxRequest>(), eq("bearer"))).thenReturn(FxResponse(FxPairResults()))
+        val inUsd = AllocationData(totalValue = BigDecimal("1000"), currency = "USD", compositeLiquid = BigDecimal.ZERO)
+
+        val inSgd = allocationService.convertCurrency(inUsd, "SGD", fxService, "2024-01-15")
+
+        assertThat(inSgd.totalValue).isNull()
+        assertThat(inSgd.compositeLiquid).isEqualByComparingTo("0")
+    }
 }

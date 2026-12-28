@@ -203,18 +203,13 @@ class PositionValuationService(
         val holdings = positions.positions.values
         Position.In.entries.forEach { view ->
             val totals = positions.totalsFor(view)
-            totals.marketValue = holdings.map { it.valuesIn(view, totals.currency).marketValue }.sumKnown()
+            totals.marketValue = holdings.map { it.getMoneyValues(view, totals.currency).marketValue }.sumKnown()
             // TRADE totals can mix trade currencies, so they carry no change on day.
             if (view != Position.In.TRADE) {
                 totals.gainOnDay = positions.gainOnDay(view)
             }
         }
     }
-
-    private fun Position.valuesIn(
-        view: Position.In,
-        currency: Currency
-    ) = getMoneyValues(view, currency)
 
     private fun weightsAndGains(positions: Positions) {
         val baseTotals = positions.totalsFor(Position.In.BASE)

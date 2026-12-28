@@ -33,12 +33,12 @@ data class PerformanceSnapshotEntity(
     val valuationDate: LocalDate,
     @Column(name = "market_value", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val marketValue: BigDecimal?,
-    @Column(name = "external_cash_flow", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
-    val externalCashFlow: BigDecimal = BigDecimal.ZERO,
-    @Column(name = "net_contributions", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
-    val netContributions: BigDecimal = BigDecimal.ZERO,
-    @Column(name = "cumulative_dividends", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
-    val cumulativeDividends: BigDecimal = BigDecimal.ZERO,
+    @Column(name = "external_cash_flow", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val externalCashFlow: BigDecimal? = BigDecimal.ZERO,
+    @Column(name = "net_contributions", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val netContributions: BigDecimal? = BigDecimal.ZERO,
+    @Column(name = "cumulative_dividends", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
     @Column(name = "holds_units", nullable = false)
     val holdsUnits: Boolean = false,
     @Column(name = "value_before_flow", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)

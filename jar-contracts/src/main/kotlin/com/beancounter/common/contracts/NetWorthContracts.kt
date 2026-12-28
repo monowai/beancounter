@@ -10,9 +10,9 @@ import java.math.BigDecimal
  * Reconciliation: [totalValue] = [holdingsValue] + [standaloneCompositeValue].
  * [healthcareReserve] is an informational subset (CPF MA style statutory
  * balances) and is NOT added — a held composite parent already carries it.
+ *
+ * A figure is null when a holding or a rate it needs is not known: a total never leaves one out.
  */
-
-/** A figure is null when a holding or a rate it needs is not known: a total never leaves one out. */
 data class NetWorth(
     val asAt: String,
     val currency: String,
@@ -20,9 +20,9 @@ data class NetWorth(
     /** Live aggregated positions total (PORTFOLIO view) in [currency]. */
     val holdingsValue: BigDecimal? = BigDecimal.ZERO,
     /** Non-reserve sub-account balances of composite configs with no parent position. */
-    val standaloneCompositeValue: BigDecimal = BigDecimal.ZERO,
+    val standaloneCompositeValue: BigDecimal? = BigDecimal.ZERO,
     /** All MA sub-account balances across composite configs, in [currency]. */
-    val healthcareReserve: BigDecimal = BigDecimal.ZERO,
+    val healthcareReserve: BigDecimal? = BigDecimal.ZERO,
     val gainOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [gainOnDay] against the previous day's net worth, in percentage points. */
     val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO,
@@ -30,14 +30,14 @@ data class NetWorth(
      * Money into the selected portfolios today from outside (DEPOSIT, INCOME), in [currency].
      * Zero or more. Not part of [gainOnDay], which is the market move only.
      */
-    val flowsInOnDay: BigDecimal = BigDecimal.ZERO,
+    val flowsInOnDay: BigDecimal? = BigDecimal.ZERO,
     /**
      * Money out of the selected portfolios today (WITHDRAWAL, DEDUCTION, EXPENSE), in
      * [currency], signed negative. Zero or less.
      */
-    val flowsOutOnDay: BigDecimal = BigDecimal.ZERO,
+    val flowsOutOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [flowsInOnDay] + [flowsOutOnDay]: the day's net external cash flow. */
-    val flowsOnDay: BigDecimal = BigDecimal.ZERO,
+    val flowsOnDay: BigDecimal? = BigDecimal.ZERO,
     /**
      * Rolling 7-day move of the current holdings: each priced holding's value now against its
      * close 7 days before (the trading day on or before), at today's FX, as [gainOnDay] is.
@@ -85,7 +85,7 @@ data class NetWorthPortfolio(
     /** Null when it has none: never valued, or no money went in. */
     val irr: BigDecimal?,
     /** Change on day at the portfolio's last valuation, in the target currency. */
-    val gainOnDay: BigDecimal = BigDecimal.ZERO,
+    val gainOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [gainOnDay] against the portfolio's previous value, in percentage points. */
     val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO
 )

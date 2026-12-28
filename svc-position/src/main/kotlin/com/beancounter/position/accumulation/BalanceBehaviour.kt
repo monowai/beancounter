@@ -5,8 +5,11 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.CashUtils
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -40,27 +43,7 @@ class BalanceBehaviour(
             position.subAccounts.putAll(subAccounts)
         }
         val isCash = cashUtils.isCash(position.asset)
-        applyMoneyValues(
-            Position.In.BASE,
-            trn,
-            position,
-            trn.tradeBaseRate,
-            isCash
-        )
-        applyMoneyValues(
-            Position.In.PORTFOLIO,
-            trn,
-            position,
-            trn.tradePortfolioRate,
-            isCash
-        )
-        applyMoneyValues(
-            Position.In.TRADE,
-            trn,
-            position,
-            BigDecimal.ZERO,
-            isCash
-        )
+        Position.In.entries.forEach { pool -> applyMoneyValues(pool, trn, position, trn.rateFor(pool), isCash) }
         return position
     }
 
@@ -68,7 +51,7 @@ class BalanceBehaviour(
         pool: Position.In,
         trn: Trn,
         position: Position,
-        rate: BigDecimal,
+        rate: BigDecimal?,
         isCash: Boolean
     ) {
         val moneyValues =
@@ -123,16 +106,16 @@ class BalanceBehaviour(
         moneyValues: MoneyValues,
         tradeAmount: BigDecimal,
         contribution: BigDecimal?,
-        rate: BigDecimal,
-        priorCostBasis: BigDecimal
+        rate: BigDecimal?,
+        priorCostBasis: BigDecimal?
     ) {
-        val marketValue = MathUtils.convert(tradeAmount, rate).abs()
+        val marketValue = (tradeAmount convertedAt rate)?.abs()
         val cost =
-            if (priorCostBasis.signum() == 0 || contribution == null) {
+            if (priorCostBasis?.signum() == 0 || contribution == null) {
                 marketValue
             } else {
-                val contributed = MathUtils.convert(contribution, rate).abs()
-                (priorCostBasis + contributed).min(marketValue)
+                val contributed = (contribution convertedAt rate)?.abs()
+                bothKnown(priorCostBasis plusKnown contributed, marketValue, BigDecimal::min)
             }
         moneyValues.costBasis = cost
         moneyValues.costValue = cost

@@ -197,4 +197,18 @@ internal class FxRateCalculatorTest {
                 ) // Raw rate
         }
     }
+
+    @Test
+    fun `should leave out a pair that has no rate and answer the others`() {
+        val rates = mapOf("NZD" to FxRate(from = USD, to = NZD, rate = BigDecimal("1.60")))
+        val known = IsoCurrencyPair("NZD", "NZD")
+
+        val computed =
+            FxRateCalculator.compute(
+                currencyPairs = listOf(known, IsoCurrencyPair("NZD", "THB")),
+                rateMap = rates
+            )
+
+        assertThat(computed.rates.keys).containsExactly(known)
+    }
 }

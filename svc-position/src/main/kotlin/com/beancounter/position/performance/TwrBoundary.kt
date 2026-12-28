@@ -6,7 +6,9 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.convertedAt
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 
@@ -80,27 +82,24 @@ class TwrBoundary {
     fun settledOutsideFlow(
         trn: Trn,
         portfolio: Portfolio
-    ): BigDecimal = trn.signedAmountIn(portfolio).negate()
+    ): BigDecimal? = trn.signedAmountIn(portfolio)?.negate()
+
+    /** A BALANCE on an included asset: it restates what the holding comes to. */
+    fun restatesBalance(trn: Trn): Boolean = trn.trnType == TrnType.BALANCE && !isExcluded(trn.asset)
 
     /**
-     * The basis a BALANCE on an included asset restates, in portfolio currency: the
-     * balance itself for cash, the cost basis otherwise. Null for any other trn.
+     * The basis a trn that [restatesBalance] restates, in portfolio currency: the
+     * balance itself for cash, the cost basis otherwise. Null without a rate to portfolio currency.
      */
     fun balanceBasis(
         trn: Trn,
-        positions: Positions,
-        portfolio: Portfolio
+        positions: Positions
     ): BigDecimal? {
-        if (trn.trnType != TrnType.BALANCE || isExcluded(trn.asset)) return null
         val position = positions.getOrCreate(trn)
-        if (!cashUtils.isCash(trn.asset)) {
-            return position.moneyValues[Position.In.PORTFOLIO]?.costBasis ?: BigDecimal.ZERO
-        }
-        val balance = position.quantityValues.getTotal()
-        return if (trn.tradeCurrency.code == portfolio.currency.code) {
-            balance
+        return if (cashUtils.isCash(trn.asset)) {
+            position.quantityValues.getTotal() convertedAt trn.rateFor(Position.In.PORTFOLIO)
         } else {
-            balance.multiply(trn.tradePortfolioRate)
+            position.moneyValues[Position.In.PORTFOLIO]?.costBasis
         }
     }
 

@@ -38,7 +38,7 @@ class PositionIrr(
         bucket: Position.In = Position.In.TRADE
     ) {
         val cashFlows = position.cashFlowsIn(bucket).cashFlows
-        val costBasis = moneyValues.costValue.toDouble()
+        val costBasis = moneyValues.costValue?.toDouble() ?: 0.0
         if (costBasis <= 0.0) return
         val recordedInvestment =
             cashFlows
@@ -76,9 +76,15 @@ class PositionIrr(
         bucket: Position.In = Position.In.TRADE
     ): BigDecimal? = of(position.cashFlowsIn(bucket).lifetime())
 
-    /** IRR of [periodicCashFlows], or null when they have none. Zero is a real answer: a 0% return. */
+    /**
+     * IRR of [periodicCashFlows], or null when they have none or one of them is not known. Zero is a
+     * real answer: a 0% return.
+     */
     fun of(periodicCashFlows: PeriodicCashFlows): BigDecimal? =
-        irrCalculator.calculate(periodicCashFlows)?.let { BigDecimal(it, SIGNIFICANT).stripTrailingZeros() }
+        periodicCashFlows
+            .takeIf { it.isKnown }
+            ?.let(irrCalculator::calculate)
+            ?.let { BigDecimal(it, SIGNIFICANT).stripTrailingZeros() }
 
     companion object {
         // As many digits as the solver gets right: the rest is binary floating-point noise.

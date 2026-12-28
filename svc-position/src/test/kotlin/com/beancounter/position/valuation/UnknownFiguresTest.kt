@@ -189,7 +189,7 @@ class UnknownFiguresTest {
         val gains = Gains()
         val holdings = listOf(holding(priced, "10", "1000"), other)
         return PositionValuationService(
-            marketValue = MarketValue(gains, dateUtils),
+            marketValue = MarketValue(gains),
             gains = gains,
             dateUtils = dateUtils,
             positionIrr = PositionIrr(IrrCalculator(dateUtils = dateUtils)),

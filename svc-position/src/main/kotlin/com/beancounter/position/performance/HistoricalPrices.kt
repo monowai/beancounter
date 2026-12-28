@@ -2,19 +2,17 @@ package com.beancounter.position.performance
 
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
-import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.sumKnown
-import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 import java.time.LocalDate
-
-private val log = LoggerFactory.getLogger(HistoricalPrices::class.java)
 
 private fun MarketData.key(): String = "${asset.market.code}:${asset.code}"
 
@@ -54,16 +52,12 @@ class HistoricalPrices(
             }
         }
 
-    /** The fx-cache dates in order, binary-searched for the closest-rate lookup. Sorted once per pass. */
-    private val fxDates: List<String> = fxCache.keys.sorted()
-
     /** Prices as they stood on [date]. */
     fun on(date: LocalDate): PricesOnDate {
         val dateStr = date.toString()
         return PricesOnDate(
-            dateStr,
             asTraded(dateStr).associateBy { it.key() },
-            { fxPair -> closestRate(dateStr, fxPair) },
+            fxCache[dateStr]?.rates.orEmpty(),
             latestPriceIndex,
             boundary
         )
@@ -77,51 +71,12 @@ class HistoricalPrices(
             if (factor == null) marketData else marketData.copy(close = marketData.close.multiply(factor))
         }
     }
-
-    /**
-     * The [fxPair] rate for the date, else the closest one the pass holds: the nearest
-     * prior date, and failing that the nearest later one. The pass fetches rates for its
-     * valuation dates, so a trn dated before the window (an in-specie transfer priced on
-     * its own trade date) has no rate of its own; the figures are indicative, and the
-     * closest rate is a better measure than none. A later rate is logged at WARN, so the
-     * substitution leaves a trace. Null only when the pass holds no rate for the pair at all.
-     */
-    private fun closestRate(
-        dateStr: String,
-        fxPair: IsoCurrencyPair
-    ): BigDecimal? =
-        rateOn(dateStr, fxPair)
-            ?: rateOnFirst(fxDates.asReversed().filter { it < dateStr }, fxPair)
-            ?: laterRate(dateStr, fxPair)
-
-    /** The [fxPair] rate from the first date after [dateStr] that holds one, logged at WARN. */
-    private fun laterRate(
-        dateStr: String,
-        fxPair: IsoCurrencyPair
-    ): BigDecimal? {
-        val later = fxDates.filter { it > dateStr }
-        return rateOnFirst(later, fxPair)?.also {
-            log.warn("No {} rate on or before {}, using a later rate", fxPair, dateStr)
-        }
-    }
-
-    /** The [fxPair] rate on the first of [dates] that holds one. */
-    private fun rateOnFirst(
-        dates: List<String>,
-        fxPair: IsoCurrencyPair
-    ): BigDecimal? = dates.firstNotNullOfOrNull { rateOn(it, fxPair) }
-
-    private fun rateOn(
-        dateStr: String,
-        fxPair: IsoCurrencyPair
-    ): BigDecimal? = fxCache[dateStr]?.rates?.get(fxPair)?.rate
 }
 
 /** One valuation date's prices and FX rates within a [HistoricalPrices] pass. */
 class PricesOnDate internal constructor(
-    private val dateStr: String,
     private val priceMap: Map<String, MarketData>,
-    private val rateFor: (IsoCurrencyPair) -> BigDecimal?,
+    private val rates: Map<IsoCurrencyPair, FxRate>,
     private val latestPriceIndex: Map<String, MarketData>,
     private val boundary: TwrBoundary
 ) {
@@ -129,7 +84,7 @@ class PricesOnDate internal constructor(
 
     /**
      * Total market value of [positions] in [currency]. For each position with
-     * non-zero quantity: quantity * [unitValue]. Null when one of them has no price: what the rest
+     * non-zero quantity: quantity * [unitValue]. Null when one of them has no price or rate: what the rest
      * come to is not the portfolio's value. Assets outside the TWR boundary are left out; see
      * [TwrBoundary.isExcluded].
      */
@@ -145,52 +100,44 @@ class PricesOnDate internal constructor(
     /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).
      * A cash unit is worth one of its currency, so needs no price. Null when a non-cash asset
-     * has no price.
+     * has no price, or there is no rate that day.
      */
     fun unitValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? = unitPriceOf(pos)?.let { inCurrency(pos, it, currency) }
+    ): BigDecimal? = unitPriceOf(pos) convertedAt rate(pos, currency)
 
     /**
-     * What one unit of [pos] moved in or out at: its value, or, with no price that day, the average
-     * cost it is carried at. Null when it has neither.
+     * What one unit of [pos] moved in or out at: its value, or, when that is not known, the average
+     * cost it is carried at in [currency]. Null when it has neither.
      */
     fun transferValue(
         pos: Position,
         currency: Currency
-    ): BigDecimal? = (unitPriceOf(pos) ?: averageCost(pos))?.let { inCurrency(pos, it, currency) }
+    ): BigDecimal? = unitValue(pos, currency) ?: averageCost(pos, currency)
 
     private fun unitPriceOf(pos: Position): BigDecimal? =
         if (cashUtils.isCash(pos.asset)) BigDecimal.ONE else unitPrice(pos)
 
-    private fun averageCost(pos: Position): BigDecimal? =
-        pos.moneyValues[Position.In.TRADE]?.averageCost?.takeIf { it.signum() != 0 }
-
-    private fun inCurrency(
+    private fun averageCost(
         pos: Position,
-        price: BigDecimal,
         currency: Currency
-    ): BigDecimal {
+    ): BigDecimal? =
+        pos.moneyValues.values
+            .firstOrNull { it.currency.code == currency.code }
+            ?.averageCost
+            ?.takeIf { it.signum() != 0 }
+
+    private fun rate(
+        pos: Position,
+        currency: Currency
+    ): BigDecimal? {
         val tradeCcy = pos.moneyValues[Position.In.TRADE]?.currency ?: pos.asset.market.currency
         return if (tradeCcy.code == currency.code) {
-            price
+            BigDecimal.ONE
         } else {
-            converted(price, IsoCurrencyPair(tradeCcy.code, currency.code))
+            rates[IsoCurrencyPair(tradeCcy.code, currency.code)]?.rate
         }
-    }
-
-    /**
-     * [price] converted at the closest [fxPair] rate the pass holds. A pair with no rate
-     * at all fails the pass: valuing the holding unconverted would report a wrong figure
-     * as a measured one.
-     */
-    private fun converted(
-        price: BigDecimal,
-        fxPair: IsoCurrencyPair
-    ): BigDecimal {
-        val rate = rateFor(fxPair) ?: throw BusinessException("No FX rate for $fxPair as at $dateStr")
-        return price.multiply(rate)
     }
 
     /**

@@ -6,7 +6,6 @@ import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.NetWorth
 import com.beancounter.common.contracts.NetWorthClassification
 import com.beancounter.common.contracts.NetWorthPortfolio
-import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.IsoCurrencyPair
@@ -16,7 +15,9 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.changePercent
+import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.percentOf
+import com.beancounter.common.utils.plusKnown
 import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
@@ -85,12 +86,12 @@ class NetWorthService(
             if (holdingsTotals == null) {
                 BigDecimal.ZERO
             } else {
-                holdingsTotals.marketValue?.multiply(rates.getValue(holdingsTotals.currency.code))
+                holdingsTotals.marketValue convertedAt rates[holdingsTotals.currency.code]
             }
-        val standaloneCompositeValue = money(convert(composite.standalone, rates))
-        val healthcareReserve = money(convert(composite.reserve, rates))
+        val standaloneCompositeValue = convert(composite.standalone, rates)?.let(::money)
+        val healthcareReserve = convert(composite.reserve, rates)?.let(::money)
         // Sum the rounded components so totalValue always reconciles with what is returned.
-        val totalValue = holdingsValue?.let(::money)?.add(standaloneCompositeValue)
+        val totalValue = holdingsValue?.let(::money) plusKnown standaloneCompositeValue
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
         val changes = periodChanges(positions, asAt)
         val weekChangeAmount = changes.week?.let(::money)
@@ -109,7 +110,7 @@ class NetWorthService(
             gainOnDayPercent = bothKnown(gainOnDay, totalValue, ::changePercent),
             flowsInOnDay = flows.inflow,
             flowsOutOnDay = flows.outflow,
-            flowsOnDay = flows.inflow.add(flows.outflow),
+            flowsOnDay = flows.inflow plusKnown flows.outflow,
             weekChange = weekChangeAmount,
             weekChangePercent = bothKnown(weekChangeAmount, totalValue, ::changePercent),
             monthChange = monthChangeAmount,
@@ -210,8 +211,8 @@ class NetWorthService(
 
     /**
      * Spot rate from each source currency into [target], keyed by source
-     * code. Same-currency entries are 1; a pair svc-data cannot price is an
-     * error, never a silent 1.0.
+     * code. Same-currency entries are 1; a pair svc-data cannot price is
+     * left out, never a silent 1.0.
      */
     private fun rates(
         sourceCurrencies: Set<String>,
@@ -225,14 +226,11 @@ class NetWorthService(
         val fxRequest = FxRequest(rateDate = asAt)
         pairs.forEach { fxRequest.add(it) }
         val fxRates = fxService.getRates(fxRequest, tokenService.bearerToken).data.rates
-        return sourceCurrencies.associateWith { source ->
-            if (source == target) {
-                BigDecimal.ONE
-            } else {
-                val pair = IsoCurrencyPair(source, target)
-                fxRates[pair]?.rate ?: throw BusinessException("No FX rate for $pair as at $asAt")
-            }
-        }
+        return sourceCurrencies
+            .mapNotNull { source ->
+                val rate = if (source == target) BigDecimal.ONE else fxRates[IsoCurrencyPair(source, target)]?.rate
+                rate?.let { source to it }
+            }.toMap()
     }
 
     /**
@@ -246,17 +244,14 @@ class NetWorthService(
     ): DayFlows {
         val flows = positions.flowsOnDay
         if (flows.isZero()) return DayFlows.NONE
-        val converted = flows.times(rates.getValue(positions.portfolio.currency.code))
-        return DayFlows(money(converted.inflow), money(converted.outflow))
+        val converted = flows.convertedAt(rates[positions.portfolio.currency.code])
+        return DayFlows(converted.inflow?.let(::money), converted.outflow?.let(::money))
     }
 
     private fun convert(
         byCurrency: Map<String, BigDecimal>,
         rates: Map<String, BigDecimal>
-    ): BigDecimal =
-        byCurrency.entries.fold(BigDecimal.ZERO) { acc, (currency, amount) ->
-            acc.add(amount.multiply(rates.getValue(currency)))
-        }
+    ): BigDecimal? = byCurrency.map { (currency, amount) -> amount convertedAt rates[currency] }.sumKnown()
 
     private fun classificationBreakdown(positions: Positions): List<NetWorthClassification> {
         val byGroup =
@@ -291,10 +286,10 @@ class NetWorthService(
         notValued: Set<String>
     ): List<NetWorthPortfolio> =
         portfolios.map { portfolio ->
-            val rate = rates.getValue(portfolio.base.code)
-            val value = portfolio.marketValue.takeUnless { portfolio.id in notValued }?.multiply(rate)
+            val rate = rates[portfolio.base.code]
+            val value = portfolio.marketValue.takeUnless { portfolio.id in notValued } convertedAt rate
             // Null until the portfolio's first valuation: no change to report.
-            val gainOnDay = money((portfolio.gainOnDay ?: BigDecimal.ZERO).multiply(rate))
+            val gainOnDay = ((portfolio.gainOnDay ?: BigDecimal.ZERO) convertedAt rate)?.let(::money)
             NetWorthPortfolio(
                 id = portfolio.id,
                 code = portfolio.code,

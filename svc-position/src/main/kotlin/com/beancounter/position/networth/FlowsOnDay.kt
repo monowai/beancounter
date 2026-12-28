@@ -5,6 +5,8 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.plusKnown
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.performance.externalFlowIn
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -38,11 +40,11 @@ class FlowsOnDay(
                 .partition { TrnType.isCashCredited(it.trnType) }
         // A reversal counts against what it takes back. One that takes back more than the day's own
         // entries of its kind leaves money moved the other way.
-        val paidIn = credits.sumOf { it.externalFlowIn(portfolio) }
-        val paidOut = debits.sumOf { it.externalFlowIn(portfolio) }
+        val paidIn = credits.map { it.externalFlowIn(portfolio) }.sumKnown()
+        val paidOut = debits.map { it.externalFlowIn(portfolio) }.sumKnown()
         return DayFlows(
-            inflow = paidIn.max(BigDecimal.ZERO).add(paidOut.max(BigDecimal.ZERO)),
-            outflow = paidOut.min(BigDecimal.ZERO).add(paidIn.min(BigDecimal.ZERO))
+            inflow = paidIn?.max(BigDecimal.ZERO) plusKnown paidOut?.max(BigDecimal.ZERO),
+            outflow = paidOut?.min(BigDecimal.ZERO) plusKnown paidIn?.min(BigDecimal.ZERO)
         )
     }
 }

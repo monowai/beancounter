@@ -17,6 +17,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
 import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.CpfValuation
@@ -197,7 +198,7 @@ class AllocationService(
      * @param targetCurrency The target currency code (e.g., "NZD")
      * @param fxService The FX service to fetch rates
      * @param rateDate The date for FX rate lookup (defaults to today)
-     * @return AllocationData with values converted to target currency
+     * @return AllocationData with values converted to target currency; null values without a rate
      */
     fun convertCurrency(
         allocation: AllocationData,
@@ -205,7 +206,7 @@ class AllocationService(
         fxService: FxService,
         rateDate: String = DateUtils.TODAY
     ): AllocationData {
-        if (allocation.totalValue == BigDecimal.ZERO) {
+        if (allocation.totalValue?.signum() == 0) {
             return allocation.copy(currency = targetCurrency)
         }
 
@@ -214,7 +215,7 @@ class AllocationService(
 
         val fxRequest = FxRequest(rateDate = rateDate).add(pair)
         val fxResponse = fxService.getRates(fxRequest, tokenService.bearerToken)
-        val rate = fxResponse.data.rates[pair]?.rate ?: BigDecimal.ONE
+        val rate = fxResponse.data.rates[pair]?.rate
 
         log.debug(
             "Converting allocation from {} to {}: rate={}",
@@ -223,7 +224,7 @@ class AllocationService(
             rate
         )
 
-        fun converted(value: BigDecimal?): BigDecimal? = value?.multiply(rate)?.setScale(2, RoundingMode.HALF_UP)
+        fun converted(value: BigDecimal?): BigDecimal? = (value convertedAt rate)?.setScale(2, RoundingMode.HALF_UP)
 
         return allocation.copy(
             totalValue = converted(allocation.totalValue),
@@ -292,13 +293,13 @@ class AllocationService(
         positions.totals[Position.In.PORTFOLIO] =
             currentTotals.copy(
                 currency = targetCurrency,
-                marketValue = currentTotals.marketValue?.multiply(rate),
-                purchases = currentTotals.purchases.multiply(rate),
-                sales = currentTotals.sales.multiply(rate),
-                cash = currentTotals.cash?.multiply(rate),
-                income = currentTotals.income.multiply(rate),
-                gain = currentTotals.gain?.multiply(rate),
-                gainOnDay = currentTotals.gainOnDay?.multiply(rate)
+                marketValue = currentTotals.marketValue convertedAt rate,
+                purchases = currentTotals.purchases convertedAt rate,
+                sales = currentTotals.sales convertedAt rate,
+                cash = currentTotals.cash convertedAt rate,
+                income = currentTotals.income convertedAt rate,
+                gain = currentTotals.gain convertedAt rate,
+                gainOnDay = currentTotals.gainOnDay convertedAt rate
                 // irr is a percentage, not converted
             )
 
@@ -311,19 +312,19 @@ class AllocationService(
         rate: BigDecimal
     ): MoneyValues {
         val converted = MoneyValues(targetCurrency)
-        converted.dividends = original.dividends.multiply(rate)
-        converted.expenses = original.expenses.multiply(rate)
-        converted.costValue = original.costValue.multiply(rate)
-        converted.costBasis = original.costBasis.multiply(rate)
+        converted.dividends = original.dividends convertedAt rate
+        converted.expenses = original.expenses convertedAt rate
+        converted.costValue = original.costValue convertedAt rate
+        converted.costBasis = original.costBasis convertedAt rate
         converted.fees = original.fees.multiply(rate)
-        converted.purchases = original.purchases.multiply(rate)
-        converted.sales = original.sales.multiply(rate)
-        converted.marketValue = original.marketValue?.multiply(rate)
-        converted.averageCost = original.averageCost.multiply(rate)
-        converted.realisedGain = original.realisedGain.multiply(rate)
-        converted.unrealisedGain = original.unrealisedGain?.multiply(rate)
-        converted.totalGain = original.totalGain?.multiply(rate)
-        converted.gainOnDay = original.gainOnDay?.multiply(rate)
+        converted.purchases = original.purchases convertedAt rate
+        converted.sales = original.sales convertedAt rate
+        converted.marketValue = original.marketValue convertedAt rate
+        converted.averageCost = original.averageCost convertedAt rate
+        converted.realisedGain = original.realisedGain convertedAt rate
+        converted.unrealisedGain = original.unrealisedGain convertedAt rate
+        converted.totalGain = original.totalGain convertedAt rate
+        converted.gainOnDay = original.gainOnDay convertedAt rate
         // Ratios/percentages stay put; priceData describes the asset, not an amount.
         converted.weight = original.weight
         converted.irr = original.irr

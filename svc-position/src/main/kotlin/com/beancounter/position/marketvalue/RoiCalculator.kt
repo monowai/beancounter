@@ -1,6 +1,7 @@
 package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.utils.bothKnown
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -23,7 +24,7 @@ private const val ROI_SCALE = 6
  *     and the denominator (cost of all shares ever bought) on the same scope, so partially-sold
  *     positions are not inflated by dividing lifetime gains by only the residual holding cost.</li>
  *     <li>Returns null when there are no purchases: with nothing paid in there is no return on it.
- *     Null too when the gain is not known.</li>
+ *     Null too when the gain or the purchases are not known.</li>
  *     <li>The division is performed to 6 decimal places using {@link RoundingMode#HALF_UP}.</li>
  * </ul>
  * </p>
@@ -33,9 +34,7 @@ private const val ROI_SCALE = 6
  */
 class RoiCalculator {
     fun calculateROI(moneyValues: MoneyValues): BigDecimal? =
-        if (moneyValues.purchases.signum() == 0) {
-            null
-        } else {
-            moneyValues.totalGain?.divide(moneyValues.purchases, ROI_SCALE, RoundingMode.HALF_UP)
+        bothKnown(moneyValues.totalGain, moneyValues.purchases) { gain, purchases ->
+            if (purchases.signum() == 0) null else gain.divide(purchases, ROI_SCALE, RoundingMode.HALF_UP)
         }
 }

@@ -5,18 +5,17 @@ import com.beancounter.client.FxService
 import com.beancounter.client.services.StaticService
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MoneyValues
-import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -130,7 +129,7 @@ class PortfolioConsolidation(
             .filterNot { it.flowsOnDay.isZero() }
             .fold(DayFlows.NONE) { acc, positions ->
                 acc +
-                    positions.flowsOnDay.times(
+                    positions.flowsOnDay.convertedAt(
                         conversionRate(positions.portfolio.currency, contextPortfolio.currency, rates)
                     )
             }
@@ -216,15 +215,12 @@ class PortfolioConsolidation(
         return fxRateService.getRates(fxRequest, tokenService.bearerToken).data.rates
     }
 
+    /** Null when the pair has no rate: what is converted with it is then not known. */
     private fun conversionRate(
         from: Currency,
         to: Currency,
         rates: Map<IsoCurrencyPair, FxRate>
-    ): BigDecimal {
-        if (from.code == to.code) return BigDecimal.ONE
-        val pair = IsoCurrencyPair(from.code, to.code)
-        return rates[pair]?.rate ?: throw BusinessException("No FX rate for $pair while aggregating")
-    }
+    ): BigDecimal? = if (from.code == to.code) BigDecimal.ONE else rates[IsoCurrencyPair(from.code, to.code)]?.rate
 
     /**
      * For each contributing portfolio, record the asset quantity it holds and
@@ -270,30 +266,16 @@ private fun Position.addQuantities(source: Position) {
 /** Adds [source]'s cost and flow totals, converted at [rate]. */
 private fun MoneyValues.addConverted(
     source: MoneyValues,
-    rate: BigDecimal
+    rate: BigDecimal?
 ) {
-    costValue = costValue.add(source.costValue.convertedAt(rate))
-    costBasis = costBasis.add(source.costBasis.convertedAt(rate))
-    purchases = purchases.add(source.purchases.convertedAt(rate))
-    sales = sales.add(source.sales.convertedAt(rate))
-    dividends = dividends.add(source.dividends.convertedAt(rate))
-    fees = fees.add(source.fees.convertedAt(rate))
-    expenses = expenses.add(source.expenses.convertedAt(rate))
-    realisedGain = realisedGain.add(source.realisedGain.convertedAt(rate))
-    gainKnown = gainKnown && source.gainKnown
+    costValue = costValue plusKnown (source.costValue convertedAt rate)
+    costBasis = costBasis plusKnown (source.costBasis convertedAt rate)
+    purchases = purchases plusKnown (source.purchases convertedAt rate)
+    sales = sales plusKnown (source.sales convertedAt rate)
+    dividends = dividends plusKnown (source.dividends convertedAt rate)
+    expenses = expenses plusKnown (source.expenses convertedAt rate)
+    realisedGain = realisedGain plusKnown (source.realisedGain convertedAt rate)
 }
-
-/** Adds [source]'s cash flows, converted at [rate] and dated as they were. */
-private fun PeriodicCashFlows.addConverted(
-    source: PeriodicCashFlows,
-    rate: BigDecimal
-) {
-    fun List<CashFlow>.converted() = map { it.copy(amount = it.amount * rate.toDouble()) }
-    addAll(source.cashFlows.converted())
-    closedCycles.addAll(source.closedCycles.converted())
-}
-
-private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.convert(this, rate)
 
 private fun Position.adoptEarliestDates(source: Position) {
     dateValues.firstTransaction = earliest(dateValues.firstTransaction, source.dateValues.firstTransaction)

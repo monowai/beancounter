@@ -67,7 +67,7 @@ class PayslipSalaryDepositTest {
         return positions.getOrCreate(bank)
     }
 
-    private fun income(position: Position): List<BigDecimal> =
+    private fun income(position: Position): List<BigDecimal?> =
         Position.In.entries.map { position.getMoneyValues(it, SGD).dividends }
 
     @Test

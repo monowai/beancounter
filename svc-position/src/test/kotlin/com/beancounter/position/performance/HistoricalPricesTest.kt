@@ -2,7 +2,6 @@ package com.beancounter.position.performance
 
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
-import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
@@ -16,7 +15,6 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -67,65 +65,18 @@ class HistoricalPricesTest {
     }
 
     @Test
-    fun `should fail naming the pair and date when an FX rate is missing`() {
-        val sgdListed =
-            Asset(
-                code = "SGLISTED",
-                id = "SGLISTED-id",
-                name = "SG listed",
-                market = Market("SGX", currencyId = SGD.code)
-            )
-        val prices =
-            HistoricalPrices(
-                pricesOf(MarketData(sgdListed, valuationDate, close = BigDecimal.TEN)),
-                emptyMap(),
-                TwrBoundary()
-            )
+    fun `should not know the value without a rate on the date, whatever another day's was`() {
+        val prices = sgdPrices(valuationDate.minusDays(1) to "0.70", valuationDate.plusDays(1) to "0.80")
 
-        assertThatThrownBy { prices.on(valuationDate).unitValue(position(sgdListed, averageCost = "20"), USD) }
-            .isInstanceOf(BusinessException::class.java)
-            .hasMessageContaining("SGD:USD")
-            .hasMessageContaining(valuationDate.toString())
+        assertThat(prices.on(valuationDate).unitValue(position(sgdListed, averageCost = "20"), USD)).isNull()
     }
 
     @Test
-    fun `should convert at the nearest prior rate when none is held on the date`() {
-        val prices = sgdPrices(valuationDate.minusDays(3) to "0.70", valuationDate.plusDays(1) to "0.80")
-
-        assertThat(prices.on(valuationDate).unitValue(position(sgdListed, averageCost = "20"), USD))
-            .isEqualByComparingTo("14")
-    }
-
-    @Test
-    fun `should convert at the rate held on the date ahead of a prior one`() {
+    fun `should convert at the rate of the date`() {
         val prices = sgdPrices(valuationDate.minusDays(1) to "0.70", valuationDate to "0.75")
 
         assertThat(prices.on(valuationDate).unitValue(position(sgdListed, averageCost = "20"), USD))
             .isEqualByComparingTo("15")
-    }
-
-    @Test
-    fun `should convert at the nearest later rate when none is held on or before the date`() {
-        val prices = sgdPrices(valuationDate.plusYears(5) to "0.80", valuationDate.plusYears(6) to "0.90")
-
-        assertThat(prices.on(valuationDate).unitValue(position(sgdListed, averageCost = "20"), USD))
-            .isEqualByComparingTo("16")
-    }
-
-    @Test
-    fun `should skip a date that holds no rate for the pair`() {
-        val prices =
-            HistoricalPrices(
-                pricesOf(MarketData(sgdListed, valuationDate, close = BigDecimal("20"))),
-                mapOf(
-                    valuationDate.minusDays(2).toString() to sgdToUsd("0.70"),
-                    valuationDate.minusDays(1).toString() to FxPairResults(emptyMap())
-                ),
-                TwrBoundary()
-            )
-
-        assertThat(prices.on(valuationDate).unitValue(position(sgdListed, averageCost = "20"), USD))
-            .isEqualByComparingTo("14")
     }
 
     private val sgdListed =

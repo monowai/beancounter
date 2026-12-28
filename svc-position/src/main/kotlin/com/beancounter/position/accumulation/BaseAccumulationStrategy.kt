@@ -56,7 +56,7 @@ abstract class BaseAccumulationStrategy(
     open fun applyMultiCurrencyUpdate(
         context: CurrencyContext,
         trn: Trn,
-        updateFunction: (MoneyValues, BigDecimal) -> Unit
+        updateFunction: (MoneyValues, BigDecimal?) -> Unit
     ) {
         // Apply updates with pre-calculated rates
         updateFunction(context.tradeMoneyValues, trn.rateInto(Position.In.TRADE, context.tradeMoneyValues))

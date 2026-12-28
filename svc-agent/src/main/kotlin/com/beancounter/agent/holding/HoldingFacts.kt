@@ -28,7 +28,7 @@ data class HoldingFacts(
     val market: String,
     val tradeCurrency: String,
     val weight: BigDecimal?,
-    val averageCost: BigDecimal,
+    val averageCost: BigDecimal?,
     val currentPrice: BigDecimal?,
     val priceDate: LocalDate?,
     val unrealisedGainRatio: BigDecimal?,
@@ -45,8 +45,8 @@ data class HoldingFacts(
          * null when no price was found. */
         fun ratio(
             gain: BigDecimal?,
-            cost: BigDecimal
-        ): BigDecimal? = if (cost.signum() > 0) gain?.divide(cost, RATIO_SCALE, RoundingMode.HALF_UP) else null
+            cost: BigDecimal?
+        ): BigDecimal? = cost?.takeIf { it.signum() > 0 }?.let { gain?.divide(it, RATIO_SCALE, RoundingMode.HALF_UP) }
     }
 
     /**
@@ -58,7 +58,7 @@ data class HoldingFacts(
             add("- Portfolio: $portfolioCode (${plain(portfolioName)}), portfolio currency $portfolioCurrency")
             add("- Asset: $assetCode (${plain(assetName)}) on $market, trade currency $tradeCurrency")
             weight?.let { add("- Weight in portfolio: ${percent(it)} (measured in $portfolioCurrency)") }
-            add("- Average cost: ${price(averageCost)} $tradeCurrency per unit")
+            averageCost?.let { add("- Average cost: ${price(it)} $tradeCurrency per unit") }
             currentPrice?.let {
                 add("- Current price: ${price(it)} $tradeCurrency${priceDate?.let { d -> " ($d)" }.orEmpty()}")
             }

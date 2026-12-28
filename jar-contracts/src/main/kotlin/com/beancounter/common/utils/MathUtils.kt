@@ -59,17 +59,6 @@ class MathUtils private constructor() {
         ): BigDecimal = calculationUtils.multiplyAbs(money, rate, moneyScale)
 
         /**
-         * [money] taken to another currency at [rate], at full precision: amounts are rounded
-         * where they are shown, never on the way there. A zero [rate] is one that was never
-         * recorded, and leaves [money] as it is.
-         */
-        @JvmStatic
-        fun convert(
-            money: BigDecimal,
-            rate: BigDecimal
-        ): BigDecimal = if (rate.signum() == 0) money else money.multiply(rate)
-
-        /**
          * [value] as money is shown: to the cent. A share of a cost that never ends, like a third,
          * leaves half a cent a hair short, so the hair is rounded away first.
          */

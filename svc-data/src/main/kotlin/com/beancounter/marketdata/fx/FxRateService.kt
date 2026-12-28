@@ -184,8 +184,7 @@ class FxRateService(
         val ratesOn = rates.maxOf { it.date }
         return FxRateCalculator
             .compute(ratesOn.toString(), listOf(pair), rates.associateBy { it.to.code })
-            .rates
-            .getValue(pair)
+            .rates[pair] ?: throw IllegalArgumentException("Rate for $pair not found")
     }
 
     /**
@@ -240,16 +239,8 @@ class FxRateService(
             val mappedRates = ratesByDate.getValue(sourceDate).associateBy { it.to.code }.toMutableMap()
             if (baseRate != null) mappedRates.putIfAbsent(baseCurrency.code, baseRate)
 
-            // Compute per pair so one unsupported currency doesn't drop the others
-            val missing = mutableListOf<IsoCurrencyPair>()
-            val rates = mutableMapOf<IsoCurrencyPair, FxRate>()
-            for (pair in request.pairs) {
-                try {
-                    rates += FxRateCalculator.compute(date.toString(), listOf(pair), mappedRates).rates
-                } catch (_: IllegalArgumentException) {
-                    missing.add(pair)
-                }
-            }
+            val rates = FxRateCalculator.compute(date.toString(), request.pairs, mappedRates).rates
+            val missing = request.pairs - rates.keys
             if (missing.isNotEmpty()) {
                 log.warn("Missing FX rate data for {} on {}", missing, date)
             }

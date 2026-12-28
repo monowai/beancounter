@@ -2,7 +2,8 @@ package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.plusKnown
 import java.math.BigDecimal
 
 private const val ENABLED = false
@@ -26,15 +27,15 @@ class CashCost(
         moneyValues: MoneyValues,
         position: Position,
         quantity: BigDecimal,
-        rate: BigDecimal,
+        rate: BigDecimal?,
         credits: Boolean = quantity.signum() > 0
     ) {
-        val amount = MathUtils.convert(quantity, rate)
+        val amount = quantity convertedAt rate
 
         if (credits) {
-            moneyValues.purchases = moneyValues.purchases.add(amount)
+            moneyValues.purchases = moneyValues.purchases plusKnown amount
         } else {
-            moneyValues.sales = moneyValues.sales.add(amount)
+            moneyValues.sales = moneyValues.sales plusKnown amount
         }
 
         // Determine if cost tracking should be enabled for this transaction type
@@ -42,7 +43,7 @@ class CashCost(
 
         if (enableCostTracking) {
             // Update cost basis for transactions where cost tracking makes sense
-            moneyValues.costBasis = moneyValues.costBasis.add(amount.abs())
+            moneyValues.costBasis = moneyValues.costBasis plusKnown amount?.abs()
 
             val totalQuantity = position.quantityValues.getTotal()
             if (totalQuantity.signum() != 0) {

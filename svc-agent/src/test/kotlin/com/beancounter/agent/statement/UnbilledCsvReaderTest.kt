@@ -1,0 +1,211 @@
+package com.beancounter.agent.statement
+
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+
+/** A bank that says the card above the columns, and has a column each for debits and credits. */
+private const val HEADED =
+    """"Card Transaction Details For:","Sample Card 4111-2222-3333-1234",,,,
+"Transactions as at:","28 Jan 2026",,,,
+"",,,,,
+"Credit Limit:","SGD 10000",,,,
+"Transaction Date","Transaction Description","Transaction Type","Transaction Status","Debit Amount","Credit Amount"
+"""
+private const val HEADED_COLUMNS =
+    """{"date":0,"description":1,"type":2,"status":3,"debit":4,"credit":5,
+       "pendingValues":[],"paymentValues":["PAYMENT","LOYALTY & REWARDS"]}"""
+private const val SIGNED_COLUMNS = """{"date":0,"description":1,"amount":2}"""
+
+/** A card's transactions in the CSVs of different banks. No test here calls a model: each gives its answer. */
+class UnbilledCsvReaderTest {
+    private fun read(
+        csv: String,
+        columns: String
+    ) = UnbilledCsvReader { _, _ -> columns }.read(checkNotNull(UnbilledCsv.of(csv.toByteArray())))
+
+    private fun lines(
+        csv: String,
+        columns: String
+    ) = read(csv, columns).cards.single().lines
+
+    private fun row(
+        description: String,
+        debit: String = "",
+        credit: String = "",
+        type: String = "PURCHASE",
+        status: String = "Settled",
+        date: String = "02 Jan 2026"
+    ) = """"$date","$description","$type","$status","$debit","$credit"""" + "\n"
+
+    private fun headed(vararg rows: String) = lines(HEADED + rows.joinToString(""), HEADED_COLUMNS)
+
+    private fun spend(lines: List<StatementLine>) =
+        lines.map { (if (it.credit) "-" else "") + it.amount?.stripTrailingZeros()?.toPlainString() }
+
+    @Test
+    fun `should read the card, date and currency above the columns, but never the whole number`() {
+        val proposal = read(HEADED + row("CORNER CAFE SINGAPORE SG", debit = "4.5"), HEADED_COLUMNS)
+
+        assertThat(proposal.unbilled).isTrue()
+        assertThat(proposal.issuer).isNull()
+        assertThat(proposal.statementDate).isEqualTo(LocalDate.parse("2026-01-28"))
+        assertThat(proposal.currency).isEqualTo("SGD")
+        assertThat(proposal.cards.single().lastFour).isEqualTo("1234")
+        assertThat(proposal.toString()).doesNotContain("4111", "2222")
+    }
+
+    @Test
+    fun `should read a debit and a credit column, and leave out payments and what has not settled`() {
+        val lines =
+            headed(
+                row("CORNER CAFE", debit = "1,204.5", credit = "0.00", date = "31 Dec 2025"),
+                row("FEE REVERSAL", credit = "16.2", type = "REFUND & CREDITS"),
+                row("AUTOPAY", credit = "752", type = "PAYMENT"),
+                row("OFFSET WITH POINTS", credit = "32", type = "LOYALTY & REWARDS"),
+                row("HOTEL HOLD", debit = "500", status = "Pending")
+            )
+
+        assertThat(lines.map { it.description }).containsExactly("CORNER CAFE", "FEE REVERSAL")
+        assertThat(lines.first().date).isEqualTo(LocalDate.parse("2025-12-31"))
+        assertThat(spend(lines)).containsExactly("1204.5", "-16.2")
+    }
+
+    @Test
+    fun `should not drop a charge for being of a type that pays the card`() {
+        assertThat(spend(headed(row("BILL", debit = "9", type = "PAYMENT")))).containsExactly("9")
+    }
+
+    @Test
+    fun `should name a merchant as the statement will and take the foreign amount off it`() {
+        val lines =
+            headed(
+                row("FP*CORNER CAFE SINGAPORE SG", debit = "1"),
+                row("POWER PTE LTD SINGAPORE SGP", debit = "1"),
+                row("DAILY NEWS* 800-555-0100 NY USD 2.18", debit = "2.92")
+            )
+
+        assertThat(lines.map { it.description })
+            .containsExactly("FP*CORNER CAFE", "POWER PTE LTD", "DAILY NEWS* XXXX0100 NY")
+        assertThat(lines[0].merchantKey).isEqualTo("FP CORNER CAFE")
+        assertThat(lines[2].foreignCurrency).isEqualTo("USD")
+        assertThat(lines[2].foreignAmount).isEqualByComparingTo("2.18")
+        assertThat(lines[2].amount).isEqualByComparingTo("2.92")
+    }
+
+    @Test
+    fun `should read purchases printed positive or negative in one column`() {
+        val positive = "Date,Description,Amount\n13/01/2026,CAFE,4.50\n14/01/2026,SHOP,8\n15/01/2026,SHOP REFUND,-3\n"
+        val negative =
+            "Date,Description,Amount\n01/13/2026,CAFE,-4.50\n01/14/2026,SHOP,-$8.00\n" +
+                "01/15/2026,SHOP REFUND,$3\n"
+
+        listOf(positive, negative).forEach { csv ->
+            val lines = lines(csv, SIGNED_COLUMNS)
+            assertThat(spend(lines)).containsExactly("4.5", "8", "-3")
+            assertThat(lines.first().date).isEqualTo(LocalDate.parse("2026-01-13"))
+        }
+    }
+
+    @Test
+    fun `should not let payments decide which sign a purchase has`() {
+        val csv =
+            "Date,Description,Amount\n13/01/2026,CAFE,4.50\n14/01/2026,PAYMENT - THANK YOU,-90\n15/01/2026,AUTOPAY,-80\n"
+
+        assertThat(spend(lines(csv, SIGNED_COLUMNS))).containsExactly("4.5")
+    }
+
+    @Test
+    fun `should read a column that says which way each amount goes`() {
+        val csv = "Date,Details,Amount,Dr/Cr\n13/01/2026,CAFE,4.50,D\n14/01/2026,SHOP REFUND,3.00,C\n"
+
+        assertThat(spend(lines(csv, """{"date":0,"description":1,"amount":2,"direction":3,"creditValues":["C"]}""")))
+            .containsExactly("4.5", "-3")
+    }
+
+    @Test
+    fun `should read rows without column names`() {
+        val proposal = read("2026-01-13,CAFE,4.50\n2026-01-14,SHOP,8.00\n", SIGNED_COLUMNS)
+
+        assertThat(proposal.cards.single().lines).hasSize(2)
+        assertThat(proposal.statementDate).isEqualTo(LocalDate.parse("2026-01-14"))
+    }
+
+    @Test
+    fun `should leave the card and currency to the user when the file does not say them`() {
+        val proposal = read("Date,Description,Amount\n13/01/2026,CAFE,4.50\n", SIGNED_COLUMNS)
+
+        assertThat(proposal.currency).isNull()
+        assertThat(proposal.cards.single().lastFour).isNull()
+    }
+
+    @Test
+    fun `should tell cards and currency by their columns`() {
+        val csv =
+            "Date,Description,Amount,Currency,Card No.\n" +
+                "13/01/2026,CAFE,4.50,NZD,XXXX-1111\n14/01/2026,SHOP,8,NZD,XXXX-2222\n15/01/2026,CAFE,5,NZD,XXXX-1111\n"
+        val columns = """{"date":0,"description":1,"amount":2,"currency":3,"cardNumber":4}"""
+
+        val proposal = read(csv, columns)
+
+        assertThat(proposal.currency).isEqualTo("NZD")
+        assertThat(proposal.cards.map { it.lastFour to it.lines.size }).containsExactly("1111" to 2, "2222" to 1)
+        assertThatThrownBy { read(csv.replaceFirst("NZD", "USD"), columns) }
+            .isInstanceOf(UnreadableStatementException::class.java)
+    }
+
+    @Test
+    fun `should take the currency from the amount's name`() {
+        assertThat(
+            read("Date,Description,Amount (AUD)\n13/01/2026,CAFE,4.50\n", SIGNED_COLUMNS).currency
+        ).isEqualTo("AUD")
+    }
+
+    @Test
+    fun `should never read a decimal comma as thousands`() {
+        val proposal =
+            read("Date,Description,Amount\n13/01/2026,CAFE,8.00\n14/01/2026,SHOP,\"4,50\"\n", SIGNED_COLUMNS)
+
+        assertThat(
+            proposal.cards
+                .single()
+                .lines
+                .map { it.amount?.toPlainString() }
+        ).containsExactly("8.00", null)
+    }
+
+    @Test
+    fun `should show the model no whole number, no holder and only some of many values`() {
+        val seen = mutableListOf<String>()
+        val rows = (1..20).joinToString("") { "13/01/2026,SHOP$it,$it.00,4111222233331234,JO EXAMPLE\n" }
+        val csv = checkNotNull(UnbilledCsv.of(("Date,Description,Amount,Card,Card Member\n$rows").toByteArray()))
+
+        UnbilledCsvReader { _, page ->
+            seen += (page as StatementPage.Text).text
+            SIGNED_COLUMNS
+        }.read(csv)
+
+        assertThat(seen.single())
+            .contains("Card Member", "XXXX1234", "SHOP1", "SHOP5")
+            .doesNotContain("4111", "JO EXAMPLE", "SHOP6")
+    }
+
+    @Test
+    fun `should refuse an answer that does not say where the date, description and amount are`() {
+        val csv = "Date,Description,Amount\n13/01/2026,CAFE,4.50\n"
+
+        listOf("{}", """{"date":0,"description":1}""", """{"date":0,"description":1,"amount":9}""", "no idea").forEach {
+            assertThatThrownBy { read(csv, it) }.isInstanceOf(UnreadableStatementException::class.java)
+        }
+        assertThatThrownBy { headed(row("AUTOPAY", credit = "752", type = "PAYMENT")) }
+            .isInstanceOf(UnreadableStatementException::class.java)
+    }
+
+    @Test
+    fun `should not take a file without transactions for one`() {
+        listOf("PK\u0003\u0004", "Name,Town,Age\nJo,Here,5\n", "Notes\n\"left open", HEADED + "\"left open").forEach {
+            assertThat(UnbilledCsv.of(it.toByteArray())).isNull()
+        }
+    }
+}

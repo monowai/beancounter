@@ -4,10 +4,10 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * What a card statement shows, as read by a model, or an [UnbilledCsv] as it is. A proposal: the caller shows its user
- * each card with a [StatementCard.difference], and the user confirms the lines before
- * anything is recorded. A null field was not on the statement. Nothing that
- * names the card holder is here: no name, no address, no full card number.
+ * What a card statement shows, as read by a model, or a card's transactions in an [UnbilledCsv].
+ * A proposal: the caller shows its user each card with a [StatementCard.difference], and the user
+ * confirms the lines before anything is recorded. A null field was not on the statement. Nothing
+ * that names the card holder is here: no name, no address, no full card number.
  *
  * @property issuer the bank's name as printed
  * @property currency ISO code of the amounts charged

@@ -89,6 +89,21 @@ private fun <T : Any> isLost(
 ): Boolean = page is StatementPage.Text && !found(reply) && TransactionRow.isIn(page.text)
 
 /**
+ * The model's reply to [instruction] about [question], sent as JSON.
+ *
+ * @throws UnreadableStatementException when the reply is not a [type], naming [what] was expected
+ * @throws VisionUnavailableException when the model cannot be reached or answers nothing
+ */
+internal fun <T : Any> StatementModel.answer(
+    instruction: String,
+    question: Any,
+    type: Class<T>,
+    what: String
+): T = readPage(instruction, asked(question), type, what)
+
+private fun asked(question: Any) = StatementPage.Text(BcJson.objectMapper.writeValueAsString(question))
+
+/**
  * The model's reply to [instruction] about [question], sent as JSON; [none] when the reply cannot
  * be read or there is none, so that a suggestion that failed never loses the read.
  */
@@ -96,17 +111,15 @@ internal fun <T : Any> StatementModel.suggest(
     instruction: String,
     question: Any,
     none: T
-): T {
-    val asked = StatementPage.Text(BcJson.objectMapper.writeValueAsString(question))
-    return try {
+): T =
+    try {
         // A reply of JSON null is no answer either.
-        BcJson.objectMapper.readValue(withoutCodeFence(read(instruction, asked)), none.javaClass) ?: none
+        BcJson.objectMapper.readValue(withoutCodeFence(read(instruction, asked(question))), none.javaClass) ?: none
     } catch (e: JacksonException) {
         unanswered(e, none)
     } catch (e: VisionUnavailableException) {
         unanswered(e, none)
     }
-}
 
 private fun <T> unanswered(
     e: RuntimeException,

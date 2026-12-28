@@ -413,6 +413,7 @@ class PositionControllerTest {
 
     @Test
     fun `aggregated skips ids that getPortfolioById rejects`() {
+        whenever(portfolioServiceClient.portfolios).thenReturn(PortfoliosResponse(emptyList()))
         whenever(portfolioServiceClient.getPortfolioById("test-portfolio")).thenReturn(testPortfolio)
         whenever(portfolioServiceClient.getPortfolioById("not-visible"))
             .thenThrow(
@@ -435,14 +436,14 @@ class PositionControllerTest {
     }
 
     /**
-     * Allocation must resolve `ids` via per-id fetches (`getPortfolioById`)
-     * rather than filtering the caller's `portfolios` list. The old filter
-     * silently dropped any id the caller couldn't see — fatal for service-
-     * account callers like svc-retire that hold no portfolios of their own
-     * but must read another user's (shared INDEPENDENCE_PLAN projection).
+     * Allocation must fetch by id (`getPortfolioById`) what the caller's own
+     * `portfolios` list lacks: service-account callers like svc-retire hold no
+     * portfolios of their own but must read another user's (shared
+     * INDEPENDENCE_PLAN projection).
      */
     @Test
-    fun `allocation fetches each id via getPortfolioById without consulting caller portfolios list`() {
+    fun `allocation fetches by id each portfolio that is not in the caller's own list`() {
+        whenever(portfolioServiceClient.portfolios).thenReturn(PortfoliosResponse(emptyList()))
         val portfolio2 = TestHelpers.createTestPortfolio("portfolio-2")
         whenever(portfolioServiceClient.getPortfolioById("test-portfolio")).thenReturn(testPortfolio)
         whenever(portfolioServiceClient.getPortfolioById("portfolio-2")).thenReturn(portfolio2)
@@ -468,6 +469,7 @@ class PositionControllerTest {
 
     @Test
     fun `allocation skips ids that getPortfolioById rejects (caller cannot see them)`() {
+        whenever(portfolioServiceClient.portfolios).thenReturn(PortfoliosResponse(emptyList()))
         whenever(portfolioServiceClient.getPortfolioById("test-portfolio")).thenReturn(testPortfolio)
         whenever(portfolioServiceClient.getPortfolioById("not-visible"))
             .thenThrow(

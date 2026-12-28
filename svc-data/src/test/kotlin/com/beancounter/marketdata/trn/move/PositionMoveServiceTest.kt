@@ -17,8 +17,8 @@ import com.beancounter.marketdata.Constants.Companion.NZD
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.nzdCashBalance
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
-import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.portfolio.WritablePortfolios
+import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import org.assertj.core.api.Assertions.assertThat
@@ -45,7 +45,7 @@ class PositionMoveServiceTest {
     private lateinit var writablePortfolios: WritablePortfolios
     private lateinit var fxTransactions: FxTransactions
     private lateinit var trnService: TrnService
-    private lateinit var cacheInvalidationProducer: CacheInvalidationProducer
+    private lateinit var trnChangeEffects: TrnChangeEffects
     private lateinit var positionMoveService: PositionMoveService
 
     private val owner = SystemUser("test-user", "test@example.com")
@@ -76,14 +76,14 @@ class PositionMoveServiceTest {
         writablePortfolios = mock()
         fxTransactions = mock()
         trnService = mock()
-        cacheInvalidationProducer = mock()
+        trnChangeEffects = mock()
         positionMoveService =
             PositionMoveService(
                 trnRepository,
                 writablePortfolios,
                 fxTransactions,
                 trnService,
-                cacheInvalidationProducer
+                trnChangeEffects
             )
 
         whenever(writablePortfolios.find("source-portfolio-id")).thenReturn(sourcePortfolio)
@@ -381,8 +381,8 @@ class PositionMoveServiceTest {
             )
         )
 
-        verify(cacheInvalidationProducer).sendTransactionEvent(sourcePortfolio.id, tradeDate)
-        verify(cacheInvalidationProducer).sendTransactionEvent(targetPortfolio.id, tradeDate)
+        verify(trnChangeEffects).invalidate(sourcePortfolio.id, tradeDate)
+        verify(trnChangeEffects).invalidate(targetPortfolio.id, tradeDate)
     }
 
     @Test

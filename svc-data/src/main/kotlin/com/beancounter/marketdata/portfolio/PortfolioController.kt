@@ -255,6 +255,10 @@ class PortfolioController internal constructor(
         value = [
             ApiResponse(responseCode = "200", description = "Portfolios merged"),
             ApiResponse(responseCode = "400", description = "Source equals target"),
+            ApiResponse(
+                responseCode = "403",
+                description = "A portfolio, or one with cash posted for its trades, cannot be changed by the caller"
+            ),
             ApiResponse(responseCode = "404", description = "Portfolio not found")
         ]
     )

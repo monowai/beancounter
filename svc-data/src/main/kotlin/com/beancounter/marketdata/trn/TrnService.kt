@@ -170,7 +170,7 @@ class TrnService(
                 trnInput,
                 existing
             )
-        trnChangeEffects.requireWriteToCashLegs(listOf(before))
+        trnChangeEffects.requireWriteToCashLegs(listOf(before)) { trn }
         trnRepository.save(trn)
         // Re-sync the compensating cash transfer to the edited values — reconcile
         // deletes any stale pair and re-posts so the legs track the new

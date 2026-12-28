@@ -12,8 +12,8 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
-import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.portfolio.WritablePortfolios
+import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import org.assertj.core.api.Assertions.assertThat
@@ -73,7 +73,7 @@ class PositionMoveZoneTest {
                     writablePortfolios,
                     mock<FxTransactions>(),
                     trnService,
-                    mock<CacheInvalidationProducer>(),
+                    mock<TrnChangeEffects>(),
                     DateUtils(serviceZone.id)
                 )
 

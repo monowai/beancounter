@@ -157,7 +157,7 @@ class CashAutoSettleService(
                 // cash impact), a SETTLED trade carries SETTLED legs.
                 status = trade.status,
                 comments = "Auto-settle for ${trade.trnType} ${trade.asset.code}",
-                callerRef = autoCallerRef(groupBatch),
+                callerRef = CallerRef(CallerRef.AUTO_SETTLE, groupBatch, keyGenUtils.id),
                 tradeCashRate = BigDecimal.ONE
             ).copy(settleDate = trade.settleDate)
         val withdrawalInput = leg(TrnType.WITHDRAWAL)
@@ -221,6 +221,28 @@ class CashAutoSettleService(
     }
 
     /**
+     * Whether [legs] follow [trade], whoever changes it, to be saved as [after] (itself when only its
+     * status changes or it is deleted). They do while the pair was posted for it where it is now, and
+     * the owner of that portfolio may still use each portfolio a leg is in. A trade that moves to
+     * another portfolio, or is edited to one that posts no cash, does not take them along.
+     */
+    fun follow(
+        legs: List<Trn>,
+        trade: Trn,
+        after: Trn
+    ): Boolean =
+        legs.arePostedFor(trade) &&
+            legs.all { fundingPortfolios.find(it.portfolio.id, trade.portfolio.owner) != null } &&
+            (after === trade || (after.portfolio.id == trade.portfolio.id && posts(after)))
+
+    /** Whether a write of [trade] posts a pair. */
+    private fun posts(trade: Trn): Boolean =
+        trade.cashAsset != null &&
+            trade.cashAmount.signum() != 0 &&
+            trade.callerRef?.callerId != null &&
+            fundingPortfolioId(trade)?.let { fundingPortfolios.find(it, trade.portfolio.owner) } != null
+
+    /**
      * The funding portfolio that settles [trade]'s cash, or null when the trade type does not
      * auto-settle, no funding portfolio is configured, or the trade sits in the funding portfolio.
      */
@@ -229,13 +251,6 @@ class CashAutoSettleService(
         val masterId = portfolio.cashPortfolioId ?: portfolio.owner.cashPortfolioId
         return masterId.takeIf { trade.trnType in triggerTypes && it != portfolio.id }
     }
-
-    private fun autoCallerRef(batch: String) =
-        CallerRef(
-            provider = CallerRef.AUTO_SETTLE,
-            batch = batch,
-            callerId = keyGenUtils.id
-        )
 
     // Uses the cash-ladder query, which matches when t.cashAsset.id == cashAssetId
     // (covers DEPOSIT/WITHDRAWAL/BUY/SELL/DIVI/INCOME/EXPENSE) OR

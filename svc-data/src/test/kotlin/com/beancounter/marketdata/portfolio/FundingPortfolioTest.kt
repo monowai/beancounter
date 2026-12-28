@@ -5,17 +5,20 @@ import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.contracts.PortfolioResponse
 import com.beancounter.common.contracts.PortfoliosRequest
 import com.beancounter.common.contracts.PortfoliosResponse
+import com.beancounter.common.contracts.PositionMoveRequest
 import com.beancounter.common.contracts.TrnDeleteResponse
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioShare
 import com.beancounter.common.model.ShareAccessLevel
 import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
@@ -114,13 +117,29 @@ class FundingPortfolioTest {
         fun read(path: String): MockHttpServletResponse =
             mockMvc.perform(get(path).with(jwt().jwt(token))).andReturn().response
 
-        /** Makes the expense [trnId] in [portfolio] one of [amount]. */
+        /** Makes the expense [trnId] in [portfolio] one of [amount], or a [type]. */
         fun edit(
             portfolio: Portfolio,
             trnId: String,
-            amount: BigDecimal
+            amount: BigDecimal,
+            type: TrnType = TrnType.EXPENSE
         ): MockHttpServletResponse =
-            send(patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId), expense(portfolio, amount))
+            send(
+                patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId),
+                expense(portfolio, amount).copy(trnType = type)
+            )
+
+        /** Moves all that is recorded for the cash asset of the expenses. */
+        fun movePosition(
+            from: Portfolio,
+            to: Portfolio
+        ): MockHttpServletResponse = send(post("$TRNS_ROOT/move"), PositionMoveRequest(from.id, to.id, usd().id))
+
+        fun merge(
+            from: Portfolio,
+            to: Portfolio
+        ): MockHttpServletResponse =
+            send(post("$PORTFOLIO_ROOT/{from}/merge/{to}", from.id, to.id), emptyMap<String, String>())
 
         fun delete(trnId: String): MockHttpServletResponse =
             mockMvc.perform(delete("$TRNS_ROOT/{trnId}", trnId).with(jwt().jwt(token))).andReturn().response
@@ -129,8 +148,7 @@ class FundingPortfolioTest {
             portfolio: Portfolio,
             amount: BigDecimal = BigDecimal("100")
         ): TrnInput {
-            val cash = assetService.handle(AssetRequest(mapOf(USD.code to AssetUtils.getCash(USD.code)))).data
-            val usd = cash.getValue(USD.code)
+            val usd = usd()
             return TrnInput(
                 callerRef = CallerRef("TEST", portfolio.id, UUID.randomUUID().toString()),
                 assetId = usd.id,
@@ -184,6 +202,12 @@ class FundingPortfolioTest {
             status = status
         )
     )
+
+    private fun usd(): Asset =
+        assetService
+            .handle(AssetRequest(mapOf(USD.code to AssetUtils.getCash(USD.code))))
+            .data
+            .getValue(USD.code)
 
     private fun fundingOf(portfolio: Portfolio) = portfolioRepository.findById(portfolio.id).get().cashPortfolioId
 
@@ -539,28 +563,161 @@ class FundingPortfolioTest {
         assertThat(legsOf(trade)).containsEntry(second.id, "WITHDRAWAL PROPOSED 100").hasSize(2)
 
         val legs = legsOf(trade)
-        val edited = advised.adviser.edit(advised.invest, trade, BigDecimal("50"))
-        assertThat(edited.status).isEqualTo(200)
-        assertThat(edited.contentAsString).contains("\"warnings\":[]")
+        // An edit would leave them behind, with the terms of before it.
+        assertRefused(advised.adviser.edit(advised.invest, trade, BigDecimal("50")), second)
+        assertLeftBehind(advised.client.edit(advised.invest, trade, BigDecimal("50")), trade)
         assertThat(legsOf(trade)).isEqualTo(legs)
     }
 
     @Test
-    fun `should keep a trade's cash legs as they are when the owner may not use the funding portfolio any more`() {
+    fun `should not move cash in a funding portfolio its owner shares no more`() {
         val ann = Holder()
         val bob = Holder()
         val invest = fundedBy(ann.created(null), bob.funding.id)
         val shared = share(bob.funding, invest.owner)
-        val trade = tradeIn(ann.post(invest))
+        val (waiting, settled) = List(2) { tradeIn(ann.post(invest)) }
+        assertThat(ann.settle(invest, listOf(settled)).status).isEqualTo(200)
         portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+        val before = ledger()
 
+        listOf(
+            ann.settle(invest, listOf(waiting)),
+            ann.settle(invest, listOf(settled), "unsettle"),
+            ann.unsettle(settled),
+            ann.edit(invest, waiting, BigDecimal("50")),
+            ann.delete(settled)
+        ).forEach { assertRefused(it, bob.funding) }
+        assertThat(ledger()).isEqualTo(before)
+
+        // Who may write to it still can, also when the portfolio's owner may not.
+        val clerk = Holder()
+        share(invest, clerk.funding.owner)
+        share(bob.funding, clerk.funding.owner)
+        assertThat(clerk.unsettle(settled).status).isEqualTo(200)
+        assertThat(legsOf(settled)).containsEntry(bob.funding.id, "WITHDRAWAL PROPOSED 100").hasSize(2)
+    }
+
+    /** The ways a trade gets to another portfolio. */
+    enum class Move { EDIT, POSITION }
+
+    private fun Holder.move(
+        how: Move,
+        trade: String,
+        from: Portfolio,
+        to: Portfolio
+    ): MockHttpServletResponse =
+        when (how) {
+            Move.EDIT -> edit(to, trade, BigDecimal("100"))
+            Move.POSITION -> movePosition(from, to)
+        }
+
+    @ParameterizedTest
+    @EnumSource(Move::class)
+    fun `should move a trade to another portfolio only with access to all of its cash`(how: Move) {
+        val advised = Advised()
+        val adviser = advised.adviser
+        val mine = adviser.created(null)
+        val trade = tradeIn(adviser.post(advised.invest))
+        val before = ledger()
+
+        assertRefused(adviser.move(how, trade, advised.invest, mine), advised.client.funding)
+        assertThat(ledger()).isEqualTo(before)
+
+        share(advised.client.funding, adviser.funding.owner)
+        assertThat(adviser.move(how, trade, advised.invest, mine).status).isEqualTo(200)
+        assertThat(
+            trnRepository
+                .findById(trade)
+                .get()
+                .portfolio.id
+        ).isEqualTo(mine.id)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Move::class)
+    fun `should not reach the cash of a trade moved away once access to it has ended`(how: Move) {
+        val advised = Advised()
+        val adviser = advised.adviser
+        val mine = adviser.created(null)
+        val (waiting, settled) = List(2) { tradeIn(adviser.post(advised.invest)) }
+        assertThat(adviser.settle(advised.invest, listOf(settled)).status).isEqualTo(200)
+        val shared = share(advised.client.funding, adviser.funding.owner)
+        listOf(waiting, settled).forEach {
+            if (trnRepository
+                    .findById(it)
+                    .get()
+                    .portfolio.id != mine.id
+            ) {
+                assertThat(adviser.move(how, it, advised.invest, mine).status).isEqualTo(200)
+            }
+        }
+        trnRepository.save(trnRepository.findById(settled).get().apply { status = TrnStatus.SETTLED })
+        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+        portfolioShareRepository.save(
+            portfolioShareRepository
+                .findByPortfolioAndSharedWith(advised.invest, adviser.funding.owner)
+                .get()
+                .copy(status = ShareStatus.REVOKED)
+        )
+        val before = ledger()
+
+        listOf(
+            adviser.settle(mine, listOf(waiting)),
+            adviser.settle(mine, listOf(settled), "unsettle"),
+            adviser.unsettle(settled),
+            adviser.edit(mine, waiting, BigDecimal("50")),
+            adviser.delete(waiting),
+            adviser.delete(settled)
+        ).forEach { assertRefused(it, advised.client.funding) }
+        assertThat(ledger()).isEqualTo(before)
+    }
+
+    @Test
+    fun `should merge a portfolio only with access to all of the cash of its trades`() {
+        val ann = Holder()
+        val bob = Holder()
+        val invest = fundedBy(ann.created(null), bob.funding.id)
+        val shared = share(bob.funding, invest.owner)
+        ann.post(invest)
+        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+        val before = ledger()
+
+        assertRefused(ann.merge(invest, ann.funding), bob.funding)
+        assertThat(ledger()).isEqualTo(before)
+
+        portfolioShareRepository.save(shared.copy(status = ShareStatus.ACTIVE))
+        assertThat(ann.merge(invest, ann.funding).status).isEqualTo(200)
+    }
+
+    /** [edited] is saved, and names each cash leg of [trade] that stayed. */
+    private fun assertLeftBehind(
+        edited: MockHttpServletResponse,
+        trade: String
+    ) {
+        assertThat(edited.status).`as`(edited.contentAsString).isEqualTo(200)
+        val warnings = objectMapper.readValue(edited.contentAsString, TrnResponse::class.java).warnings
+        val legs = trnRepository.findBySettlesTrnId(trade)
+        assertThat(legs).hasSize(2)
+        assertThat(warnings.joinToString()).contains(legs.map { it.id })
+    }
+
+    @ParameterizedTest
+    @CsvSource("EXPENSE,0", "ADD,100", "WITHDRAWAL,100", "DEPOSIT,100")
+    fun `should not leave a trade's cash behind for a caller who may not change it`(
+        type: TrnType,
+        amount: BigDecimal
+    ) {
+        val advised = Advised()
+        val trade = tradeIn(advised.client.post(advised.invest))
+        assertThat(advised.client.settle(advised.invest, listOf(trade)).status).isEqualTo(200)
+        val before = ledger()
         val legs = legsOf(trade)
 
-        val settled = ann.settle(invest, listOf(trade))
+        assertRefused(advised.adviser.edit(advised.invest, trade, amount, type), advised.client.funding)
+        assertThat(ledger()).isEqualTo(before)
 
-        assertThat(settled.status).isEqualTo(200)
-        assertThat(settled.contentAsString).contains("auto-settle skipped").doesNotContain(bob.funding.code)
-        assertThat(legsOf(trade)).isEqualTo(legs).hasSize(2)
+        assertLeftBehind(advised.client.edit(advised.invest, trade, amount, type), trade)
+        assertThat(legsOf(trade)).isEqualTo(legs)
     }
 
     @ParameterizedTest

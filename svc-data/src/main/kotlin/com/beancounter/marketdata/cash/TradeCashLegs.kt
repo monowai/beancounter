@@ -46,6 +46,27 @@ class TradeCashLegs(
         )
     }
 
+    /**
+     * What to tell of legs that stayed when [trade], [before] until now, was saved as one that posts
+     * none: they still hold the cash of [before]. Only for a caller who may change them.
+     */
+    fun notMoved(
+        trade: Trn,
+        before: Trn
+    ): List<String> {
+        val legs = of(trade, before).legs
+        if (legs.isEmpty()) return emptyList()
+        val named =
+            legs.joinToString { leg ->
+                val amount = leg.tradeAmount.abs().toPlainString()
+                "${leg.trnType} $amount ${leg.tradeCurrency.code} in ${leg.portfolio.code} (${leg.id})"
+            }
+        return listOf(
+            "Trade ${trade.id} (${trade.trnType} ${trade.asset.code}) posts no cash now, but the entries " +
+                "posted for it before are still there: $named. Check that cash by hand"
+        )
+    }
+
     private fun withoutTrade(callerId: String): List<Trn> =
         trnRepository
             .findByCallerRefProviderAndCallerRefBatch(CallerRef.AUTO_SETTLE, callerId)
@@ -109,7 +130,7 @@ class TradeCashLegs(
         pair: List<Trn>,
         trade: Trn
     ): Boolean {
-        val ownSide = if (trade.trnType in CashAutoSettleService.cashDebitTypes) TrnType.DEPOSIT else TrnType.WITHDRAWAL
+        val ownSide = ownSide(trade)
         return pair.all {
             it.asset.id == trade.cashAsset?.id &&
                 it.tradeAmount.abs().compareTo(trade.cashAmount.abs()) == 0 &&
@@ -138,9 +159,17 @@ class TradeCashLegs(
     }
 }
 
-/** Whether this is an entry auto-settle posted for [trade], and that says so. */
-internal fun Trn.isCashLegOf(trade: Trn): Boolean =
-    callerRef?.provider == CallerRef.AUTO_SETTLE && settlesTrnId == trade.id
+/** The leg of [trade]'s pair that is in the trade's own portfolio; the other is in the funding one. */
+private fun ownSide(trade: Trn): TrnType =
+    if (trade.trnType in CashAutoSettleService.cashDebitTypes) TrnType.DEPOSIT else TrnType.WITHDRAWAL
+
+/**
+ * Whether these are entries auto-settle posted for [trade], and that say so, while it was in the
+ * portfolio it is in now.
+ */
+internal fun List<Trn>.arePostedFor(trade: Trn): Boolean =
+    all { it.callerRef?.provider == CallerRef.AUTO_SETTLE && it.settlesTrnId == trade.id } &&
+        any { it.portfolio.id == trade.portfolio.id && it.trnType == ownSide(trade) }
 
 internal fun sameOwner(
     one: Trn,

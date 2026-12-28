@@ -11,4 +11,4 @@ inline fun <A : Any, B : Any, R> bothKnown(
 
 /** The amounts added up. Null when one of them is not known: a sum that leaves it out is wrong. */
 fun Iterable<BigDecimal?>.sumKnown(): BigDecimal? =
-    fold(BigDecimal.ZERO as BigDecimal?) { sum, amount -> bothKnown(sum, amount, BigDecimal::add) }
+    fold<BigDecimal?, BigDecimal?>(BigDecimal.ZERO) { sum, amount -> bothKnown(sum, amount, BigDecimal::add) }

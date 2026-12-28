@@ -146,7 +146,7 @@ class ResponseScrubber {
      */
     private fun dayChangePercent(positions: Positions): Double? {
         val buckets = positions.positions.values.mapNotNull { it.moneyValues[Position.In.PORTFOLIO] }
-        val moved = buckets.filter { it.priceData.changePercent.signum() != 0 }
+        val moved = buckets.filter { it.priceData.changePercent?.signum() != 0 }
         val value = buckets.map { it.marketValue }.sumKnown() ?: return null
         val gain = moved.map { it.gainOnDay }.sumKnown() ?: return null
         val yesterday = value.subtract(gain)

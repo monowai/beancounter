@@ -150,11 +150,44 @@ class UnknownFiguresTest {
         assertThat(known.percentage).isNull()
     }
 
-    private fun valued(vararg prices: MarketData): Positions {
+    @Test
+    fun `should not know the change on day without the price before, but know the value`() {
+        val valued = valued(priceOfPriced, TestHelpers.createTestMarketData(missing, BigDecimal("90")))
+
+        val values =
+            valued.positions.values
+                .single { it.asset == missing }
+                .getMoneyValues(Position.In.PORTFOLIO)
+        assertThat(values.marketValue).isEqualByComparingTo("450")
+        assertThat(values.gainOnDay).isNull()
+        assertThat(listOf(values.priceData.previousClose, values.priceData.change)).containsOnlyNulls()
+        assertThat(values.priceData.changePercent).isNull()
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(total.marketValue).isEqualByComparingTo("1650")
+        assertThat(listOf(total.gainOnDay, total.getGainOnDayPercent())).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should count no change on day for what has no market, as its value stands until stated again`() {
+        val house = TestHelpers.createTestAsset("HOUSE", "PRIVATE")
+        val valued =
+            valued(
+                priceOfPriced,
+                TestHelpers.createTestMarketData(house, BigDecimal("90")),
+                other = holding(house, "5", "500")
+            )
+
+        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).gainOnDay).isEqualByComparingTo("100")
+    }
+
+    private fun valued(
+        vararg prices: MarketData,
+        other: Position = holding(missing, "5", "500")
+    ): Positions {
         val priceService =
             mock<PriceService> { on { getPrices(any(), any()) } doReturn PriceResponse(prices.toList()) }
         val gains = Gains()
-        val holdings = listOf(holding(priced, "10", "1000"), holding(missing, "5", "500"))
+        val holdings = listOf(holding(priced, "10", "1000"), other)
         return PositionValuationService(
             marketValue = MarketValue(gains, dateUtils),
             gains = gains,

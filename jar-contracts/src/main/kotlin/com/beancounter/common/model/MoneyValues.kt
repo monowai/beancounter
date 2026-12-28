@@ -79,7 +79,7 @@ data class MoneyValues(
     @JsonIgnore
     var gainKnown: Boolean = true
 
-    /** Null when [marketValue] is not known. */
+    /** Null when [marketValue] or the price before today's is not known. */
     @get:Money
     var gainOnDay: BigDecimal? = BigDecimal.ZERO
 

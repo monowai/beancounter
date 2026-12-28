@@ -22,9 +22,10 @@ data class PriceData(
     var close: BigDecimal? = BigDecimal.ZERO,
     var low: BigDecimal = BigDecimal.ZERO,
     var high: BigDecimal = BigDecimal.ZERO,
-    var previousClose: BigDecimal = BigDecimal.ZERO,
-    var change: BigDecimal = BigDecimal.ZERO,
-    var changePercent: BigDecimal = BigDecimal.ZERO,
+    /** Null when the price before this one is not known, and so are [change] and [changePercent]. */
+    var previousClose: BigDecimal? = BigDecimal.ZERO,
+    var change: BigDecimal? = BigDecimal.ZERO,
+    var changePercent: BigDecimal? = BigDecimal.ZERO,
     var volume: Int = 0
 ) {
     companion object {

@@ -10,8 +10,20 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData.Companion.of
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.performance.TwrBoundary
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+
+/**
+ * What the price moved by on its day. bc-data gives no previous close as zero: the move is then not
+ * known. An asset off the market moves only when its owner values it again.
+ */
+private fun MarketData.changeOnDay(): BigDecimal? =
+    when {
+        previousClose.signum() != 0 -> close.subtract(previousClose)
+        asset.market.code == TwrBoundary.PRIVATE_MARKET -> BigDecimal.ZERO
+        else -> null
+    }
 
 /**
  * Compute the market value and accumulate gains
@@ -81,18 +93,17 @@ class MarketValue(
         val total = position.quantityValues.getTotal()
         val moneyValues = position.getMoneyValues(positionIn)
 
-        moneyValues.priceData =
-            of(
-                mktData,
-                rate.rate
-            )
+        moneyValues.priceData = of(mktData, rate.rate)
+        if (!isCash && mktData.changeOnDay() == null) {
+            moneyValues.priceData =
+                moneyValues.priceData.copy(previousClose = null, change = null, changePercent = null)
+        }
         // From the price as quoted: priceData's converted unit price is rounded for display.
         val close = mktData.close.multiply(rate.rate)
         val marketValue = close.multiply(total)
         moneyValues.marketValue = marketValue
-        if (total.signum() != 0 && !isCash && mktData.previousClose.signum() != 0) {
-            // Only calculate gainOnDay when there's valid previous close data
-            moneyValues.gainOnDay = close.subtract(mktData.previousClose.multiply(rate.rate)).multiply(total)
+        if (total.signum() != 0 && !isCash) {
+            moneyValues.gainOnDay = mktData.changeOnDay()?.multiply(rate.rate)?.multiply(total)
         }
 
         if (isCash) {

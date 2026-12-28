@@ -53,7 +53,7 @@ class TwrBoundary {
                 cashUtils.isCash(trn.asset) || isExcludedCashLeg(trn)
             }
             TrnType.FX_BUY -> {
-                trn.cashAsset == null
+                trn.isCurrencyFromOutside
             }
             else -> {
                 false
@@ -75,22 +75,11 @@ class TwrBoundary {
      * A cash-impacting trade in an included asset that names no cash asset: the
      * accumulator moves no cash for it, so the money passed outside the portfolio.
      */
-    fun isSettledOutside(trn: Trn): Boolean =
-        trn.cashAsset == null &&
-            TrnType.isCashImpacted(trn.trnType) &&
-            !isExternalCashFlow(trn) &&
-            !cashUtils.isCash(trn.asset) &&
-            !isExcluded(trn.asset)
+    fun isSettledOutside(trn: Trn): Boolean = trn.isSettledOutside && !isExcluded(trn.asset)
 
     /** An ADD or REDUCE of an included asset: units moved in or out without cash. */
     fun isInKindTransfer(trn: Trn): Boolean =
         (trn.trnType == TrnType.ADD || trn.trnType == TrnType.REDUCE) && !isExcluded(trn.asset)
-
-    /** Money in for a buy or a cost, money out for sale proceeds, a dividend or income, in portfolio currency. */
-    fun settledOutsideFlow(
-        trn: Trn,
-        portfolio: Portfolio
-    ): BigDecimal? = trn.signedAmountIn(portfolio)?.negate()
 
     /** A BALANCE on an included asset: it restates what the holding comes to. */
     fun restatesBalance(trn: Trn): Boolean = trn.trnType == TrnType.BALANCE && !isExcluded(trn.asset)

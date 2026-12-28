@@ -29,13 +29,14 @@ data class NetWorth(
     /** [gainOnDay] against the previous day's net worth, in percentage points. */
     val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO,
     /**
-     * Money into the selected portfolios today from outside (DEPOSIT, INCOME), in [currency].
+     * Money into the selected portfolios today from outside, in [currency]: a DEPOSIT or INCOME, and
+     * a purchase or cost that names no account to pay it.
      * Zero or more. Not part of [gainOnDay], which is the market move only.
      */
     val flowsInOnDay: BigDecimal? = BigDecimal.ZERO,
     /**
-     * Money out of the selected portfolios today (WITHDRAWAL, DEDUCTION, EXPENSE), in
-     * [currency], signed negative. Zero or less.
+     * Money out of the selected portfolios today in [currency]: a WITHDRAWAL, DEDUCTION or EXPENSE,
+     * and proceeds, a dividend or income that name no account to receive them. Signed negative. Zero or less.
      */
     val flowsOutOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [flowsInOnDay] + [flowsOutOnDay]: the day's net external cash flow. */

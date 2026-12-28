@@ -162,10 +162,9 @@ private class SnapshotReplay(
         val inKindBefore = inKindState(trn)
         accumulator.accumulate(trn, positions)
         return when {
-            boundary.isExternalCashFlow(trn) -> trn.externalFlowIn(portfolio)
+            boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> trn.moneyMovedIn(portfolio)
             before != null -> balanceFlow(trn, before)
             boundary.isExcludedCashLeg(trn) -> trn.cashLegIn(portfolio)
-            boundary.isSettledOutside(trn) -> boundary.settledOutsideFlow(trn, portfolio)
             inKindBefore != null -> inKindValue(trn, inKindBefore)
             else -> BigDecimal.ZERO
         }

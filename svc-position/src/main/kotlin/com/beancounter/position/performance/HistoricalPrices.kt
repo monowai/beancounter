@@ -61,19 +61,23 @@ class HistoricalPrices(
         val dateStr = date.toString()
         return PricesOnDate(
             dateStr,
-            asTraded(dateStr).associateBy { it.key() },
+            asTraded(dateStr, prices.data[dateStr].orEmpty()),
             { fxPair -> closestRate(dateStr, fxPair) },
-            latestPriceIndex,
+            asTraded(dateStr, latestPriceIndex.values),
             boundary
         )
     }
 
-    /** The closes for [dateStr] per share as held that day, before any later split. */
-    private fun asTraded(dateStr: String): List<MarketData> {
+    /** The [closes] by asset, per share as held on [dateStr], before any later split. */
+    private fun asTraded(
+        dateStr: String,
+        closes: Collection<MarketData>
+    ): Map<String, MarketData> {
         val factors = prices.splitFactors[dateStr].orEmpty()
-        return prices.data[dateStr].orEmpty().map { marketData ->
+        return closes.associate { marketData ->
             val factor = factors[marketData.asset.id]
-            if (factor == null) marketData else marketData.copy(close = marketData.close.multiply(factor))
+            val traded = if (factor == null) marketData else marketData.copy(close = marketData.close.multiply(factor))
+            marketData.key() to traded
         }
     }
 

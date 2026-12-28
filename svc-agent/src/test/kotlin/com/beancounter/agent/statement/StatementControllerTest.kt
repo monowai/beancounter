@@ -29,6 +29,15 @@ private val PDF =
         listOf("MR JOHN EXAMPLE\n123 SAMPLE STREET\nVISA 4111 2222 3333 1234\n02 JAN SHOP 1.00")
     )
 
+private val UNBILLED =
+    """
+    "Card Transaction Details For:","Sample Card 4111-2222-3333-1234"
+    "Transactions as at:","28 Jan 2026"
+    "Credit Limit:","SGD 10000"
+    "Transaction Date","Transaction Description","Transaction Type","Transaction Status","Debit Amount","Credit Amount"
+    "02 Jan 2026","CORNER CAFE SINGAPORE SG","PURCHASE","Settled","4.5",""
+    """.trimIndent().toByteArray()
+
 /** Who may have a statement read, what is accepted, and when a read counts against the weekly quota. */
 class StatementControllerTest {
     private val reads = mutableListOf<StatementPage>()
@@ -137,6 +146,30 @@ class StatementControllerTest {
         assertThat(line.category).isEqualTo("Food")
         assertThat(classified).isEqualTo(1)
         assertThat(quota.spent).containsExactly(OWNER)
+    }
+
+    @Test
+    fun `should read a card's unbilled transactions without asking the model to read them`() {
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
+        val proposal = controller.read(file = upload(UNBILLED), categories = food)
+
+        assertThat(proposal.unbilled).isTrue()
+        assertThat(
+            proposal.cards
+                .single()
+                .lines
+                .single()
+                .category
+        ).isEqualTo("Food")
+        assertThat(reads).isEmpty()
+        assertThat(classified).isEqualTo(1)
+    }
+
+    @Test
+    fun `should refuse a card's unbilled transactions as a bank statement`() {
+        assertThatThrownBy {
+            StatementDocument.of(UNBILLED, kind = StatementKind.BANK)
+        }.isInstanceOf(UnreadableStatementException::class.java)
     }
 
     @Test

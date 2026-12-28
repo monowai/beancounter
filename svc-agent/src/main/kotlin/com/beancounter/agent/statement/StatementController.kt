@@ -15,7 +15,7 @@ import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.server.ResponseStatusException
 
 /**
- * Reads an uploaded credit card statement, a PDF or an image of a page, into a proposal,
+ * Reads an uploaded credit card statement, a PDF, an image of a page or an [UnbilledCsv], into a proposal,
  * and puts its lines in the caller's [SpendCategory]s when the request names them (a JSON
  * part `categories`), all in one turn. It writes nothing: the caller checks the lines against
  * the printed totals and its user confirms them. Who may, and when it counts, is the
@@ -48,8 +48,8 @@ class StatementController(
         const val SUBJECT = "statement"
 
         /**
-         * The uploaded [bytes] as a statement: refused when they are neither a PDF nor an
-         * image, or an image the request has not [consent]ed to send whole.
+         * The uploaded [bytes] as a statement: refused when they are neither a PDF, an
+         * image nor an [UnbilledCsv], or an image the request has not [consent]ed to send whole.
          */
         fun documentOf(
             bytes: ByteArray,
@@ -62,7 +62,7 @@ class StatementController(
                 throw ReadRefusal(HttpStatus.UNPROCESSABLE_CONTENT, IMAGE_CONSENT, e.message.orEmpty(), e)
             } ?: throw ResponseStatusException(
                 HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                "Upload the statement as a PDF, or an image of a page"
+                "Upload the statement as a PDF, an image of a page, or a DBS card's transactions as CSV"
             )
 
         /** The statement is an image, sent whole, and the request has not consented to that. */

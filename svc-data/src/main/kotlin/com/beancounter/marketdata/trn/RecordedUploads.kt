@@ -2,6 +2,7 @@ package com.beancounter.marketdata.trn
 
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.SystemUser
+import com.beancounter.common.model.Trn
 import org.springframework.stereotype.Component
 
 /**
@@ -14,10 +15,23 @@ class RecordedUploads(
     private val trnRepository: TrnRepository
 ) {
     /**
-     * The repository query spans every user, so the match is narrowed to the caller here:
-     * someone else's upload id must neither block this one nor reveal that it exists, even
-     * when they recorded it into a portfolio the caller owns and shares with them.
-     *
+     * The transactions [owner] recorded from [uploadId]. The repository query spans every user, so
+     * the match is narrowed to the owner here: someone else's upload id must neither block this one
+     * nor reveal that it exists, even when they recorded it into a portfolio the owner shares with them.
+     */
+    fun recorded(
+        provider: String,
+        uploadId: String,
+        owner: SystemUser
+    ): List<Trn> {
+        val recordedBy = recordedBy(owner)
+        return trnRepository
+            .findByCallerRefProviderAndCallerRefBatch(provider, uploadId)
+            // Found by its caller reference, so every row carries one.
+            .filter { checkNotNull(it.callerRef).callerId.startsWith(recordedBy) }
+    }
+
+    /**
      * @throws BusinessException if [owner] has already recorded [uploadId]
      */
     fun refuseRecorded(
@@ -25,12 +39,9 @@ class RecordedUploads(
         uploadId: String,
         owner: SystemUser
     ) {
-        val recorded =
-            trnRepository
-                .findByCallerRefProviderAndCallerRefBatch(provider, uploadId)
-                // Found by its caller reference, so every row carries one.
-                .any { checkNotNull(it.callerRef).callerId.startsWith(recordedBy(owner)) }
-        if (recorded) throw BusinessException("Upload $uploadId is already recorded")
+        if (recorded(provider, uploadId, owner).isNotEmpty()) {
+            throw BusinessException("Upload $uploadId is already recorded")
+        }
     }
 
     companion object {

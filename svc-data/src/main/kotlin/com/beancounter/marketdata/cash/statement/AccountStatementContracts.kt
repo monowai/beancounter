@@ -1,5 +1,7 @@
 package com.beancounter.marketdata.cash.statement
 
+import com.beancounter.common.input.TrnInput
+import com.beancounter.common.model.TrnType
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -15,7 +17,9 @@ data class ShownStatement(
     val lines: List<ShownLine>,
     val closingBalance: BigDecimal? = null,
     /** The statement's last day; the latest line's date when none is given. */
-    val closingDate: LocalDate? = null
+    val closingDate: LocalDate? = null,
+    /** The uploads whose posted lines the statement's balance is to replace: the account is read without them. */
+    val replacedUploadIds: List<String> = emptyList()
 )
 
 /**
@@ -136,7 +140,51 @@ data class StatementCommit(
     val settled: List<String>
 )
 
+/**
+ * PUT /cash/statements/{statementId} body: what the statement keeps in its account in place of its lines.
+ *
+ * @property closingBalance what the account holds at the end of [closingDate]; negative when overdrawn
+ * @property expenses what the statement spent, a net refund negative; no entry when none or zero
+ * @property uploadIds the uploads that posted this statement's lines, which go
+ */
+data class StatementClosing(
+    val portfolioId: String,
+    val cashAssetId: String,
+    val currency: String,
+    val closingDate: LocalDate,
+    val closingBalance: BigDecimal,
+    val expenses: BigDecimal? = null,
+    val uploadIds: List<String> = emptyList()
+)
+
+data class StatementEntriesResponse(
+    val data: StatementEntries
+)
+
+/**
+ * @property kept the ids of the entries a statement has now
+ * @property removed how many posted lines its new entries took the place of, or how many entries of its own went
+ */
+data class StatementEntries(
+    val kept: List<String> = emptyList(),
+    val removed: Int
+)
+
 internal fun signed(
     amount: BigDecimal,
     credit: Boolean
 ): BigDecimal = if (credit) amount else amount.negate()
+
+/**
+ * [entry] as money [moved] in the account, in when positive. It is a DEPOSIT or a WITHDRAWAL whatever it was
+ * for: neither is swept to a funding portfolio, so the account holds what the bank says it does.
+ */
+internal fun accountMovement(
+    entry: TrnInput,
+    moved: BigDecimal
+): TrnInput =
+    entry.copy(
+        trnType = if (moved.signum() > 0) TrnType.DEPOSIT else TrnType.WITHDRAWAL,
+        quantity = moved.abs(),
+        cashAmount = moved
+    )

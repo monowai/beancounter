@@ -14,13 +14,14 @@ class StatementReads(
     model: StatementModel
 ) {
     private val cardReader = StatementReader(model)
+    private val csvReader = UnbilledCsvReader(model)
     private val cardClassifier = StatementClassifier(model)
     private val bankReader = BankStatementReader(model)
     private val bankClassifier = BankLineClassifier(model)
 
     val card =
         StatementRead(StatementKind.CARD) { document, categories ->
-            cardClassifier.classify(document.unbilled ?: cardReader.read(document), categories)
+            cardClassifier.classify(document.csv?.let(csvReader::read) ?: cardReader.read(document), categories)
         }
 
     val bank =

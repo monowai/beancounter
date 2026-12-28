@@ -42,6 +42,7 @@ private val UNBILLED =
 class StatementControllerTest {
     private val reads = mutableListOf<StatementPage>()
     private var classified = 0
+    private var mapped = 0
     private var reply =
         """{"issuer":"Example Bank","cards":[{"cardNumber":"1234",
            "lines":[{"date":"02 JAN","description":"SHOP","amount":"1.00"}]}]}"""
@@ -64,7 +65,10 @@ class StatementControllerTest {
     private val controller =
         StatementController(
             StatementReads { instruction, document ->
-                if (instruction == StatementClassifier.INSTRUCTION) {
+                if (instruction == UnbilledCsvReader.INSTRUCTION) {
+                    mapped++
+                    """{"date":0,"description":1,"type":2,"status":3,"debit":4,"credit":5}"""
+                } else if (instruction == StatementClassifier.INSTRUCTION) {
                     classified++
                     """{"merchants":[{"key":"CORNER CAFE","merchant":"Corner Cafe","category":"Food"}]}"""
                 } else {
@@ -149,7 +153,7 @@ class StatementControllerTest {
     }
 
     @Test
-    fun `should read a card's unbilled transactions without asking the model to read them`() {
+    fun `should read a card's unbilled transactions, asking the model only which column is which`() {
         authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
         val proposal = controller.read(file = upload(UNBILLED), categories = food)
 
@@ -161,6 +165,7 @@ class StatementControllerTest {
                 .single()
                 .category
         ).isEqualTo("Food")
+        assertThat(mapped).isEqualTo(1)
         assertThat(reads).isEmpty()
         assertThat(classified).isEqualTo(1)
     }

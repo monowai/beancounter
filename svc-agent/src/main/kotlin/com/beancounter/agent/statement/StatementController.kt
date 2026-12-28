@@ -62,7 +62,7 @@ class StatementController(
                 throw ReadRefusal(HttpStatus.UNPROCESSABLE_CONTENT, IMAGE_CONSENT, e.message.orEmpty(), e)
             } ?: throw ResponseStatusException(
                 HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                "Upload the statement as a PDF, an image of a page, or a DBS card's transactions as CSV"
+                "Upload the statement as a PDF, an image of a page, or a card's transactions as CSV"
             )
 
         /** The statement is an image, sent whole, and the request has not consented to that. */

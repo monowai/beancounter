@@ -18,10 +18,13 @@ object TransactionRow {
     private val LETTER = Regex("""\p{L}""")
     internal val CURRENCY = Currency.getAvailableCurrencies().joinToString("|") { it.currencyCode }
 
+    /** A currency as printed before an amount: its code, or a dollar sign as in "S$". */
+    internal val BEFORE_AMOUNT = """(?:$CURRENCY|[A-Z]{0,2}\$)"""
+
     /** Letters that do not say what a line is for: a month, a masked number, or a currency or mark by an amount. */
     private val NOT_WORDS =
         Regex(
-            """(?i:\b(?:$MONTH)\b)|$MASK\d{$LAST_FOUR}|\b(?:$CURRENCY|[A-Z]{0,2}\$) ?(?=\d)|(?<=\d) ?(?i:$MARK)\b"""
+            """(?i:\b(?:$MONTH)\b)|$MASK\d{$LAST_FOUR}|\b$BEFORE_AMOUNT ?(?=\d)|(?<=\d) ?(?i:$MARK)\b"""
         )
 
     /** Whether any line of [text] is one. */

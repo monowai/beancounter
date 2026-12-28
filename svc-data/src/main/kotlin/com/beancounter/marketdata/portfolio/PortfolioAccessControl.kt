@@ -36,8 +36,13 @@ class PortfolioAccessControl(
      * Whether the caller may change [portfolio]'s transactions: SYSTEM, the owner, or an
      * ACTIVE share with [ShareAccessLevel.FULL]. A VIEW share can read but not write.
      */
-    fun canWrite(portfolio: Portfolio): Boolean =
-        allows(systemUserService.getOrThrow(), portfolio) { it.accessLevel == ShareAccessLevel.FULL }
+    fun canWrite(portfolio: Portfolio): Boolean = isWritable(systemUserService.getOrThrow(), portfolio)
+
+    /** As [canWrite], for [systemUser]. Needs no caller, so stream consumers can ask it. */
+    fun isWritable(
+        systemUser: SystemUser,
+        portfolio: Portfolio
+    ): Boolean = allows(systemUser, portfolio) { it.accessLevel == ShareAccessLevel.FULL }
 
     /** SYSTEM and the owner always; otherwise an ACTIVE share that also meets [shareAllows]. */
     private fun allows(

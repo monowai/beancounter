@@ -11,7 +11,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.KeyGenUtils
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.FundingPortfolios
 import com.beancounter.marketdata.trn.TrnInputMapper
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.settlement.cashLegInput
@@ -66,7 +66,7 @@ import java.math.BigDecimal
  */
 @Service
 class CashAutoSettleService(
-    private val portfolioService: PortfolioService,
+    private val fundingPortfolios: FundingPortfolios,
     private val trnInputMapper: TrnInputMapper,
     private val trnRepository: TrnRepository,
     private val keyGenUtils: KeyGenUtils,
@@ -90,15 +90,15 @@ class CashAutoSettleService(
             return skipped(trade, "has zero cash amount")
         }
 
-        // findOrNull (not find) — stream-consumer threads have no JWT, and
+        // FundingPortfolios, not PortfolioService.find — stream-consumer threads have no JWT, and
         // `find` calls `canView` which throws via `systemUserService.getOrThrow()`.
         // That exception used to be swallowed by `runCatching`, but the outer
         // `TrnService.save` `@Transactional` had already been marked
         // rollback-only, so the commit blew up with UnexpectedRollbackException
-        // (DATA-4Z). The auto-settle path is system-internal — owner-scope
-        // is enforced upstream when the trade itself is saved.
+        // (DATA-4Z). So the funding portfolio is checked against the owner of
+        // the trade's portfolio, not a caller.
         val master =
-            portfolioService.findOrNull(masterId)
+            fundingPortfolios.find(masterId, trade.portfolio.owner)
                 ?: return AutoSettleResult(
                     warnings = listOf("Cash portfolio $masterId not found; auto-settle skipped")
                 )

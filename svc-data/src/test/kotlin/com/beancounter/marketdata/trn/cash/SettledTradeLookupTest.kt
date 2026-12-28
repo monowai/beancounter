@@ -164,19 +164,19 @@ class SettledTradeLookupTest {
         val funding =
             BcMvcHelper(mockMvc, fundingToken)
                 .portfolio(PortfolioInput(code = "FUND_$uniqueId", base = "USD", currency = "USD"))
+        portfolioShareRepository.save(
+            PortfolioShare(
+                portfolio = funding,
+                sharedWith = buy.portfolio.owner,
+                createdBy = funding.owner,
+                status = ShareStatus.ACTIVE
+            )
+        )
         mockAuthConfig.login(testUser, systemUserService)
         val invest =
             BcMvcHelper(mockMvc, token).portfolio(
                 PortfolioInput(code = "INVX_$uniqueId", base = "USD", currency = "USD", cashPortfolioId = funding.id)
             )
-        portfolioShareRepository.save(
-            PortfolioShare(
-                portfolio = funding,
-                sharedWith = invest.owner,
-                createdBy = funding.owner,
-                status = ShareStatus.ACTIVE
-            )
-        )
         mockAuthConfig.login(testUser, systemUserService)
         val trade = buyInto(invest)
         val fundingLeg = legsOf(trade).single { it.portfolio.id == funding.id }

@@ -13,9 +13,10 @@ internal class AccountLedger(
     accountId: String,
     trns: Collection<Trn>
 ) {
+    /** The last balance set on the account itself: one set on another asset can still name this account as its cash. */
     private val set: Trn? =
         trns
-            .filter { it.trnType == TrnType.BALANCE }
+            .filter { it.trnType == TrnType.BALANCE && it.asset.id == accountId }
             .maxWithOrNull(compareBy({ it.tradeDate }, { it.createdAt }))
 
     val balance: BigDecimal =

@@ -123,13 +123,14 @@ class AccountStatementTest {
             date: LocalDate,
             status: TrnStatus = TrnStatus.SETTLED,
             callerRef: CallerRef = CallerRef(),
-            settlesTo: Asset = bank
+            settlesTo: Asset = bank,
+            asset: Asset = bank
         ): Trn {
             val value = BigDecimal(amount)
             val input =
                 TrnInput(
                     callerRef = callerRef,
-                    assetId = bank.id,
+                    assetId = asset.id,
                     cashAssetId = settlesTo.id,
                     trnType = type,
                     quantity = value,
@@ -501,6 +502,29 @@ class AccountStatementTest {
 
         assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("500")
         assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("495")
+    }
+
+    @Test
+    fun `should not take the balance of another asset for the account's`() {
+        val holder = Holder("ast-other")
+        holder.entry(TrnType.DEPOSIT, "1000", day(20))
+        val paidFromBank = holder.entry(TrnType.EXPENSE, "300", day(5), asset = holder.cpf)
+        val edited =
+            TrnInput(
+                assetId = holder.cpf.id,
+                trnType = TrnType.BALANCE,
+                price = BigDecimal.ONE,
+                tradeCurrency = SGD.code,
+                tradeAmount = BigDecimal("9000"),
+                tradeDate = day(5),
+                status = TrnStatus.SETTLED
+            )
+        trnService.patch(holder.portfolio, paidFromBank, edited)
+
+        val balance = holder.preview(line("1", "25.00", day(6))).path("balance")
+
+        assertThat(balance.path("recorded").decimalValue()).isEqualByComparingTo("1000")
+        assertThat(balance.path("after").decimalValue()).isEqualByComparingTo("975")
     }
 
     @ParameterizedTest

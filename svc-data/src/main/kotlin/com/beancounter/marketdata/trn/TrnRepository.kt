@@ -14,6 +14,10 @@ import org.springframework.data.repository.query.Param
 import java.time.LocalDate
 import java.util.Optional
 
+/** The entries that move the cash asset given as the query's second parameter. */
+private const val MOVES_CASH_ASSET =
+    "(t.cashAsset.id = ?2 or (t.asset.id = ?2 and t.trnType in ('FX_BUY', 'BALANCE'))) "
+
 /**
  * CRUD Repo for business transactions.
  * Broker-related queries are in [TrnBrokerRepository].
@@ -369,7 +373,7 @@ interface TrnRepository :
             "left join fetch t.cashAsset " +
             "left join fetch t.cashCurrency " +
             "where t.portfolio.id = ?1 " +
-            "and (t.cashAsset.id = ?2 OR (t.asset.id = ?2 AND t.trnType in ('FX_BUY', 'BALANCE'))) " +
+            "and " + MOVES_CASH_ASSET +
             "and t.tradeDate <= ?3 " +
             "and t.status = ?4 " +
             "order by t.tradeDate desc, case when t.trnType = 'BALANCE' then 0 else 1 end, t.createdAt desc"
@@ -380,6 +384,20 @@ interface TrnRepository :
         asAt: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
+
+    /**
+     * The owner's portfolios, other than this one, with any entry that moves the account, settled or not:
+     * those that may hold money in it.
+     */
+    @Query(
+        "select distinct t.portfolio.id from Trn t " +
+            "where t.portfolio.owner.id = ?1 and t.portfolio.id <> ?3 and " + MOVES_CASH_ASSET
+    )
+    fun findOtherPortfolioIdsWithCash(
+        ownerId: String,
+        cashAssetId: String,
+        portfolioId: String
+    ): List<String>
 
     /**
      * PROPOSED DEPOSIT / WITHDRAWAL legs for a portfolio, bounded to those due on

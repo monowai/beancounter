@@ -41,30 +41,32 @@ class StatementCommitService(
         StatementRules.checkPast(lines.map { it.date } + closing)
         if (confirmed.uploadId.isBlank()) throw BusinessException("The statement needs an upload id")
         val owner = systemUserService.getOrThrow()
-        recordedUploads.refuseRecorded(PROVIDER, confirmed.uploadId, owner)
 
         val (posts, settles) = lines.partition { it.payslip == null && it.trnId == null }
+        // Settling twice is refused by the entry itself, so only what is posted could be recorded twice.
+        if (posts.isNotEmpty() || confirmed.adjustment != null) {
+            recordedUploads.refuseRecorded(PROVIDER, confirmed.uploadId, owner)
+        }
         val settled = statementSettlement.settle(portfolio, confirmed.cashAssetId, settles)
 
-        /*
-         * Money in is a DEPOSIT and money out a WITHDRAWAL, whatever it was for: neither is swept to
-         * a funding portfolio, so the account holds what the bank says it does.
-         */
         fun post(
             id: String,
             moved: BigDecimal,
             date: LocalDate,
             description: String?
-        ) = cashLegInput(
-            cashAssetId = confirmed.cashAssetId,
-            trnType = if (moved.signum() > 0) TrnType.DEPOSIT else TrnType.WITHDRAWAL,
-            amount = moved.abs(),
-            currency = currency,
-            tradeDate = date,
-            status = TrnStatus.SETTLED,
-            comments = description,
-            callerRef = CallerRef(PROVIDER, confirmed.uploadId, RecordedUploads.recordedBy(owner) + id)
-        ).copy(quantity = moved.abs(), cashAmount = moved)
+        ) = accountMovement(
+            cashLegInput(
+                cashAssetId = confirmed.cashAssetId,
+                trnType = TrnType.WITHDRAWAL,
+                amount = moved.abs(),
+                currency = currency,
+                tradeDate = date,
+                status = TrnStatus.SETTLED,
+                comments = description,
+                callerRef = CallerRef(PROVIDER, confirmed.uploadId, RecordedUploads.recordedBy(owner) + id)
+            ),
+            moved
+        )
         val adjustment =
             confirmed.adjustment
                 ?.takeIf { it.signum() != 0 }

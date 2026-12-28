@@ -273,10 +273,10 @@ class PerformanceAggregateTest {
     }
 
     @Test
-    fun `non-positive growthFactor at sub-period boundary is skipped`() {
-        // Defensive: a backend bug or extreme drawdown could land growthOf1000
-        // at 0. The sub-period weighting must skip that portfolio rather than
-        // divide by zero, falling back to the other portfolio's pure return.
+    fun `a portfolio whose growth once fell to nothing still weighs in with what it is worth`() {
+        // A total loss leaves growthOf1000 at 0 for good, whatever is paid in later. A composite
+        // weights every portfolio that holds value, so P2 is measured from its value and
+        // contributions. Leaving it out reported 20% on money that made 10%.
         val p1 = portfolio("P1", usd)
         val p2 = portfolio("P2", usd)
         val p1Series =
@@ -286,7 +286,7 @@ class PerformanceAggregateTest {
             )
         val p2Series =
             listOf(
-                point("2025-01-01", "0", "50000", netContributions = "50000"), // zero growthFactor
+                point("2025-01-01", "0", "50000", netContributions = "50000"), // lost everything once
                 point("2025-12-01", "0", "50000", netContributions = "50000")
             )
 
@@ -301,14 +301,13 @@ class PerformanceAggregateTest {
                 fxRates = mapOf("USD" to BigDecimal.ONE)
             )
 
-        // P2 skipped from weighting (signum check). P1 alone drives composite:
-        // r_P1 = 1.2 / 1.0 = 1.20. cum = 1.20. growthOf1000 = 1200.
+        // 100,000 became 110,000 with nothing paid in: 1.10.
         assertThat(
             result.data.series
                 .last()
                 .growthOf1000
                 .toDouble()
-        ).isCloseTo(1200.0, Offset.offset(0.5))
+        ).isCloseTo(1100.0, Offset.offset(0.5))
     }
 
     @Test

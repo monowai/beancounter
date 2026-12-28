@@ -51,19 +51,7 @@ class TwrCalculator {
      */
     fun calculate(snapshots: List<ValuationSnapshot>): BigDecimal {
         if (snapshots.size < 2) return BigDecimal.ZERO
-
-        var twrFactor = BigDecimal.ONE
-        for (i in 1 until snapshots.size) {
-            val vStart = snapshots[i - 1].marketValue
-            if (vStart.compareTo(BigDecimal.ZERO) == 0) continue
-
-            // Value before the cash flow at the end of this sub-period
-            val vEndBeforeCf = snapshots[i].marketValue - snapshots[i].externalCashFlow
-            val subPeriodReturn = vEndBeforeCf.divide(vStart, SCALE, RoundingMode.HALF_UP)
-            twrFactor = twrFactor.multiply(subPeriodReturn, MC)
-        }
-
-        return twrFactor.subtract(BigDecimal.ONE).setScale(RESULT_SCALE, RoundingMode.HALF_UP)
+        return factors(snapshots).last().subtract(BigDecimal.ONE).setScale(RESULT_SCALE, RoundingMode.HALF_UP)
     }
 
     /**
@@ -74,24 +62,29 @@ class TwrCalculator {
      */
     fun calculateSeries(snapshots: List<ValuationSnapshot>): List<BigDecimal> {
         if (snapshots.isEmpty()) return emptyList()
-        if (snapshots.size == 1) return listOf(GROWTH_BASE)
+        val grown = factors(snapshots).drop(1).map { GROWTH_BASE.multiply(it, MC).setScale(2, RoundingMode.HALF_UP) }
+        return listOf(GROWTH_BASE) + grown
+    }
 
-        val series = mutableListOf(GROWTH_BASE)
-        var twrFactor = BigDecimal.ONE
-
-        for (i in 1 until snapshots.size) {
-            val vStart = snapshots[i - 1].marketValue
-            if (vStart.compareTo(BigDecimal.ZERO) == 0) {
-                series.add(GROWTH_BASE)
-                continue
-            }
-
-            val vEndBeforeCf = snapshots[i].marketValue - snapshots[i].externalCashFlow
-            val subPeriodReturn = vEndBeforeCf.divide(vStart, SCALE, RoundingMode.HALF_UP)
-            twrFactor = twrFactor.multiply(subPeriodReturn, MC)
-            series.add(GROWTH_BASE.multiply(twrFactor, MC).setScale(2, RoundingMode.HALF_UP))
+    /** The chain-linked growth factor at each snapshot, starting at 1. */
+    private fun factors(snapshots: List<ValuationSnapshot>): List<BigDecimal> =
+        snapshots.zipWithNext().runningFold(BigDecimal.ONE) { factor, (start, end) ->
+            val subPeriod = subPeriodFactor(start.marketValue, end.marketValue - end.externalCashFlow)
+            if (subPeriod == null) factor else factor.multiply(subPeriod, MC)
         }
 
-        return series
-    }
+    /**
+     * Growth from [vStart] to [vEndBeforeCf], the value before the closing cash flow. Null when
+     * there is none to measure, and the growth so far carries over: with nothing or less
+     * invested there is no stake to grow, and no stake can lose more than all of itself.
+     */
+    private fun subPeriodFactor(
+        vStart: BigDecimal,
+        vEndBeforeCf: BigDecimal
+    ): BigDecimal? =
+        if (vStart.signum() <= 0 || vEndBeforeCf.signum() < 0) {
+            null
+        } else {
+            vEndBeforeCf.divide(vStart, SCALE, RoundingMode.HALF_UP)
+        }
 }

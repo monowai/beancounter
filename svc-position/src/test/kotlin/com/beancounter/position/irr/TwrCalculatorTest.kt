@@ -212,4 +212,52 @@ class TwrCalculatorTest {
         assertThat(series[1].toDouble()).isCloseTo(1050.0, Offset.offset(0.01))
         assertThat(series[2].toDouble()).isCloseTo(1155.0, Offset.offset(0.01))
     }
+
+    /** The growth series of one snapshot a day, each given as its market value and external flow. */
+    private fun growth(vararg days: Pair<String, String>): List<Double> =
+        snapshots(*days).let(calculator::calculateSeries).map { it.toDouble() }
+
+    private fun snapshots(vararg days: Pair<String, String>) =
+        days.mapIndexed { day, (value, flow) ->
+            ValuationSnapshot(LocalDate.of(2024, 1, 1).plusDays(day.toLong()), BigDecimal(value), BigDecimal(flow))
+        }
+
+    @Test
+    fun `should carry growth across a spell with nothing invested`() {
+        // 1000 grows to 1500 and is withdrawn; the portfolio stands empty; 2000 comes in and grows a tenth.
+        val days =
+            arrayOf(
+                "1000" to "0",
+                "0" to "-1500",
+                "0" to "0",
+                "2000" to "2000",
+                "2200" to "0"
+            )
+
+        assertThat(growth(*days)).containsExactly(1000.0, 1500.0, 1500.0, 1500.0, 1650.0)
+        assertThat(calculator.calculate(snapshots(*days))).isEqualByComparingTo("0.65")
+    }
+
+    @Test
+    fun `should carry growth while the opening value is negative`() {
+        // Overdrawn by 100: a return on a negative stake has no meaning.
+        val days = arrayOf("1000" to "0", "1200" to "0", "-100" to "-1300", "-50" to "0", "500" to "550", "550" to "0")
+
+        assertThat(growth(*days)).containsExactly(1000.0, 1200.0, 1200.0, 1200.0, 1200.0, 1320.0)
+    }
+
+    @Test
+    fun `should not report a loss of more than everything`() {
+        val days = arrayOf("1000" to "0", "1200" to "0", "-100" to "0", "-100" to "0")
+
+        assertThat(growth(*days)).containsExactly(1000.0, 1200.0, 1200.0, 1200.0)
+    }
+
+    @Test
+    fun `should stay at nothing after a total loss`() {
+        val days = arrayOf("1000" to "0", "0" to "0", "500" to "500", "600" to "0")
+
+        assertThat(growth(*days)).containsExactly(1000.0, 0.0, 0.0, 0.0)
+        assertThat(calculator.calculate(snapshots(*days))).isEqualByComparingTo("-1")
+    }
 }

@@ -149,10 +149,10 @@ class AggregatePerformanceComposer(
         var numerator = BigDecimal.ZERO
         var weightSum = BigDecimal.ZERO
         for (p in aligned) {
-            val prev = p[i - 1]?.takeIf { it.mv.signum() > 0 && it.growthFactor.signum() > 0 }
+            val prev = p[i - 1]?.takeIf { it.mv.signum() > 0 }
             val curr = p[i]
             if (prev != null && curr != null) {
-                val r = curr.growthFactor.divide(prev.growthFactor, SUB_PERIOD_RETURN_SCALE, RoundingMode.HALF_UP)
+                val r = growthBetween(prev, curr)
                 numerator = numerator.add(prev.mv.multiply(r))
                 weightSum = weightSum.add(prev.mv)
             }
@@ -163,6 +163,21 @@ class AggregatePerformanceComposer(
             BigDecimal.ONE
         }
     }
+
+    /**
+     * One portfolio's growth from [prev] to [curr]. Its growth series stays at nothing after a
+     * total loss, so money it takes in later is measured from its value and contributions.
+     */
+    private fun growthBetween(
+        prev: DisplaySnapshot,
+        curr: DisplaySnapshot
+    ): BigDecimal =
+        if (prev.growthFactor.signum() > 0) {
+            curr.growthFactor.divide(prev.growthFactor, SUB_PERIOD_RETURN_SCALE, RoundingMode.HALF_UP)
+        } else {
+            val beforeFlow = curr.mv.subtract(curr.contrib.subtract(prev.contrib))
+            beforeFlow.divide(prev.mv, SUB_PERIOD_RETURN_SCALE, RoundingMode.HALF_UP).max(BigDecimal.ZERO)
+        }
 
     private fun toPoint(
         date: LocalDate,

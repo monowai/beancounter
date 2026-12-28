@@ -167,7 +167,8 @@ class UnbilledCsvReader(
             status.of(row)?.let { !it.isIn(pendingValues) && !PENDING.containsMatchIn(it) } ?: true
 
         fun isPayment(row: List<String>): Boolean =
-            type.of(row)?.isIn(paymentValues) == true || PAYMENT.containsMatchIn(description.of(row).orEmpty())
+            type.of(row)?.isIn(paymentValues) == true ||
+                listOfNotNull(type.of(row), description.of(row)).any(PAYMENT::containsMatchIn)
     }
 
     companion object {
@@ -180,10 +181,11 @@ class UnbilledCsvReader(
         /** A status of what has not settled, whatever the model says of it. */
         private val PENDING = Regex("""\b(?:PENDING|AUTHORI[SZ]ED|PROCESSING|DECLINED)\b""", RegexOption.IGNORE_CASE)
 
-        /** A credit worded so is a payment to the card, also in a file with no type column. */
+        /** A credit worded so, in its type or description, pays the card, whatever the model says of it. */
         private val PAYMENT =
             Regex(
-                """\bAUTO-?PAY\b|\bPAYMENT\b.*\b(?:THANK YOU|RECEIVED)\b|\bTHANK YOU\b.*\bPAYMENT\b|^PAYMENT$""",
+                """\bAUTO-?PAY\b|\bPAYMENT\b.*\b(?:THANK YOU|RECEIVED)\b|\bTHANK YOU\b.*\bPAYMENT\b|^PAYMENT$|""" +
+                    """\bLOYALTY\b|\b(?:OFFSET|PAID|PAY|REDEEM\w*|REDEMPTION)\b.*\b(?:POINTS|REWARDS)\b""",
                 RegexOption.IGNORE_CASE
             )
 

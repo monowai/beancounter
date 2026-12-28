@@ -31,10 +31,12 @@ class UnbilledCsv private constructor(
         private const val MIN_NAMES = 2
         private val COLUMN_NAME =
             Regex(
-                """date|description|details|narrative|particulars|merchant|payee|memo|reference|""" +
-                    """amount|debit|credit|balance|currency|type|status|category""",
+                """\b(?:date|description|details|narrative|particulars|merchant|payee|memo|reference|""" +
+                    """amount|debit|credit|dr|cr|balance|currency|type|status|category)\b""",
                 RegexOption.IGNORE_CASE
             )
+        private val HUMP = Regex("""(?<=[a-z])(?=[A-Z])""")
+        private val JOINT = Regex("""[_\-.]+""")
         private const val BYTE_ORDER_MARK = "\uFEFF"
 
         /**
@@ -65,14 +67,20 @@ class UnbilledCsv private constructor(
                 row.any { date(it) != null } &&
                 row.any { CsvAmount.parse(it) != null }
 
-        /** Only what reads as columns' names is taken for them: a line about the card can name its holder. */
-        private fun isNames(row: List<String>): Boolean =
-            row.count(COLUMN_NAME::containsMatchIn) >= MIN_NAMES &&
+        /** A column's [name] in words of its own: "TransactionDate" and "transaction_date" as "transaction date". */
+        fun spaced(name: String): String = name.replace(HUMP, " ").replace(JOINT, " ")
+
+        /** Only what mostly reads as columns' names is taken for them: a line about the card can name its holder. */
+        private fun isNames(row: List<String>): Boolean {
+            val named = row.count { COLUMN_NAME.containsMatchIn(spaced(it)) }
+            return named >= MIN_NAMES &&
+                named * 2 >= row.count(String::isNotEmpty) &&
                 row.none {
                     date(
                         it
                     ) != null || CsvAmount.parse(it) != null || StatementScrubber.numbersMasked(it) != it
                 }
+        }
 
         private fun List<String>.padded(width: Int) = this + List(width - size) { "" }
 

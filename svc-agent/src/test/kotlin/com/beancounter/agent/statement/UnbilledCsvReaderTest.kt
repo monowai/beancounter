@@ -73,6 +73,21 @@ class UnbilledCsvReaderTest {
     }
 
     @Test
+    fun `should know a payment by its words when the model does not say which types are one`() {
+        val csv =
+            HEADED +
+                row("CORNER CAFE", debit = "4.5") +
+                row("OFFSET WITH POINTS", credit = "32", type = "OTHER") +
+                row("STATEMENT CREDIT", credit = "20", type = "LOYALTY & REWARDS") +
+                row("BILL", credit = "90", type = "PAYMENT") +
+                row("CASHBACK", credit = "3.2", type = "CASH REBATES")
+
+        val lines = lines(csv, """{"date":0,"description":1,"type":2,"status":3,"debit":4,"credit":5}""")
+
+        assertThat(spend(lines)).containsExactly("4.5", "-3.2")
+    }
+
+    @Test
     fun `should not drop a charge for being of a type that pays the card`() {
         assertThat(spend(headed(row("BILL", debit = "9", type = "PAYMENT")))).containsExactly("9")
     }
@@ -213,7 +228,8 @@ class UnbilledCsvReaderTest {
             "EMail",
             "Account Owner",
             "UserName",
-            "Nickname"
+            "Nickname",
+            "Transaction User"
         ).forEach {
             assertThat(shown("Date,Description,Amount,$it\n$rows")).describedAs(it).doesNotContain("JO EXAMPLE")
         }
@@ -230,6 +246,24 @@ class UnbilledCsvReaderTest {
         assertThat(shown(holders)).contains("CAFE", "BOOKS").doesNotContain("EXAMPLE")
         assertThat(shown("13/01/2026,CAFE,4.50,JO EXAMPLE\n")).doesNotContain("EXAMPLE")
         assertThat(shown("13/01/2026,CAFE,4.50,D\n")).contains("CAFE", "\"D\"")
+    }
+
+    @Test
+    fun `should show the model no words of a column left without a name beside named ones`() {
+        val rows = "13/01/2026,CAFE,4.50,JO EXAMPLE\n14/01/2026,CAFE,8.00,AL EXAMPLE\n"
+
+        listOf("Date,Description,Amount,", "Date,Description,Amount").forEach {
+            assertThat(shown("$it\n$rows")).contains("CAFE").doesNotContain("EXAMPLE")
+        }
+        assertThat(shown("13/01/2026,KFC,4.50,JO EXAMPLE\n14/01/2026,BP,8.00,JO EXAMPLE\n"))
+            .doesNotContain("EXAMPLE")
+    }
+
+    @Test
+    fun `should not take words that only contain a column's name for one`() {
+        val line = "JO CANDIDATE,UPDATED BY AL,SAMPLE\n"
+
+        assertThat(shown(line + "13/01/2026,CAFE,4.50\n")).doesNotContain("CANDIDATE", "UPDATED")
     }
 
     @Test

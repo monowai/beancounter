@@ -9,6 +9,8 @@ import java.time.LocalDate
 import java.util.EnumMap
 import java.util.TreeMap
 
+private typealias GroupReturns = Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>>
+
 /**
  * A container for Position objects. Position will be added when requested.
  * <pre>
@@ -57,7 +59,22 @@ class Positions(
      * and the view's currency. Holdings are pooled as they are for [totals]. Null when a group has no
      * return, or when its trade values are in different currencies. A group of cash alone is left out.
      */
-    var groupReturns: Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>> = emptyMap()
+    var groupReturns: GroupReturns
+        get() = groupReturnsOnRead.value
+        set(value) {
+            groupReturnsOnRead = lazyOf(value)
+        }
+
+    @JsonIgnore
+    private var groupReturnsOnRead: Lazy<GroupReturns> = lazyOf(emptyMap())
+
+    /**
+     * Has [groupReturns] worked out by [returns] when first read. Most valuations are read for their
+     * values alone, and each return is a search over the cash flows of a group.
+     */
+    fun groupReturnsFrom(returns: () -> GroupReturns) {
+        groupReturnsOnRead = lazy(returns)
+    }
 
     /** Every holding's cash flows in the portfolio's base currency, set by valuation. */
     @JsonIgnore

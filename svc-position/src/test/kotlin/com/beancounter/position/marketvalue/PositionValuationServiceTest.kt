@@ -11,12 +11,14 @@ import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.CashFlow
+import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
+import com.beancounter.common.utils.BcJson
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.US
 import com.beancounter.position.irr.IrrCalculator
@@ -34,6 +36,7 @@ import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.security.authentication.TestingAuthenticationToken
@@ -175,6 +178,31 @@ class PositionValuationServiceTest {
                 .asset
         assertThat(equity.sector).isEqualTo("Information Technology")
         assertThat(equity.industry).isEqualTo("Consumer Electronics")
+    }
+
+    @Test
+    fun `should search for the return of each group only when a reader asks for them`() {
+        val held = TestHelpers.createTestPosition(TestHelpers.createTestAsset("AAPL", US.code), portfolio)
+
+        val result = valueWithoutPrices(held)
+
+        // The holding's own return, held once, and the total's: one currency each.
+        verify(irrCalculator, times(2)).calculate(any())
+        val returns = result.groupReturns
+        assertThat(returns.keys).containsExactlyInAnyOrder(*GroupByPreference.entries.toTypedArray())
+        assertThat(BcJson.objectMapper.readTree(BcJson.objectMapper.writeValueAsString(result)).has("groupReturns"))
+            .isTrue()
+        verify(irrCalculator, times(2 + GroupByPreference.entries.size)).calculate(any())
+    }
+
+    @Test
+    fun `should search again for the lifetime return of a holding that was closed and reopened`() {
+        val reopened = TestHelpers.createTestPosition(TestHelpers.createTestAsset("AAPL", US.code), portfolio)
+        reopened.cashFlowsIn(Position.In.TRADE).closedCycles.add(CashFlow(-1.0, LocalDate.of(2020, 1, 2)))
+
+        valueWithoutPrices(reopened)
+
+        verify(irrCalculator, times(3)).calculate(any())
     }
 
     private fun valueWithoutPrices(position: Position): Positions {

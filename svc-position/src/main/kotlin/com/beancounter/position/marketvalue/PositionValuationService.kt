@@ -101,7 +101,7 @@ class PositionValuationService(
         weightsAndGains(positions)
         totalReturns(positions)
         classify(positions, classifications)
-        positions.groupReturns = pooledReturns.byGroup(positions)
+        positions.groupReturnsFrom { pooledReturns.byGroup(positions) }
 
         logger.trace(
             "Completed valuation of {} positions.",
@@ -292,10 +292,9 @@ class PositionValuationService(
         positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
         if (!moneyValues.gainKnown) return HoldingIrr(current = null, lifetime = null)
-        return HoldingIrr(
-            current = positionIrr.ofPosition(position, bucket),
-            lifetime = positionIrr.lifetime(position, bucket)
-        )
+        val current = positionIrr.ofPosition(position, bucket)
+        val heldOnce = position.cashFlowsIn(bucket).closedCycles.isEmpty()
+        return HoldingIrr(current, lifetime = if (heldOnce) current else positionIrr.lifetime(position, bucket))
     }
 
     /** One holding's IRR in one currency: of the current holding, and of every time it was held. */

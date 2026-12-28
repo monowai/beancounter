@@ -17,7 +17,6 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
-import com.beancounter.common.utils.MathUtils
 import com.beancounter.marketdata.Constants
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetService
@@ -203,11 +202,6 @@ class TrnCashFlowTest {
                     currency = "USD"
                 )
             )
-        val nzUsRate =
-            MathUtils.divide(
-                BigDecimal.ONE,
-                usNzRate
-            )
         val buyTrn =
             trnService.save(
                 portfolio,
@@ -218,8 +212,8 @@ class TrnCashFlowTest {
                             callerRef = CallerRef(),
                             assetId = aapl.id,
                             cashAssetId = nzCashAsset.id,
-                            tradeCashRate = nzUsRate,
-                            tradeBaseRate = nzUsRate,
+                            tradeCashRate = usNzRate,
+                            tradeBaseRate = usNzRate,
                             quantity = BigDecimal("1000.00"),
                             price = BigDecimal.ONE
                         )
@@ -238,7 +232,7 @@ class TrnCashFlowTest {
                 Constants.NZD.code
             ).hasFieldOrPropertyWithValue(
                 propCashAmount,
-                BigDecimal("-1492.54")
+                BigDecimal("-1500.00")
             )
         validateTrnSerialization(buyTrn)
     }

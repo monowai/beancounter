@@ -282,6 +282,7 @@ class NetWorthService(
     private fun withoutRate(account: StandaloneAccount): LeftOut =
         LeftOut.of(assets.find(account.assetId), LeftOut.Reason.NO_RATE)
 
+    /** [portfolio]'s part of the [positions]; [rate] is from its base currency, for the stored change on day. */
     private fun row(
         portfolio: Portfolio,
         positions: Positions,
@@ -289,20 +290,21 @@ class NetWorthService(
         totalValue: BigDecimal?
     ): NetWorthPortfolio {
         val part = positions.partOf(portfolio)
-        val isComplete = part.leftOut.isEmpty()
-        val value = if (isComplete) portfolio.marketValue convertedAt rate else part.total
+        // Not the value stored on the portfolio, which is in its base currency: rounded and converted again,
+        // the rows would not add up to the total.
+        val value = part.total?.let(::money)
         // Null until the portfolio's first valuation: no change to report.
         val gainOnDay =
-            ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { isComplete } convertedAt rate)?.let(::money)
+            ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { part.leftOut.isEmpty() } convertedAt rate)?.let(::money)
         return NetWorthPortfolio(
             id = portfolio.id,
             code = portfolio.code,
             name = portfolio.name,
-            value = value?.let(::money),
+            value = value,
             percentage = bothKnown(value, totalValue, ::shareOf),
             irr = portfolio.irr,
             gainOnDay = gainOnDay,
-            gainOnDayPercent = bothKnown(gainOnDay, value?.let(::money), ::changePercent),
+            gainOnDayPercent = bothKnown(gainOnDay, value, ::changePercent),
             leftOut = part.leftOut
         )
     }

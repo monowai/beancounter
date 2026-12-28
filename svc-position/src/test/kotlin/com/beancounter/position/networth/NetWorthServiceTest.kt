@@ -21,9 +21,11 @@ import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
+import com.beancounter.common.model.QuantityValues
 import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants
@@ -298,7 +300,7 @@ class NetWorthServiceTest {
     @Test
     fun `should count what has an fx rate and name the account that has none`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "700")
-        val positions = positions(portfolio, "SGD", totalMarketValue = "700")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "700", *shares(portfolio to "700"))
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(
             listOf(config("thb-policy", "THB", SubAccountDto(code = "POL", balance = BigDecimal("500"))))
@@ -715,11 +717,12 @@ class NetWorthServiceTest {
     }
 
     @Test
-    fun `should convert portfolio rows from base currency and compute percentage of total`() {
+    fun `should value each portfolio's row by its part of the holdings and compute percentage of total`() {
         val sgdPortfolio = portfolio("p-sgd", "SGD", marketValue = "37000", irr = "0.05")
+        // Its value was stored in dollars: converted again, it is not the 51,199.10 the holdings come to.
         val usdPortfolio = portfolio("p-usd", "USD", marketValue = "40000", irr = "0.10")
-        // Aggregated total already in SGD: 37000 + 40000 * 1.28
-        val positions = positions(sgdPortfolio, "SGD", totalMarketValue = "88200")
+        val portfolios = arrayOf(sgdPortfolio to "37000", usdPortfolio to "51199.10")
+        val positions = positions(sgdPortfolio, "SGD", totalMarketValue = "88199.10", *shares(*portfolios))
         stubAggregated(listOf(sgdPortfolio, usdPortfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
@@ -727,14 +730,14 @@ class NetWorthServiceTest {
         val result = netWorthService.calculate(listOf(sgdPortfolio, usdPortfolio), asAt, "SGD")
 
         assertThat(result.portfolioCount).isEqualTo(2)
-        assertThat(result.totalValue).isEqualByComparingTo("88200")
+        assertThat(result.totalValue).isEqualByComparingTo("88199.10")
         val rows = result.portfolios.associateBy { it.id }
         assertThat(rows["p-sgd"]!!.code).isEqualTo("P-SGD")
         assertThat(rows["p-sgd"]!!.name).isEqualTo("Portfolio p-sgd")
         assertThat(rows["p-sgd"]!!.value).isEqualByComparingTo("37000.00")
         assertThat(rows["p-sgd"]!!.percentage).isEqualByComparingTo("41.95")
         assertThat(rows["p-sgd"]!!.irr).isEqualByComparingTo("0.05")
-        assertThat(rows["p-usd"]!!.value).isEqualByComparingTo("51200.00")
+        assertThat(rows["p-usd"]!!.value).isEqualByComparingTo("51199.10")
         assertThat(rows["p-usd"]!!.percentage).isEqualByComparingTo("58.05")
         assertThat(rows["p-usd"]!!.irr).isEqualByComparingTo("0.10")
         val captor = argumentCaptor<FxRequest>()
@@ -748,7 +751,8 @@ class NetWorthServiceTest {
         val usdPortfolio = portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
         val unvalued = portfolio("p-new", "SGD", marketValue = "0")
         val portfolios = listOf(sgdPortfolio, usdPortfolio, unvalued)
-        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200"), "SGD")
+        val shares = shares(sgdPortfolio to "37000", usdPortfolio to "51200")
+        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200", *shares), "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
 
@@ -765,7 +769,8 @@ class NetWorthServiceTest {
         val usdPortfolio = portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
         val unvalued = portfolio("p-new", "SGD", marketValue = "0")
         val portfolios = listOf(sgdPortfolio, usdPortfolio, unvalued)
-        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200"), "SGD")
+        val shares = shares(sgdPortfolio to "37000", usdPortfolio to "51200")
+        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200", *shares), "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
 
@@ -800,7 +805,8 @@ class NetWorthServiceTest {
     fun `should keep total value equal to the sum of its rounded components`() {
         // money(0.005) + money(0.005) = 0.02, but money(0.005 + 0.005) = 0.01.
         val portfolio = portfolio("p1", "SGD", marketValue = "0.01")
-        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "0.005"), "SGD")
+        val share = shares(portfolio to "0.005")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "0.005", *share), "SGD")
         whenever(assetConfigClient.findAll())
             .thenReturn(listOf(config("cpf", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("0.005")))))
 
@@ -841,6 +847,17 @@ class NetWorthServiceTest {
             moneyValues[Position.In.PORTFOLIO] =
                 MoneyValues(Currency(currencyCode)).apply { this.marketValue = BigDecimal(marketValue) }
         }
+
+    /** One holding for each portfolio, all of it that portfolio's. */
+    private fun shares(vararg values: Pair<Portfolio, String>): Array<Position> =
+        values
+            .map { (portfolio, value) ->
+                position(TestHelpers.createTestAsset("only-${portfolio.id}"), portfolio, "SGD", value).apply {
+                    quantityValues = QuantityValues(purchased = BigDecimal.TEN)
+                    portfolioBreakdown =
+                        listOf(PortfolioBreakdown(portfolio.id, portfolio.code, portfolio.name, BigDecimal.TEN))
+                }
+            }.toTypedArray()
 
     private fun positions(
         portfolio: Portfolio,

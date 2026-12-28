@@ -1,6 +1,9 @@
 package com.beancounter.position.proof
 
+import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.FxRequest
+import com.beancounter.common.contracts.PriceAsset
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.AccountingType
 import com.beancounter.common.model.Asset
@@ -91,6 +94,39 @@ class PortfoliosEngineTest {
         assertThat(served.usdToSgd("2020-03-05")).isEqualByComparingTo("1.3")
         assertThat(served.usdToSgd("2020-04-01")).isEqualByComparingTo("1.4")
         assertThat(served.usdToSgd(DateUtils.TODAY)).isEqualByComparingTo("1.4")
+    }
+
+    @Test
+    fun `should serve closes on today's share basis, with what a share has since become`() {
+        val served = ServedHistory()
+        served.history =
+            BcJson.objectMapper.readTree(
+                """{"asAt":"2020-04-01","portfolios":[{"id":"P1"}],
+                  "series":[{"date":"2020-03-02","prices":{"AAA":"50"}},{"date":"2020-03-20","prices":{"AAA":"6"}}],
+                  "served":{"trns":{"P1":${BcJson.objectMapper.writeValueAsString(
+                    TrnResponse(listOf(buy(first, share)))
+                )}}}}"""
+            )
+
+        val prices =
+            served.prices.getBulkPrices(
+                BulkPriceRequest(
+                    dates = listOf("2020-03-02", "2020-03-20"),
+                    assets = listOf(PriceAsset(share)),
+                    splits = mapOf(share.id to listOf(SplitEvent(LocalDate.parse("2020-03-20"), BigDecimal.TEN)))
+                ),
+                "token"
+            )
+
+        val closes =
+            prices.data.mapValues {
+                it.value
+                    .single()
+                    .close
+                    .toInt()
+            }
+        assertThat(closes).isEqualTo(mapOf("2020-03-02" to 5, "2020-03-20" to 6))
+        assertThat(prices.splitFactors.getValue("2020-03-02").getValue(share.id)).isEqualByComparingTo("10")
     }
 
     private fun ServedHistory.usdToSgd(date: String): BigDecimal =

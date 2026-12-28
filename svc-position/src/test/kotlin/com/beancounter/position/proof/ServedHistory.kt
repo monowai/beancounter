@@ -42,6 +42,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.LocalDate
 
 /** The clients svc-position reads bc-data through, answering from one history and what bc-data served for it. */
@@ -110,18 +111,39 @@ class ServedHistory {
         )
     }
 
-    /** A date the history gives no prices for has the last ones before it, as bc-data does. */
+    /**
+     * A date the history gives no prices for has the last ones before it, as bc-data does. Its closes are
+     * on today's share basis, with what a share held on each date has since become.
+     */
     private fun charted(request: BulkPriceRequest): BulkPriceResponse {
-        val assets = servedAssets()
+        val assets = request.assets.map { servedAssets().getValue(it.assetId) }
+        val factors =
+            request.dates.associateWith { date ->
+                assets.associate { it.id to request.splitsAfter(date, it.id) }
+            }
         return BulkPriceResponse(
             request.dates.associateWith { date ->
-                val prices = lastOn(date)?.get("prices")
-                request.assets.map { assets.getValue(it.assetId) }.mapNotNull { asset ->
-                    priceOf(asset, prices)?.let { MarketData(asset, LocalDate.parse(date), it) }
+                val point = lastOn(date)
+                assets.mapNotNull { asset ->
+                    priceOf(asset, point?.get("prices"))?.let { traded ->
+                        val basis = request.splitsAfter(point?.get("date")?.asString() ?: date, asset.id)
+                        MarketData(asset, LocalDate.parse(date), traded.divide(basis, MathContext.DECIMAL128))
+                    }
                 }
-            }
+            },
+            factors
         )
     }
+
+    /** What one share of the asset held on [date] has become since. */
+    private fun BulkPriceRequest.splitsAfter(
+        date: String,
+        assetId: String
+    ): BigDecimal =
+        splits[assetId]
+            .orEmpty()
+            .filter { it.date > LocalDate.parse(date) }
+            .fold(BigDecimal.ONE) { shares, split -> shares * split.factor }
 
     private fun chartedRates(request: BulkFxRequest): BulkFxResponse =
         BulkFxResponse(

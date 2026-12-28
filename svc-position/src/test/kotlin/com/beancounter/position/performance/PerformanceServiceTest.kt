@@ -153,11 +153,11 @@ class PerformanceServiceTest {
     }
 
     @Test
-    fun `INCOME, EXPENSE and DEDUCTION are external cash flows on cash but not on a holding`() {
+    fun `should take a cost recorded on cash as money out, but not interest on it nor anything on a holding`() {
         assertThat(isExternal(TrnType.DEPOSIT)).isTrue()
         assertThat(isExternal(TrnType.WITHDRAWAL)).isTrue()
         listOf(TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION).forEach {
-            assertThat(isExternal(it, usdCashBalance)).describedAs("$it").isTrue()
+            assertThat(isExternal(it, usdCashBalance)).describedAs("$it").isEqualTo(it != TrnType.INCOME)
             assertThat(isExternal(it)).describedAs("$it").isFalse()
         }
     }

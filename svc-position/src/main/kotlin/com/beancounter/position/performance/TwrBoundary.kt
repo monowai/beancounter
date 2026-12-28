@@ -35,9 +35,10 @@ class TwrBoundary {
 
     /**
      * Money entering or leaving the portfolio from outside, which breaks a TWR sub-period. BUY and
-     * SELL are internal (cash <-> equity) and don't. Income, an expense or a deduction is one when
-     * it is recorded on cash (a salary, a tax), or on an asset TWR leaves out and settled in cash it
-     * measures. On an asset it measures, it is what that asset earned or cost: return.
+     * SELL are internal (cash <-> equity) and don't. An expense or a deduction recorded on cash (a tax)
+     * is one, and so is income or a cost of an asset TWR leaves out, settled in cash it measures. What an
+     * asset it measures earned or cost is return, and so is the interest on cash (GIPS 2020 glossary,
+     * total return): a salary is a DEPOSIT.
      * Currency bought with no account named to pay for it was paid for from outside.
      */
     fun isExternalCashFlow(trn: Trn): Boolean =
@@ -45,7 +46,10 @@ class TwrBoundary {
             TrnType.DEPOSIT, TrnType.WITHDRAWAL -> {
                 true
             }
-            TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION -> {
+            TrnType.INCOME -> {
+                isExcludedCashLeg(trn)
+            }
+            TrnType.EXPENSE, TrnType.DEDUCTION -> {
                 cashUtils.isCash(trn.asset) || isExcludedCashLeg(trn)
             }
             TrnType.FX_BUY -> {

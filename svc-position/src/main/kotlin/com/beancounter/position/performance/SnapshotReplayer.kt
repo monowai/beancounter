@@ -129,7 +129,7 @@ private class SnapshotReplay(
             val amount = accumulateFlow(trn)
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
-            // What an asset growth leaves out pays, or income recorded on cash, is money in from outside.
+            // What an asset growth leaves out pays is money in from outside.
             val isEarned = !boundary.isExcluded(trn.asset) && !boundary.isExternalCashFlow(trn)
             if (trn.trnType in earnings && isEarned) {
                 cumulativeDividends = cumulativeDividends plusKnown trn.signedAmountIn(portfolio)

@@ -290,11 +290,11 @@ class PerformancePrivateAssetTest {
     }
 
     @Test
-    fun `should keep a salary and a tax on cash as money in and out`() {
+    fun `should count interest on cash as return, and a tax on it as money out`() {
         givenTrns(
             deposit(today.minusMonths(6), "1000"),
             deposit(today.minusMonths(1), "300").copy(trnType = TrnType.INCOME, cashAsset = usdCashBalance),
-            deposit(today.minusMonths(1), "100").copy(trnType = TrnType.DEDUCTION, cashAsset = usdCashBalance)
+            deposit(today.minusDays(9), "130").copy(trnType = TrnType.DEDUCTION, cashAsset = usdCashBalance)
         )
 
         val last =
@@ -303,9 +303,10 @@ class PerformancePrivateAssetTest {
                 .data.series
                 .last()
 
-        assertThat(last.marketValue).isEqualByComparingTo("1200")
-        assertThat(last.netContributions).isEqualByComparingTo("1200")
-        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+        assertThat(last.marketValue).isEqualByComparingTo("1170")
+        assertThat(last.netContributions).isEqualByComparingTo("870")
+        assertThat(last.cumulativeDividends).isEqualByComparingTo("300")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0.3")
     }
 
     /** An [amount] of income or cost recorded on [asset] a month ago, through [cashAsset] if any. */

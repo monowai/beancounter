@@ -1,5 +1,6 @@
 package com.beancounter.common
 
+import com.beancounter.common.utils.MathUtils
 import com.beancounter.common.utils.MathUtils.Companion.add
 import com.beancounter.common.utils.MathUtils.Companion.divide
 import com.beancounter.common.utils.MathUtils.Companion.getMathContext
@@ -9,6 +10,7 @@ import com.beancounter.common.utils.MathUtils.Companion.parse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.math.MathContext
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -175,5 +177,15 @@ internal class MathUtilsTest {
         assertThat(hasValidRate(BigDecimal.TEN)).isTrue
         assertThat(hasValidRate(BigDecimal.ZERO)).isFalse
         assertThat(hasValidRate(BigDecimal("0.00"))).isFalse
+    }
+
+    @Test
+    fun `toMoney should round up half a cent that a share of a cost left a hair short`() {
+        val third = BigDecimal("1.005").divide(BigDecimal(3), MathContext.DECIMAL128)
+
+        assertThat(MathUtils.toMoney(third.multiply(BigDecimal(3)))).isEqualByComparingTo("1.01")
+        assertThat(MathUtils.toMoney(BigDecimal(2).divide(BigDecimal(3), MathContext.DECIMAL128).multiply(BigDecimal("0.0075"))))
+            .isEqualByComparingTo("0.01")
+        assertThat(MathUtils.toMoney(BigDecimal("1.004999"))).isEqualByComparingTo("1.00")
     }
 }

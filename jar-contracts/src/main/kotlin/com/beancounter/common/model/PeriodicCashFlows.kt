@@ -1,7 +1,42 @@
 package com.beancounter.common.model
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.LocalDate
+
+/**
+ * What this trn returned from the holding to its investor, in trade currency: negative when it
+ * paid money in. It is the trade amount, which cost and gains use too, signed by type. A
+ * dividend, income or expense keeps the sign it was recorded with, so a reversal counts against
+ * the original.
+ */
+private val Trn.returned: BigDecimal
+    get() =
+        when (trnType) {
+            TrnType.SPLIT, TrnType.BALANCE, TrnType.IGNORE -> BigDecimal.ZERO
+            else -> if (tradeAmount.signum() == 0) cashInTradeCurrency else signedTradeAmount
+        }
+
+private val Trn.signedTradeAmount: BigDecimal
+    get() =
+        when (trnType) {
+            TrnType.SELL, TrnType.REDUCE, TrnType.WITHDRAWAL -> tradeAmount.abs()
+            TrnType.DIVI, TrnType.INCOME -> tradeAmount
+            TrnType.EXPENSE, TrnType.COST_ADJUST -> tradeAmount.negate()
+            else -> tradeAmount.abs().negate()
+        }
+
+/**
+ * The signed cash amount, which is in the currency the trade settled in, taken to trade currency.
+ * It stands in for a trade amount that was never recorded. Zero when there is no rate to take it.
+ */
+private val Trn.cashInTradeCurrency: BigDecimal
+    get() =
+        when {
+            (cashCurrency ?: tradeCurrency).code == tradeCurrency.code -> cashAmount
+            tradeCashRate.signum() != 0 -> cashAmount.divide(tradeCashRate, MathContext.DECIMAL64)
+            else -> BigDecimal.ZERO
+        }
 
 /**
  * Manage cash flows from transactions and positions.
@@ -19,12 +54,7 @@ class PeriodicCashFlows {
             if (firstTransactionDate == null) {
                 firstTransactionDate = it.tradeDate
             }
-            val amount =
-                if (it.cashAmount.compareTo(BigDecimal.ZERO) != 0) {
-                    it.cashAmount.toDouble()
-                } else {
-                    BigDecimal.ZERO.minus(it.tradeAmount).toDouble()
-                }
+            val amount = it.returned.toDouble()
             if (amount != 0.0) {
                 // Dated when the cost was paid: an ADD's cost date can precede its trade date.
                 cashFlows.add(

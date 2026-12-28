@@ -4,6 +4,8 @@ import com.beancounter.common.utils.AssetUtils
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -53,5 +55,77 @@ class PeriodicCashFlowsTest {
 
         assertThat(json).contains("\"costDate\":\"2016-11-18\"")
         assertThat(objectMapper.readValue(json, Trn::class.java).costDate).isEqualTo(heldSince)
+    }
+
+    private fun flowOf(
+        trnType: TrnType,
+        tradeAmount: String,
+        cashAmount: String = "0"
+    ) = PeriodicCashFlows()
+        .apply {
+            add(
+                Trn(
+                    trnType = trnType,
+                    asset = asset,
+                    quantity = BigDecimal.TEN,
+                    tradeDate = recordDate,
+                    tradeAmount = BigDecimal(tradeAmount),
+                    tradeCurrency = Currency("USD"),
+                    cashCurrency = Currency("SGD"),
+                    cashAmount = BigDecimal(cashAmount)
+                )
+            )
+        }.cashFlows
+        .singleOrNull()
+        ?.amount
+
+    @ParameterizedTest
+    @EnumSource(TrnType::class, names = ["BUY", "ADD", "EXPENSE", "DEDUCTION", "DEPOSIT"])
+    fun `should take money paid into the holding as an outflow`(trnType: TrnType) {
+        assertThat(flowOf(trnType, "10000")).isEqualTo(-10000.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(TrnType::class, names = ["SELL", "REDUCE", "DIVI", "INCOME", "WITHDRAWAL"])
+    fun `should take money the holding returned as an inflow, with or without a cash amount`(trnType: TrnType) {
+        assertThat(flowOf(trnType, "10000")).isEqualTo(10000.0)
+        assertThat(flowOf(trnType, "10000", "13500")).isEqualTo(10000.0)
+    }
+
+    @Test
+    fun `should record a purchase settled in another currency at its trade currency amount`() {
+        assertThat(flowOf(TrnType.BUY, "10000", "-13500")).isEqualTo(-10000.0)
+    }
+
+    @Test
+    fun `should keep a reversed dividend as money paid back`() {
+        assertThat(flowOf(TrnType.DIVI, "-25")).isEqualTo(-25.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(TrnType::class, names = ["SPLIT", "BALANCE", "IGNORE"])
+    fun `should record nothing for a trn that moves no money`(trnType: TrnType) {
+        assertThat(flowOf(trnType, "10000")).isNull()
+    }
+
+    @Test
+    fun `should convert a lone cash amount to trade currency, and record nothing without a rate`() {
+        val cashOnly =
+            add(null).copy(
+                trnType = TrnType.BUY,
+                tradeAmount = BigDecimal.ZERO,
+                tradeCurrency = Currency("USD"),
+                cashCurrency = Currency("SGD"),
+                cashAmount = BigDecimal("-13400")
+            )
+
+        assertThat(PeriodicCashFlows().apply { add(cashOnly) }.cashFlows).isEmpty()
+        assertThat(
+            PeriodicCashFlows()
+                .apply { add(cashOnly.copy(tradeCashRate = BigDecimal("1.34"))) }
+                .cashFlows
+                .single()
+                .amount
+        ).isEqualTo(-10000.0)
     }
 }

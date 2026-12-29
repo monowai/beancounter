@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.assets.admin
 
+import com.beancounter.marketdata.assets.accountnumber.AssetAccountNumberRepository
 import com.beancounter.marketdata.assets.privateasset.PrivateAssetConfigRepository
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.classification.AssetClassificationRepository
@@ -25,6 +26,7 @@ class AssetCascadeDeleter(
     private val assetFundamentalsRepository: AssetFundamentalsRepository,
     private val assetHoldingRepository: AssetHoldingRepository,
     private val privateAssetConfigRepository: PrivateAssetConfigRepository,
+    private val assetAccountNumberRepository: AssetAccountNumberRepository,
     private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository,
     private val watchlistItemRepository: WatchlistItemRepository,
     private val watchlistAlertRepository: WatchlistAlertRepository
@@ -44,5 +46,6 @@ class AssetCascadeDeleter(
         watchlistAlertRepository.deleteByAssetId(assetId)
         watchlistItemRepository.deleteByAssetId(assetId)
         privateAssetConfigRepository.deleteById(assetId)
+        assetAccountNumberRepository.deleteById(assetId)
     }
 }

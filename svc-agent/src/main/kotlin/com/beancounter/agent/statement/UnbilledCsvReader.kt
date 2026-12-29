@@ -34,7 +34,7 @@ class UnbilledCsvReader(
                 val charge = charges.of(row)
                 if (date == null && charge == null) return@mapNotNull null
                 if (charge?.credit == true && columns.isPayment(row)) return@mapNotNull null
-                columns.cardNumber.of(row)?.let(StatementScrubber::lastFour) to
+                columns.cardNumber.of(row)?.let(AccountNumbers::lastFour) to
                     line(columns, row, date, charge)
             }
         if (dated.none { (_, line) -> line.date != null && line.amount != null }) {

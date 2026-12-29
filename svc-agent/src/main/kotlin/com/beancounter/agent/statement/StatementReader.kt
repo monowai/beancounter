@@ -114,7 +114,7 @@ class StatementReader(
         )
     }
 
-    private fun lastFour(card: CardReply): String? = card.cardNumber?.let(StatementScrubber::lastFour)
+    private fun lastFour(card: CardReply): String? = card.cardNumber?.let(AccountNumbers::lastFour)
 
     private fun line(
         line: LineReply,

@@ -9,7 +9,7 @@ private fun shown(field: String?): String? = field?.trim()?.ifEmpty { null }
 
 /**
  * Turns a bank account statement into a [BankStatementProposal]. The model copies what is
- * printed; whole dates, the masked account number, which way each line moved the balance and
+ * printed; whole dates, the account's number, which way each line moved the balance and
  * the check against the closing balance are worked out here. Stateless: it keeps neither the
  * statement nor the reply, and logs neither.
  */
@@ -36,7 +36,7 @@ class BankStatementReader(
         return BankStatementProposal(
             issuer = shown(pages.firstNotNullOfOrNull { it.issuer }),
             statementDate = statementDate,
-            accounts = accounts.map { account(it, statementDate) }
+            accounts = accounts.map { account(it, statementDate, document.printedNumbers) }
         )
     }
 
@@ -100,7 +100,8 @@ class BankStatementReader(
 
     private fun account(
         account: AccountReply,
-        statementDate: LocalDate?
+        statementDate: LocalDate?,
+        printedNumbers: List<String>?
     ): BankAccount {
         val dates = StatementDates.all(account.lines.map { it.date }, statementDate)
         val printed = account.lines.mapIndexed { i, line -> line(line, dates[i]) }
@@ -110,6 +111,7 @@ class BankStatementReader(
         val lines = BalanceDirections.of(if (newestFirst) printed.asReversed() else printed, opening)
         return BankAccount(
             lastFour = lastFour(account),
+            accountNumber = account.accountNumber?.let { AccountNumbers.wholeOf(it, printedNumbers) },
             currency = account.currency,
             openingBalance = opening,
             closingBalance = account.closingBalance?.let(::balance),
@@ -137,7 +139,7 @@ class BankStatementReader(
     /** What tells the account from another: its last four digits, or a shorter number as printed. */
     private fun number(account: AccountReply): String? = lastFour(account) ?: account.accountNumber
 
-    private fun lastFour(account: AccountReply): String? = account.accountNumber?.let(StatementScrubber::lastFour)
+    private fun lastFour(account: AccountReply): String? = account.accountNumber?.let(AccountNumbers::lastFour)
 
     private fun balance(printed: String): BigDecimal? = PrintedBalance.of(printed, PrintedBalance.OVERDRAWN_MARKS)
 

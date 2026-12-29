@@ -611,7 +611,8 @@ class PayslipSettleTest {
     private inner class Shared(
         name: String,
         val payDate: LocalDate,
-        accessLevel: ShareAccessLevel = ShareAccessLevel.VIEW
+        accessLevel: ShareAccessLevel = ShareAccessLevel.VIEW,
+        linked: Boolean = false
     ) {
         private val funded = funded(name)
         val payee: Payee = funded.first
@@ -622,6 +623,7 @@ class PayslipSettleTest {
         val salary: Trn get() = payee.legs(TrnStatus.SETTLED).single { it.trnType == TrnType.DEPOSIT }
 
         init {
+            if (linked) sweep(payDate).forEach { trnRepository.save(it.apply { settlesTrnId = salary.id }) }
             portfolioShareRepository.save(
                 PortfolioShare(
                     portfolio = payee.portfolio,
@@ -699,6 +701,27 @@ class PayslipSettleTest {
         shared.assertUntouched()
 
         call(delete(path(shared.payslip)), shared.viewer.token, status().isNotFound)
+        shared.assertUntouched()
+    }
+
+    @Test
+    fun `should leave a swept salary settled for the same sharer when its cash legs name it`() {
+        val shared = Shared("pst-full-linked", paid.minusDays(12), ShareAccessLevel.FULL, linked = true)
+
+        call(
+            patch("/trns/${shared.salary.id}/status"),
+            shared.viewer.token,
+            status().isForbidden,
+            TrnStatusUpdateRequest(TrnStatus.PROPOSED)
+        )
+        shared.assertUntouched()
+
+        call(
+            post("/trns/portfolio/${shared.payee.portfolio.id}/unsettle"),
+            shared.viewer.token,
+            status().isForbidden,
+            SettleTransactionsRequest(listOf(shared.salary.id))
+        )
         shared.assertUntouched()
     }
 

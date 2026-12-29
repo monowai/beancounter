@@ -229,14 +229,15 @@ class CashAutoSettleService(
      * status changes or it is deleted). They do while the pair was posted for it where it is now, and
      * each portfolio a leg is in has the same owner. A trade that moves to
      * another portfolio, is to be paid by another one, or is edited to one that posts no cash, does
-     * not take them along.
+     * not take them along. Nor does one whose type posts none (see [removeSiblings]).
      */
     fun follow(
         legs: List<Trn>,
         trade: Trn,
         after: Trn
     ): Boolean =
-        legs.arePostedFor(trade) &&
+        autoSettles(trade.trnType) &&
+            legs.arePostedFor(trade) &&
             legs.all { fundingPortfolios.find(it.portfolio.id, trade.portfolio.owner) != null } &&
             (
                 after === trade ||

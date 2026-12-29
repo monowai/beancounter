@@ -52,6 +52,8 @@ class AssetService(
         }
 
     fun enrich(asset: Asset): Asset {
+        // A user's own asset is what they entered. No provider knows more of it, and to build it again loses that.
+        if (asset.systemUser != null) return asset
         val enricher = enrichmentFactory.getEnricher(asset.market)
         if (enricher.canEnrich(asset)) {
             val enriched =

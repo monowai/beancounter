@@ -72,7 +72,8 @@ data class TrnPayload(
                 modelId = dto.modelId,
                 subAccounts = dto.subAccounts,
                 contribution = dto.contribution,
-                createdBy = dto.createdBy
+                createdBy = dto.createdBy,
+                cashPortfolioId = dto.cashPortfolioId
             )
         }
 

@@ -66,6 +66,9 @@ class TrnFxDefaultTests {
     private lateinit var brokerSettlementAccountRepository:
         com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 
+    @MockitoBean
+    private lateinit var fundingPortfolios: com.beancounter.marketdata.portfolio.FundingPortfolios
+
     @Autowired
     private lateinit var trnInputMapper: TrnInputMapper
 

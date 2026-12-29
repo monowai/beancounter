@@ -23,8 +23,9 @@ import java.math.BigDecimal
  * cash-impacting trade is saved against a portfolio that points (directly or
  * via its owner's default) at a funding portfolio.
  *
- * Resolution: trade.portfolio.cashPortfolioId overrides
- * owner.cashPortfolioId. null on both disables auto-settle.
+ * Resolution: trade.cashPortfolioId, which the person chose for that trade, overrides
+ * trade.portfolio.cashPortfolioId, which overrides owner.cashPortfolioId. null on all disables
+ * auto-settle.
  *
  * Direction:
  *   debit  types (BUY / EXPENSE / FX_BUY)   — W from master,        D into trade.portfolio
@@ -136,7 +137,7 @@ class CashAutoSettleService(
                 // in sync — a PROPOSED trade carries PROPOSED cash legs (no settled
                 // cash impact), a SETTLED trade carries SETTLED legs.
                 status = trade.status,
-                comments = "Auto-settle for ${trade.trnType} ${trade.asset.code}",
+                comments = legDescription(trade),
                 callerRef = autoCallerRef(groupBatch),
                 tradeCashRate = BigDecimal.ONE
             )
@@ -226,7 +227,7 @@ class CashAutoSettleService(
      */
     private fun fundingPortfolioId(trade: Trn): String? {
         val portfolio = trade.portfolio
-        val masterId = portfolio.cashPortfolioId ?: portfolio.owner.cashPortfolioId
+        val masterId = trade.cashPortfolioId ?: portfolio.cashPortfolioId ?: portfolio.owner.cashPortfolioId
         return masterId.takeIf { trade.trnType in triggerTypes && it != portfolio.id }
     }
 
@@ -259,7 +260,7 @@ class CashAutoSettleService(
     companion object {
         const val AUTO_PROVIDER = "BC-AUTO"
 
-        private val triggerTypes =
+        internal val triggerTypes =
             setOf(
                 TrnType.BUY,
                 TrnType.SELL,
@@ -285,3 +286,27 @@ data class AutoSettleResult(
     /** Every cash leg the re-sync wrote or removed. */
     val cashLegs: List<Trn> get() = replaced + transactions
 }
+
+/**
+ * What the cash legs of [trade] say. The comment of an expense or income is what the person said it
+ * was for; that of any other trade is a note, which does not name it.
+ */
+private fun legDescription(trade: Trn): String =
+    trade.comments?.takeIf { trade.trnType in describedTypes && it.isNotBlank() }
+        ?: "Auto-settle for ${trade.trnType} ${trade.asset.displayCode}"
+
+private val describedTypes = setOf(TrnType.EXPENSE, TrnType.INCOME)
+
+/**
+ * The portfolio chosen to pay for [trade] once it is in portfolio [to]. One that pays for itself
+ * still does. A portfolio pays only for trades of its owner.
+ */
+internal fun payerIn(
+    to: Portfolio,
+    trade: Trn
+): String? =
+    when {
+        to.owner.id != trade.portfolio.owner.id -> null
+        trade.cashPortfolioId == trade.portfolio.id -> to.id
+        else -> trade.cashPortfolioId
+    }

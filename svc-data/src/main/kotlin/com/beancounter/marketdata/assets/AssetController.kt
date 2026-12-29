@@ -47,9 +47,11 @@ import org.springframework.web.bind.annotation.RestController
     name = "Assets",
     description = "Asset management operations"
 )
+@Suppress("LongParameterList") // Spring constructor injection
 class AssetController(
     private val assetService: AssetService,
     private val assetFinder: AssetFinder,
+    private val assetAccessControl: AssetAccessControl,
     private val assetCategoryConfig: AssetCategoryConfig,
     private val assetSearchService: AssetSearchService,
     private val marketDataService: MarketDataService,
@@ -270,7 +272,11 @@ class AssetController(
     fun enrichAsset(
         @Parameter(description = "Unique identifier of the asset to enrich", example = "US:AAPL")
         @PathVariable assetId: String
-    ): AssetResponse = AssetResponse(assetService.enrich(assetFinder.find(assetId)))
+    ): AssetResponse {
+        val asset = assetFinder.find(assetId)
+        assetAccessControl.verifyPublicOrOwn(asset)
+        return AssetResponse(assetService.enrich(asset))
+    }
 
     @GetMapping(
         value = ["/market/{market}"],
@@ -298,7 +304,7 @@ class AssetController(
         @Parameter(description = "Market code to filter by", example = "INDEX")
         @PathVariable market: String
     ): AssetUpdateResponse {
-        val assets = assetFinder.findByMarketCode(market.uppercase())
+        val assets = assetFinder.findByMarketCode(market.uppercase()).filter(assetAccessControl::isPublicOrOwn)
         return AssetUpdateResponse(assets.associateBy { it.id })
     }
 
@@ -356,5 +362,8 @@ class AssetController(
                     "409 when the caller already has a private asset with the code."
         )
         @RequestBody assetRequest: AssetRequest
-    ): AssetUpdateResponse = assetService.handle(assetRequest)
+    ): AssetUpdateResponse {
+        assetRequest.data.values.forEach { assetAccessControl.verifyOwnerNamed(it.owner) }
+        return assetService.handle(assetRequest)
+    }
 }

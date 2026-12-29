@@ -61,6 +61,9 @@ class PortfolioMergeService(
                     ).movedCount
         }
 
+        // The cash legs it paid with moved too, so the target pays for those trades from now on.
+        if (source.owner.id == target.owner.id) trnRepository.replaceCashPortfolio(source.id, target.id)
+
         // Source is now empty; delete it (idempotent trn purge + portfolio delete).
         portfolioService.delete(source.id)
 

@@ -111,6 +111,12 @@ data class Trn(
     var status: TrnStatus = TrnStatus.SETTLED,
     @Column(name = "model_id", length = 36)
     var modelId: String? = null,
+    /**
+     * The portfolio whose cash pays for this trade, or receives its proceeds. It comes before
+     * [Portfolio.cashPortfolioId], also when it is the trade's own portfolio. Null leaves it to that.
+     */
+    @Column(name = "cash_portfolio_id")
+    var cashPortfolioId: String? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     var subAccounts: Map<String, BigDecimal>? = null,
     // A payslip's CPF legs only: whether its CPF was calculated or keyed. Null elsewhere.

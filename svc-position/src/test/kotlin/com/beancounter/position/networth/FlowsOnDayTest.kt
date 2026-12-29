@@ -139,6 +139,38 @@ class FlowsOnDayTest {
         assertFlows("0", "0", *restated, on(share, TrnType.BUY, "1000", before))
     }
 
+    @Test
+    fun `should not know the money moved when all that is held is left out of performance, on that day or before`() {
+        val plan = TestHelpers.createTestAsset("PLAN", "PRIVATE").apply { assetCategory = pension.assetCategory }
+        val leftOutBefore =
+            arrayOf(
+                on(plan, TrnType.BALANCE, "1000", before.minusDays(9)),
+                on(plan, TrnType.BALANCE, "1500", before)
+            )
+        val restated = arrayOf(on(pension, TrnType.BALANCE, "1000", before), on(pension, TrnType.BALANCE, "1500"))
+
+        assertThat(flows(*leftOutBefore, *restated)).isEqualTo(DayFlows(null, null))
+        assertFlows("100", "0", *leftOutBefore, *restated, onCash(TrnType.DEPOSIT, "100"))
+        assertFlows("0", "0", *leftOutBefore)
+    }
+
+    @Test
+    fun `should not know the side on which only units without a price moved, beside money on the other`() {
+        val held = on(share, TrnType.BUY, "1000", before)
+        val added = on(share, TrnType.ADD, "300")
+        val moved = { trns: List<Trn> -> flows(held, *trns.toTypedArray(), closes = mapOf(dollars to "1")) }
+
+        val beside = moved(listOf(added, onCash(TrnType.WITHDRAWAL, "30")))
+        assertThat(beside.inflow).isNull()
+        assertThat(beside.outflow).isEqualByComparingTo("-30")
+        val removed = moved(listOf(added.copy(trnType = TrnType.REDUCE), onCash(TrnType.DEPOSIT, "30")))
+        assertThat(removed.inflow).isEqualByComparingTo("30")
+        assertThat(removed.outflow).isNull()
+        val sameSide = moved(listOf(added, onCash(TrnType.DEPOSIT, "30")))
+        assertThat(sameSide.inflow).isEqualByComparingTo("30")
+        assertThat(sameSide.outflow).isEqualByComparingTo("0")
+    }
+
     private fun assertFlows(
         inflow: String,
         outflow: String,

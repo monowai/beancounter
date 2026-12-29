@@ -1,5 +1,6 @@
 package com.beancounter.common.model
 
+import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.sumKnown
 import java.math.BigDecimal
 
@@ -89,6 +90,17 @@ fun KnownPart<Position>.withKnownChange(view: Position.In): KnownPart<Position> 
 /** Whether this holds anything: one stated at zero, or sold out of, is no more than history. */
 fun Position.isHeldIn(view: Position.In): Boolean =
     quantityValues.hasPosition() || moneyValues[view]?.marketValue?.signum() != 0
+
+/** Whether nothing was ever held or paid here, as when all it has is a balance of nothing: it tells nothing. */
+fun Position.isBlankIn(view: Position.In): Boolean {
+    val values = getMoneyValues(view)
+    val money = values.run { listOf(purchases, sales, dividends, expenses, realisedGain) }
+    return !isHeldIn(view) && money.all { it?.signum() == 0 }
+}
+
+/** Whether this holds anything at a cost that is known: performance leaves out the others. */
+fun Position.isMeasuredIn(view: Position.In): Boolean =
+    isHeldIn(view) && (CashUtils().isCash(asset) || moneyValues[view]?.isPaidInKnown() == true)
 
 /** The ids of the assets held: what is kept outside these positions of any other asset is not in them yet. */
 fun Positions.heldAssetIds(view: Position.In): Set<String> =

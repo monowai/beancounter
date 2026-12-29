@@ -62,7 +62,7 @@ class LastDayTest {
                 emptyMap()
             )
 
-        assertThat(day.flowsOnDay).isEqualTo(DayFlows(BigDecimal("40000"), BigDecimal.ZERO))
+        assertThat(day.flowsOnDay).isEqualTo(DayFlows(BigDecimal("40000"), null))
         assertThat(day.getOrThrow(share).isChangeLeftOut).isTrue()
         assertThat(day.total.leftOut).containsExactly(LeftOut.of(share, LeftOut.Reason.NO_CHANGE))
     }

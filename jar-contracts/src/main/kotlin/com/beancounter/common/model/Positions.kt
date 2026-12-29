@@ -89,7 +89,12 @@ class Positions(
     val flowsOnDay: DayFlows
         get() {
             val unsaid = crossings.filter { it.isUnsaid }.map { it.asset.id }.toSet()
-            return DayFlows.of(crossings) { heldAssetIds(Position.In.PORTFOLIO).any { it !in unsaid } }
+            return DayFlows.of(crossings) {
+                positions.values.any {
+                    it.asset.id !in unsaid &&
+                        it.isMeasuredIn(Position.In.PORTFOLIO)
+                }
+            }
         }
 
     /**

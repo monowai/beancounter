@@ -393,6 +393,21 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
+    fun `should not draw a chart differently for an entry that is ignored`() {
+        val bought = trade(TrnType.BUY, today.minusMonths(3), quantity = "10", price = "20")
+        val ignored = trade(TrnType.IGNORE, today.minusMonths(5), quantity = "7", price = "20")
+        givenPrices { "20" }
+
+        val charts =
+            listOf(arrayOf(bought), arrayOf(ignored, bought)).map {
+                givenTrns(*it)
+                performanceService.calculate(portfolio, 12).data
+            }
+
+        assertThat(charts.last()).isEqualTo(charts.first())
+    }
+
+    @Test
     fun `should keep the realised gain when sale proceeds settle outside the portfolio`() {
         val sold = today.minusMonths(2)
         givenTrns(

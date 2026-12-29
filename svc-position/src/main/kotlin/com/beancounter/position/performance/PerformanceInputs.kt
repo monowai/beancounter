@@ -19,6 +19,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.TradeDayRates
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
@@ -53,8 +54,7 @@ class PerformanceInputs(
                 .data
                 .toTrns()
                 .filter { it.status == TrnStatus.SETTLED }
-                .sortedBy { it.tradeDate }
-        return tradeDayRates.restate(trns, portfolio)
+        return tradeDayRates.restate(AccumulationOrder.counted(trns), portfolio)
     }
 
     /**

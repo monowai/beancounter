@@ -17,6 +17,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
@@ -72,7 +73,7 @@ internal fun valued(
         )
     val accumulator = Accumulator(TrnBehaviourFactory(behaviours))
     val edge = EdgeCrossings(accumulator)
-    trns.forEach { edge.record(it, positions) }
+    AccumulationOrder.of(trns).forEach { edge.record(it, positions) }
     return valuation(closes, rates).value(positions, listOf(mock()))
 }
 

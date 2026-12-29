@@ -17,13 +17,20 @@ import com.beancounter.common.model.TrnType
  */
 object AccumulationOrder {
     fun of(stored: List<Trn>): List<Trn> {
-        val trns = stored.sortedWith(TrnType.inTradeOrder)
+        val trns = counted(stored)
         val moved = moved(trns)
         if (moved.isEmpty()) return trns
         val following = moved.entries.groupBy({ it.value }, { trns[it.key] })
         return trns.flatMapIndexed { index, trn ->
             if (index in moved) emptyList() else listOf(trn) + following[index].orEmpty()
         }
+    }
+
+    /**
+     * [stored] in trade order, without the entries to ignore: they change nothing.
+     */
+    fun counted(stored: List<Trn>): List<Trn> {
+        return stored.filter { it.trnType != TrnType.IGNORE }.sortedWith(TrnType.inTradeOrder)
     }
 
     // The index of the ADD each moved dividend follows, by the dividend's index.

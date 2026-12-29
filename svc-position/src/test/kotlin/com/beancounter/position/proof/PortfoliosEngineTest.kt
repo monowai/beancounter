@@ -138,7 +138,7 @@ class PortfoliosEngineTest {
 
     @Test
     fun `should say which view failed and still answer the others`() {
-        val answer = answer(firstTrns = listOf(buy(first, share).copy(trnType = TrnType.IGNORE)))
+        val answer = answer(firstTrns = listOf(buy(first, share).copy(trnType = TrnType.SELL, broker = null)))
 
         assertThat(answer["portfolios"]["P1"]["error"].asString()).isNotBlank()
         assertThat(answer["portfolios"]["P2"].marketValue("AAA", "PORTFOLIO")).isEqualByComparingTo("1540")

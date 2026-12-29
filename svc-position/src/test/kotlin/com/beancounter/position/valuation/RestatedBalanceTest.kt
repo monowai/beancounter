@@ -242,6 +242,13 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should change nothing by an entry that is ignored`() {
+        val valued = valuedWith(stated("100000", 0), trn(TrnType.IGNORE, "500", 3))
+
+        assertThat(valued.pension).usingRecursiveComparison().isEqualTo(valuedWith(stated("100000", 0)).pension)
+    }
+
+    @Test
     fun `should take the units of a balance whose amount was not stated`() {
         val values = valuedWith(trn(TrnType.BALANCE, "0", 0, units = "100000")).pension
 

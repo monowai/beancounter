@@ -71,6 +71,7 @@ class KnownPartTest {
 
         val json = BcJson.objectMapper.valueToTree<tools.jackson.databind.JsonNode>(total)["leftOut"].toString()
 
-        assertThat(json).isEqualTo("""[{"assetId":"a1","code":"ACME","name":"Acme","reason":"NO_RATE"}]""")
+        assertThat(json)
+            .isEqualTo("""[{"assetId":"a1","code":"ACME","name":"Acme","reason":"NO_RATE","debt":false}]""")
     }
 }

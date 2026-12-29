@@ -95,12 +95,10 @@ internal class GrowthChain {
     /** Whether there is something now, or was before the day's money, that came into nothing without any. */
     private fun GrowthDay.cameFromNothing(value: BigDecimal?): Boolean {
         val wasEmpty =
-            if (lastKnown ==
-                null
-            ) {
-                valueBeforeFlow?.signum() == 0
-            } else {
-                lastKnown?.signum() == 0 && flowsSince.signum() == 0
+            when (lastKnown?.signum()) {
+                null -> valueBeforeFlow?.signum() == 0
+                0 -> flowsSince.signum() == 0
+                else -> false
             }
         val isPaidIn = (flow?.signum() ?: 0) > 0
         return wasEmpty &&
@@ -117,21 +115,14 @@ internal class GrowthChain {
     ): BigDecimal? {
         lastKnown = null
         flowsSince = BigDecimal.ZERO
-        if (hadStake && value?.signum() == 0 && !day.holdsUnits) return goOnFromNothing()
+        // What was owed is paid and nothing is left: growth is what it was when all was taken out.
+        val isSettled = hadStake && value?.signum() == 0 && !day.holdsUnits
         val isPaid = isPaidUnseen || day.flow == null || day.flow.signum() > 0
         isPaidUnseen = isPaid && value == null
-        isWaiting = !isPaid || value == null || value.signum() <= 0
+        isWaiting = !isSettled && (!isPaid || value == null || value.signum() <= 0)
         if (value == null || isWaiting) return null
         startFrom(value)
         return factor.takeIf { day.value != null }
-    }
-
-    /** What was owed is paid and nothing is left: growth is what it was when all was taken out. */
-    private fun goOnFromNothing(): BigDecimal? {
-        isWaiting = false
-        isPaidUnseen = false
-        startFrom(BigDecimal.ZERO)
-        return factor
     }
 
     /** An older price stands in on a day that money moved, but nothing starts with one. */

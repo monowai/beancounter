@@ -207,11 +207,16 @@ class UnknownFiguresTest {
     }
 
     @Test
-    fun `should know the interest on cash beside a holding without a price, but nothing from cash without any`() {
+    fun `should know the income of a holding without a price, and the interest on cash beside it`() {
         val account = cash("250")
-        val held = listOf(account, holding(missing, "5", "500"))
+        val share = holding(missing, "5", "500")
+        val held = listOf(account, share)
         val income = { valued(onAccount(account), holdings = held).totals.getValue(Position.In.PORTFOLIO).income }
 
+        assertThat(income()).isEqualByComparingTo("0")
+        share.moneyValues.values.forEach { it.dividends = BigDecimal("12") }
+        assertThat(income()).isEqualByComparingTo("12")
+        share.moneyValues.values.forEach { it.dividends = null }
         assertThat(income()).isNull()
         account.moneyValues.values.forEach { it.dividends = BigDecimal("30") }
         assertThat(income()).isEqualByComparingTo("30")
@@ -228,7 +233,9 @@ class UnknownFiguresTest {
 
         assertThat(total.marketValue).isEqualByComparingTo("250")
         assertThat(total.cash).isEqualByComparingTo("250")
-        assertThat(listOf(total.purchases, total.gain, total.gainOnDay, total.income)).containsOnlyNulls()
+        assertThat(listOf(total.purchases, total.gain, total.gainOnDay)).containsOnlyNulls()
+        // Nothing was earned, and that needs no price.
+        assertThat(total.income).isEqualByComparingTo("0")
     }
 
     @Test

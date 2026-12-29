@@ -23,6 +23,7 @@ import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
 import com.beancounter.position.valuation.gainOnDay
@@ -64,8 +65,9 @@ private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
 }
 
 /**
- * Interest on cash is known by itself, and so is that there was none when cash is all that is held. Beside
- * holdings that are left out, that there was none says nothing of them.
+ * What was earned, by what has no value too: it came at the rate of its own day, so it needs no price. That there
+ * was none is known of cash when it is all that is held. Beside holdings with an income that is not known, it says
+ * nothing of them.
  */
 private fun income(
     all: KnownPart<Position>,
@@ -73,11 +75,15 @@ private fun income(
     cash: KnownPart<Position>,
     dividends: (Position) -> BigDecimal?
 ): BigDecimal? {
-    val known = all.sumOfKnown(dividends)
+    val known =
+        all.parts
+            .mapNotNull(dividends)
+            .takeIf { it.isNotEmpty() }
+            ?.sumKnown()
     val isCashAlone = investments.isEmpty && cash.parts.all { dividends(it)?.signum() == 0 }
     return when {
         isCashAlone -> BigDecimal.ZERO
-        known?.signum() == 0 && investments.sumOfKnown(dividends) == null -> null
+        known?.signum() == 0 && investments.parts.all { dividends(it) == null } -> null
         else -> known
     }
 }

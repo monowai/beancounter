@@ -120,7 +120,8 @@ class PerformanceService(
                 replayer.leftOut(portfolio, transactions),
                 replayer.withoutIncomeRate(portfolio, transactions)
             ),
-            replayer.assetIds(transactions)
+            replayer.assetIds(transactions),
+            replayer.cashIds(transactions)
         )
     }
 
@@ -174,7 +175,8 @@ class PerformanceService(
                     replayer.replay(portfolio, history.transactions, all, prices, omitted).map {
                         it.copy(
                             charted = it.valuationDate in dates || cached[it.valuationDate]?.charted == true,
-                            assetIds = if (it.valuationDate == all.last()) history.assetIds else emptySet()
+                            assetIds = if (it.valuationDate == all.last()) history.assetIds else emptySet(),
+                            cashIds = if (it.valuationDate == all.last()) history.cashIds else emptySet()
                         )
                     }
                 snapshotCache.store(portfolio, snapshots, chart.also)
@@ -204,6 +206,7 @@ class PerformanceService(
         val omitted: Omitted get() =
             history?.omitted ?: cached.last().let { last -> Omitted(last.leftOut, last.incomeApart.map { it.asset }) }
         val assetIds: Set<String> get() = history?.assetIds ?: cached.last().assetIds
+        val cashIds: Set<String> get() = history?.cashIds ?: cached.last().cashIds
 
         /** Those of [assets] that are in this chart. An account in cash is not among the assets: any can have it. */
         fun heldOf(
@@ -216,7 +219,8 @@ class PerformanceService(
     private class History(
         val transactions: List<Trn>,
         val omitted: Omitted,
-        val assetIds: Set<String>
+        val assetIds: Set<String>,
+        val cashIds: Set<String>
     )
 
     private fun response(
@@ -263,7 +267,8 @@ class PerformanceService(
                 ?.firstOrNull()
                 ?.tradeDate,
             leftOut,
-            assetIds = chart.assetIds
+            assetIds = chart.assetIds,
+            cashIds = chart.cashIds
         )
     }
 

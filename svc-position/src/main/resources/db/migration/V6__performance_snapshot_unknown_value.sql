@@ -44,5 +44,8 @@ ALTER TABLE performance_snapshot ADD COLUMN is_unpaid BOOLEAN NOT NULL DEFAULT F
 -- What holdings with an entry of no known rate earned is not in the sums above.
 ALTER TABLE performance_snapshot ADD COLUMN income_apart TEXT NOT NULL DEFAULT '[]';
 
+-- Cash that earned nothing is known to have earned nothing, whatever else is left out.
+ALTER TABLE performance_snapshot ADD COLUMN cash_ids TEXT NOT NULL DEFAULT '';
+
 -- Money for a trade in another portfolio stays inside a chart of the two, so it needs no rate there.
 ALTER TABLE performance_snapshot ADD COLUMN unrated_transfers TEXT NOT NULL DEFAULT '';

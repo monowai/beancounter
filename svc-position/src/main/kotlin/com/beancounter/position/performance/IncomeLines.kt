@@ -37,17 +37,20 @@ internal class IncomeLines(
     ) {
         val leftOut: List<LeftOut> = days.flatMap(::unknownIn).merged()
 
-        /** With every holding left out, and no interest on cash beside them, what was earned is not known. */
+        /** With every holding and account left out, what was earned is not known. */
         private val isKnown: Boolean by lazy {
             val without = (charts.flatMap { it.leftOut } + leftOut).map { it.assetId }.toSet()
             without.isEmpty() ||
-                charts.any { chart -> chart.assetIds.any { it !in without } } ||
+                charts.any { chart -> chart.assetIds.any { it !in without } || chart.countsCashBeside(without) } ||
                 days
                     .firstOrNull()
                     .orEmpty()
                     .indices
                     .any { sumOn(it)?.signum() != 0 }
         }
+
+        private fun PerformanceData.countsCashBeside(without: Set<String>) =
+            cashIds.any { it !in without } && series.any { it.holdsUnits }
 
         fun on(day: Int): BigDecimal? = if (isKnown) sumOn(day) else null
 

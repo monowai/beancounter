@@ -211,6 +211,32 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should know that cash earned nothing beside a holding that is left out`() {
+        rates = { _, day -> if (day == later) null else "1.50" }
+        val cash = trn(TrnType.DEPOSIT, kiwis, "4000", "4000").copy(tradeCurrency = NZD)
+        val noCost = trn(TrnType.ADD, share, "70", "0")
+        val bought = trn(TrnType.BUY, share, "10", "100")
+        val unrated = trn(TrnType.DIVI, share, "0", "7", later).copy(tradePortfolioRate = BigDecimal.ZERO)
+
+        listOf(arrayOf(cash, noCost), arrayOf(cash, bought, unrated)).forEach { trns ->
+            val service = service(trns.toList())
+            // The second time from what was kept of the first.
+            repeat(2) {
+                val alone = service.calculate(portfolio, 12).data
+                val together = service.aggregate(listOf(portfolio), 12, NZD).data
+                assertThat((alone.leftOut + alone.incomeLeftOut).map { it.code }).containsExactly("SHARE")
+                (
+                    alone.series.map { it.cumulativeIncome to it.cumulativeDividends } +
+                        together.series.map { it.cumulativeIncome to it.cumulativeDividends }
+                ).forEach { (income, dividends) ->
+                    assertThat(income).isEqualByComparingTo("0")
+                    assertThat(dividends).isEqualByComparingTo("0")
+                }
+            }
+        }
+    }
+
+    @Test
     fun `should need no rate for money that only moves between two portfolios of a combined chart`() {
         rates = { _, day -> if (day == later) null else "0.60" }
         val payer = portfolio.copy(id = "payer", code = "PAYER")

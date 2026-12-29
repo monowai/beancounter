@@ -71,6 +71,8 @@ data class PerformanceSnapshotEntity(
     val alsoLeftOut: String = "",
     @Column(name = "asset_ids", nullable = false, columnDefinition = "TEXT")
     val assetIds: String = "",
+    @Column(name = "cash_ids", nullable = false, columnDefinition = "TEXT")
+    val cashIds: String = "",
     @Column(name = "unrated_transfers", nullable = false, columnDefinition = "TEXT")
     val unratedTransfers: String = "",
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the

@@ -104,6 +104,7 @@ class JpaPerformanceCacheService(
                     leftOut = snapshot.leftOut,
                     incomeApart = snapshot.incomeApart,
                     assetIds = snapshot.assetIds.joinToString(","),
+                    cashIds = snapshot.cashIds.joinToString(","),
                     unratedTransfers = snapshot.unratedTransfers.joinToString(",")
                 )
             }
@@ -160,6 +161,7 @@ class JpaPerformanceCacheService(
             leftOut = leftOut,
             incomeApart = incomeApart,
             assetIds = assetIds.toIds(),
+            cashIds = cashIds.toIds(),
             unratedTransfers = unratedTransfers.toIds()
         )
 }

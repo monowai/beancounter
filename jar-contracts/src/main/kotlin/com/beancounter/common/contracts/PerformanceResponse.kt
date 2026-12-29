@@ -91,7 +91,10 @@ data class PerformanceData(
     val incomeLeftOut: List<LeftOut> = emptyList(),
     /** The assets that are charted or left out, but for cash. Kept from clients. */
     @JsonIgnore
-    val assetIds: Set<String> = emptySet()
+    val assetIds: Set<String> = emptySet(),
+    /** The accounts in cash that are charted. Kept from clients. */
+    @JsonIgnore
+    val cashIds: Set<String> = emptySet()
 )
 
 data class PerformanceResponse(

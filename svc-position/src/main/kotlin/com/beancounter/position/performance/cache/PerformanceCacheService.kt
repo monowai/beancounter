@@ -32,6 +32,8 @@ data class CachedSnapshot(
      * of its portfolios does, and finds those that hold it by this.
      */
     val assetIds: Set<String> = emptySet(),
+    /** The accounts in cash a series measures, on its last day alone. */
+    val cashIds: Set<String> = emptySet(),
     /**
      * The trades up to this day that money moved for between this portfolio and another, at a rate that is not
      * known: in a chart with that other one none of it came or went.

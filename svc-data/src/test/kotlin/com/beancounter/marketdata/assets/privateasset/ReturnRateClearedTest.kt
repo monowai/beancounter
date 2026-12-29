@@ -100,6 +100,21 @@ class ReturnRateClearedTest {
     }
 
     @Test
+    fun `should keep the rate a private asset is created with`() {
+        val create = { code: String, field: String ->
+            val input = """{"market": "PRIVATE", "code": "$code", "name": "Mine", "currency": "USD"$field}"""
+            assetService
+                .handle(AssetRequest(mapOf(code to objectMapper.readValue(input, AssetInput::class.java))))
+                .data
+                .getValue(code)
+                .expectedReturnRate
+        }
+
+        assertThat(create("RATED", """, "category": "POLICY", "expectedReturnRate": 0.04""")).isEqualTo(0.04)
+        assertThat(create("UNRATED", """, "category": "POLICY"""")).isNull()
+    }
+
+    @Test
     fun `should not ask to clear a rate that the sender did not set`() {
         val sent = objectMapper.writeValueAsString(AssetInput("PRIVATE", "PENSION"))
 

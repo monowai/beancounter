@@ -82,16 +82,21 @@ class Position(
     @JsonIgnore
     var lastDeals: List<DayDeal> = emptyList()
 
-    /** Keeps the units and the price of [trn] when it bought or sold. */
+    /** Keeps the units and the price of [trn] when it bought, sold or moved any. */
     fun recordDeal(trn: Trn) {
         val direction =
             when (trn.trnType) {
-                TrnType.BUY -> BigDecimal.ONE
-                TrnType.SELL -> BigDecimal.ONE.negate()
+                TrnType.BUY, TrnType.ADD -> BigDecimal.ONE
+                TrnType.SELL, TrnType.REDUCE -> BigDecimal.ONE.negate()
                 else -> return
             }
+        val units = trn.quantity.abs().multiply(direction)
+        if (trn.trnType == TrnType.ADD || trn.trnType == TrnType.REDUCE) {
+            recordDeal(DayDeal(trn.tradeDate, units, paid = null, isInKind = true))
+            return
+        }
         val paid = trn.tradeAmount.multiply(direction) convertedAt trn.rateInto(In.TRADE, getMoneyValues(In.TRADE))
-        recordDeal(DayDeal(trn.tradeDate, trn.quantity.abs().multiply(direction), paid))
+        recordDeal(DayDeal(trn.tradeDate, units, paid))
     }
 
     fun recordDeal(deal: DayDeal) {

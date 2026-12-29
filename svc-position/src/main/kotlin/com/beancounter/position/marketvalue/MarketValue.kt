@@ -1,6 +1,7 @@
 package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.DayDeal
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MarketData
@@ -30,7 +31,8 @@ private fun MarketData.changeOnDay(): BigDecimal? =
 
 /**
  * What [position] gained on the day of this price. Units dealt in since are measured from the price paid
- * or to the price they fetched, those held before from the previous close. Null when that is not known.
+ * or to the price they fetched, those moved in from this one, and those moved out or held before from the
+ * previous close. Null when that is not known.
  */
 private fun MarketData.gainOnDay(
     position: Position,
@@ -47,8 +49,12 @@ private fun MarketData.gainOnDay(
     val before = held.subtract(deals.sumOf { it.units })
     val valueBefore =
         if (before.signum() == 0) BigDecimal.ZERO else changeOnDay()?.let { close.subtract(it).multiply(before) }
-    return close.multiply(held) minusKnown valueBefore minusKnown deals.map { it.paid }.sumKnown()
+    return close.multiply(held) minusKnown valueBefore minusKnown deals.map(::paidFor).sumKnown()
 }
+
+/** What [deal] paid: units that moved without money came or went at this price. */
+private fun MarketData.paidFor(deal: DayDeal): BigDecimal? =
+    if (deal.isInKind) close.multiply(deal.units) else deal.paid
 
 /** Units moved in or out were worth what those held are, at [rate] into the portfolio's currency. */
 private fun Positions.valueMovedUnits(

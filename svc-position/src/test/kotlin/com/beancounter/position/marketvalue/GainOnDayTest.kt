@@ -14,6 +14,7 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import org.assertj.core.api.Assertions.assertThat
@@ -27,7 +28,8 @@ class GainOnDayTest {
     private val yesterday = today.minusDays(1)
     private val portfolio = Portfolio("P", currency = SGD, base = USD)
     private val asset = Asset("AAA", id = "AAA", market = Market("US", currencyId = "USD"))
-    private val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour())))
+    private val accumulator =
+        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ReduceBehaviour())))
     private val rates = mapOf(IsoCurrencyPair("USD", "SGD") to FxRate(USD, SGD, BigDecimal("1.5"), today))
 
     @Test
@@ -50,6 +52,16 @@ class GainOnDayTest {
             .isEqualByComparingTo("80")
         assertThat(gain(deal("10", "900", yesterday), deal("10", "1050", today, TrnType.SELL)))
             .isEqualByComparingTo("50")
+    }
+
+    @Test
+    fun `should take units moved in or out today at what they are worth, not at the cost carried over`() {
+        val held = deal("10", "900", yesterday)
+
+        assertThat(gain(deal("4", "20", today, TrnType.ADD))).isEqualByComparingTo("0")
+        assertThat(gain(held, deal("4", "20", today, TrnType.ADD))).isEqualByComparingTo("100")
+        assertThat(gain(held, deal("4", "20", today, TrnType.REDUCE))).isEqualByComparingTo("100")
+        assertThat(gain(held, deal("10", "20", today, TrnType.REDUCE))).isEqualByComparingTo("100")
     }
 
     @Test

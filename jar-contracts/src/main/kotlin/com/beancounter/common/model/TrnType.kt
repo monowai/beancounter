@@ -40,6 +40,10 @@ enum class TrnType {
     val movesMoneyAlone: Boolean
         get() = this in moneyAlone
 
+    /** What a holding earned or cost without a unit of it moving. */
+    val earnsOrCosts: Boolean
+        get() = this in returns
+
     /** What the type does to cash: 1 brings it in, -1 takes it out, 0 leaves it alone. */
     val cashSign: Int
         get() =
@@ -51,6 +55,8 @@ enum class TrnType {
 
     companion object {
         private val moneyAlone = setOf(DEPOSIT, WITHDRAWAL, INCOME, DEDUCTION, EXPENSE)
+
+        private val returns = setOf(DIVI, INCOME, DEDUCTION, EXPENSE)
 
         /** The types with a place of their own before the rest of a day, in order. */
         private val sameDayGroups =

@@ -15,13 +15,27 @@ class PeriodicCashFlows {
     /** Cash flows of the cycles that ended in a sell-out, kept for the lifetime IRR. */
     val closedCycles: MutableList<CashFlow> = mutableListOf()
 
-    /** Where each closed cycle ends in [closedCycles], and whether all of its amounts are known. */
-    private val cycleEnds = mutableListOf<Pair<Int, Boolean>>()
+    /** Where each closed cycle ends in [closedCycles]. */
+    private val cycleEnds = mutableListOf<Int>()
 
     /** False when the amount of a flow in the current cycle is not known: there is no return to work out. */
-    var isKnown: Boolean = true
-        private set
-    private var closedCyclesKnown = true
+    val isKnown: Boolean get() = unknown.isEmpty()
+
+    /** The flows of the current cycle whose amount is not known, and those of each closed one. */
+    private val unknown = mutableListOf<Entry>()
+    private val unknownBefore = mutableListOf<List<Entry>>()
+
+    /** What was earned or paid while no units were held: a dividend after a sale, a cost before a purchase. */
+    private val unheld = mutableListOf<CashFlow>()
+
+    /** A flow as [add] places it in a cycle of a holding that several have together. */
+    data class Entry(
+        val date: LocalDate,
+        val isIncome: Boolean,
+        /** Which cycle of its own holding it is in, from 0. */
+        val cycle: Int,
+        val isUnheld: Boolean
+    )
 
     /** What trns of the current cycle moved: an entry and its reversal must find each other, in either order. */
     private val recorded = mutableListOf<Recorded>()
@@ -40,18 +54,23 @@ class PeriodicCashFlows {
     /**
      * [trn]'s cash flow, taken from trade currency at [rate] as its cost is. An entry and its reversal of
      * the same day moved no money: a trace of them would lengthen the period and add to what was paid in.
+     * [isUnheld] when it is of a time that no units were held.
      */
     fun add(
         trn: Trn,
-        rate: BigDecimal? = BigDecimal.ONE
+        rate: BigDecimal? = BigDecimal.ONE,
+        isUnheld: Boolean = false
     ) {
         trn.takeIf { it.asset.market.code != "CASH" }?.let {
             // Dated when the cost was paid: an ADD's cost date can precede its trade date.
             val amount = it.returned convertedAt rate
-            if (amount == null || amount.signum() == 0) {
-                add(amount, it.costPaidOn)
-            } else {
-                record(Recorded(it.trnType, it.isReversal, CashFlow(amount.toDouble(), it.costPaidOn)))
+            if (amount == null) {
+                val isIncome = (it.returned?.signum() ?: 0) > 0
+                unknown.add(Entry(it.costPaidOn, isIncome, cycleEnds.size, isUnheld))
+            } else if (amount.signum() != 0) {
+                val flow = CashFlow(amount.toDouble(), it.costPaidOn)
+                if (isUnheld) unheld.add(flow)
+                record(Recorded(it.trnType, it.isReversal, flow))
             }
         }
     }
@@ -73,27 +92,30 @@ class PeriodicCashFlows {
         date: LocalDate
     ) {
         if (amount == null) {
-            isKnown = false
+            unknown.add(Entry(date, isIncome = false, cycleEnds.size, isUnheld = false))
         } else if (amount.signum() != 0) {
             cashFlows.add(CashFlow(amount.toDouble(), date))
         }
     }
 
-    /**
-     * Adds [source]'s flows, dated as they were, its first [closed] cycles as closed ones.
-     */
+    /** Adds [source]'s flows, dated as they were, those that [isClosed] says to the closed cycles. */
     fun add(
         source: PeriodicCashFlows,
-        closed: Int = source.cycleEnds.size
+        isClosed: (Entry) -> Boolean = { it.cycle < source.cycleEnds.size }
     ) {
-        val flows = source.closedCycles + source.cashFlows
-        val end = if (closed > source.cycleEnds.size) flows.size else source.cycleEnds.getOrNull(closed - 1)?.first ?: 0
-        closedCycles.addAll(flows.take(end))
-        cashFlows.addAll(flows.drop(end))
-        val known = source.cycleEnds.map { it.second } + source.isKnown
-        isKnown = isKnown && known.drop(closed).all { it }
-        closedCyclesKnown = closedCyclesKnown && known.take(closed).all { it }
+        val (closed, current) = source.entries().partition { (_, entry) -> isClosed(entry) }
+        closedCycles.addAll(closed.map { it.first })
+        cashFlows.addAll(current.map { it.first })
+        val (before, now) = (source.unknownBefore.flatten() + source.unknown).partition(isClosed)
+        unknownBefore.add(before)
+        unknown.addAll(now)
     }
+
+    private fun entries(): List<Pair<CashFlow, Entry>> =
+        (closedCycles + cashFlows).mapIndexed { index, flow ->
+            val cycle = cycleEnds.count { it <= index }
+            flow to Entry(flow.date, isIncome = flow.amount > 0, cycle, isUnheld = flow in unheld)
+        }
 
     /**
      * Add a terminal cash flow for valuation purposes.
@@ -138,17 +160,17 @@ class PeriodicCashFlows {
     fun lifetime(): PeriodicCashFlows =
         PeriodicCashFlows().also {
             it.cashFlows.addAll(closedCycles + cashFlows)
-            it.isKnown = isKnown && closedCyclesKnown
+            it.unknown.addAll(unknownBefore.flatten() + unknown)
         }
 
     /** Close the current cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() {
         closedCycles.addAll(cashFlows)
-        cycleEnds.add(closedCycles.size to isKnown)
+        cycleEnds.add(closedCycles.size)
         cashFlows.clear()
         recorded.clear()
-        closedCyclesKnown = closedCyclesKnown && isKnown
-        isKnown = true
+        unknownBefore.add(unknown.toList())
+        unknown.clear()
     }
 
     companion object {

@@ -40,6 +40,7 @@ import com.beancounter.position.marketvalue.PositionCalculationSupport
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.marketvalue.ValuationDataSource
 import com.beancounter.position.performance.EdgeCrossings
+import com.beancounter.position.valuation.PortfolioConsolidation
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -54,6 +55,23 @@ internal fun valued(
     trns: List<Trn>,
     closes: Map<Asset, String>,
     rates: Map<Pair<Currency, Currency>, String> = emptyMap()
+): Positions = valuation(closes, rates).value(accumulated(portfolio, trns), listOf(mock()))
+
+/** The holdings that portfolios of [portfolio]'s currencies with each of [perPortfolio] have together. */
+internal fun valuedTogether(
+    portfolio: Portfolio,
+    perPortfolio: List<List<Trn>>,
+    closes: Map<Asset, String>
+): Positions {
+    val each = perPortfolio.map { portfolio to accumulated(portfolio, it) }
+    val together = PortfolioConsolidation(mock()).consolidate(portfolio, each)
+    return valuation(closes, emptyMap()).value(together.apply { asAt = VALUED_ON.toString() }, listOf(mock()))
+}
+
+/** [trns] as a request for them accumulates them, not yet valued. */
+internal fun accumulated(
+    portfolio: Portfolio,
+    trns: List<Trn>
 ): Positions {
     val positions = Positions(portfolio, asAt = VALUED_ON.toString())
     val cashAccumulator = CashAccumulator(CurrencyResolver())
@@ -74,7 +92,7 @@ internal fun valued(
     val accumulator = Accumulator(TrnBehaviourFactory(behaviours))
     val edge = EdgeCrossings(accumulator)
     AccumulationOrder.of(trns).forEach { edge.record(it, positions) }
-    return valuation(closes, rates).value(positions, listOf(mock()))
+    return positions
 }
 
 private fun valuation(

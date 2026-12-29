@@ -4,6 +4,8 @@ import com.beancounter.client.services.StaticService
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.PeriodicCashFlows
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
@@ -135,24 +137,30 @@ private fun MoneyValues.add(source: MoneyValues) {
 /**
  * The dates and cash flows of [holdings] together. What one portfolio sold out of is still the holding
  * they have together while another keeps its units, so their current cycle opens when none of them held any.
+ * What one of them earned or paid while it held none itself is of the cycle they were in together then.
  */
 private fun Position.addCycles(holdings: List<Position>) {
     dateValues.firstTransaction = holdings.mapNotNull { it.dateValues.firstTransaction }.minOrNull()
     val spans = holdings.flatMap { it.spans() }.sortedWith(compareBy({ it.from }, { it.to }))
-    val current = spans.drop(currentCycle(spans))
-    dateValues.opened = current.firstOrNull()?.from
+    val before = currentCycle(spans)
+    val current = spans.drop(before)
+    val opened = current.firstOrNull()?.from
+    dateValues.opened = opened
     holdings.forEach { source ->
-        val spans = source.spans()
-        val closed = if (spans.isEmpty()) source.wasBefore(dateValues.opened) else spans.size - source.countIn(current)
-        distinctCurrencies().forEach { cashFlowsIn(it).add(source.cashFlowsIn(it), closed) }
+        val cyclesBefore = spans.take(before).count { it.holding === source }
+        val isClosed = { entry: PeriodicCashFlows.Entry ->
+            if (holdings.size > 1 && entry.isUnheld && opened != null) {
+                before > 0 && entry.isBefore(opened)
+            } else {
+                entry.cycle < cyclesBefore
+            }
+        }
+        distinctCurrencies().forEach { cashFlowsIn(it).add(source.cashFlowsIn(it), isClosed) }
     }
 }
 
-private fun Position.countIn(spans: List<Span>) = spans.count { it.holding === this }
-
-/** Which cycle the money of an asset this portfolio never held is in: 1 for the closed ones, 0 for the current. */
-private fun Position.wasBefore(opened: LocalDate?): Int =
-    if (opened != null && dateValues.last?.isBefore(opened) == true) 1 else 0
+/** What is earned on the day of a purchase was earned by what was held before it; see [TrnType.sameDayOrder]. */
+private fun PeriodicCashFlows.Entry.isBefore(opened: LocalDate) = date < opened || (date == opened && isIncome)
 
 /** One time that [holding] was held. */
 private class Span(

@@ -75,8 +75,10 @@ class Position(
             .map { it.key }
 
     /** Records what [trn] paid into or returned from the holding, in every currency it is tracked in. */
-    fun recordCashFlow(trn: Trn) =
-        distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it))) }
+    fun recordCashFlow(trn: Trn) {
+        val isUnheld = trn.trnType.earnsOrCosts && !quantityValues.hasPosition()
+        distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it)), isUnheld) }
+    }
 
     /** The deals of the last day there were any: their units did not see that whole day's price move. */
     @JsonIgnore

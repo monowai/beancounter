@@ -13,9 +13,7 @@ val Trn.isReversal: Boolean
     get() = trnType.reverses(tradeAmount)
 
 /** Whether [tradeAmount], as recorded, takes back an earlier entry of this type. */
-fun TrnType.reverses(tradeAmount: BigDecimal): Boolean = this in reversible && tradeAmount.signum() < 0
-
-private val reversible = setOf(TrnType.DIVI, TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION)
+fun TrnType.reverses(tradeAmount: BigDecimal): Boolean = earnsOrCosts && tradeAmount.signum() < 0
 
 /**
  * [amount] of this trn as it moves cash: in for a credit, out for a debit, and the other way for a

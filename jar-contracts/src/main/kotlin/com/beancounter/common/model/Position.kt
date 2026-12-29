@@ -155,13 +155,20 @@ class Position(
     @JsonIgnore
     var moneyMovedOn: LocalDate? = null
 
+    /**
+     * The day its units came. [DateValues.opened] is the day they were paid for, which can be long before it, in a
+     * time that they were held elsewhere.
+     */
+    @JsonIgnore
+    var heldFrom: LocalDate? = null
+
     /** When the holding was held before, each time from its opening to its sell-out. */
     @JsonIgnore
-    val soldOutSpans: MutableList<ClosedRange<LocalDate>> = mutableListOf()
+    val soldOutSpans: MutableList<HeldSpan> = mutableListOf()
 
     /** Close the holding's cash flow cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() {
-        dateValues.opened?.let { soldOutSpans.add(it..(dateValues.closed ?: it)) }
+        spanTo(dateValues.closed)?.let(soldOutSpans::add)
         cashFlowsByCurrency.values.forEach { it.startNewCycle() }
     }
 

@@ -194,6 +194,24 @@ class PortfolioConsolidationReturnsTest {
     }
 
     @Test
+    fun `should not carry on what was sold with units that came later, however long ago they were paid for`() {
+        val paidFor = bought.minusDays(30)
+        val cameLater =
+            buy.copy(trnType = TrnType.ADD, tradeDate = bought.plusDays(9), costDate = paidFor)
+        val paid = CashFlow(-1000.0, paidFor)
+
+        val holding = consolidated(USD, listOf(buy, sell(bought.plusDays(5))), listOf(cameLater))
+        assertThat(holding.dateValues.opened).isEqualTo(paidFor)
+        assertThat(holding.cashFlowsIn(Position.In.TRADE).cashFlows).containsExactly(paid)
+        assertThat(holding.cashFlowsIn(Position.In.TRADE).closedCycles).hasSize(2)
+
+        // Those of a portfolio that kept them while another sold out are of one holding with it.
+        val kept = consolidated(USD, listOf(buy, sell(bought.plusDays(15))), listOf(cameLater))
+        assertThat(kept.dateValues.opened).isEqualTo(bought)
+        assertThat(kept.cashFlowsIn(Position.In.TRADE).cashFlows).hasSize(3)
+    }
+
+    @Test
     fun `should keep what was sold on the day another portfolio held or bought it`() {
         val handedOver = bought.plusDays(5)
         val buyOn = { date: LocalDate -> listOf(buy.copy(tradeDate = date)) }

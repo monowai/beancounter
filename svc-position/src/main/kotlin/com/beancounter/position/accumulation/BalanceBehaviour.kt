@@ -6,6 +6,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.open
 import com.beancounter.common.model.rateFor
 import com.beancounter.common.model.statedBalance
 import com.beancounter.common.utils.CashUtils
@@ -78,7 +79,7 @@ class BalanceBehaviour(
         val isLeftover = held.signum() == 0 && position.dateValues.closed == trn.tradeDate
         if (held.signum() == 0 && position.dateValues.closed != null) {
             position.startNewCycle()
-            position.dateValues.opened = trn.tradeDate
+            position.open(trn.tradeDate)
             position.dateValues.closed = null
         }
         position.quantityValues.resetTo(trn.statedBalance)

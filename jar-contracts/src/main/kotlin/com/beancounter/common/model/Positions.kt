@@ -169,7 +169,7 @@ class Positions(
 
         // Set opened date if first trade
         if (firstTrade) {
-            position.dateValues.opened = tradeDate
+            position.open(tradeDate)
         }
 
         return position
@@ -218,7 +218,7 @@ class Positions(
         // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
         // splits and dividends stay on the trade date.
         if (firstTrade || isOpening) {
-            position.dateValues.opened = trn.costPaidOn
+            position.open(trn.tradeDate, paidOn = trn.costPaidOn)
         }
 
         return position

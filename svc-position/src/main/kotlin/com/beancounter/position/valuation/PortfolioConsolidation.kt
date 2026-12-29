@@ -3,6 +3,7 @@ package com.beancounter.position.valuation
 import com.beancounter.client.services.StaticService
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Crossing
+import com.beancounter.common.model.HeldSpan
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
@@ -11,6 +12,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.recordCrossing
+import com.beancounter.common.model.spanTo
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Component
@@ -142,16 +144,16 @@ private fun MoneyValues.add(source: MoneyValues) {
  */
 private fun Position.addCycles(holdings: List<Position>) {
     dateValues.firstTransaction = holdings.mapNotNull { it.dateValues.firstTransaction }.minOrNull()
-    val spans = holdings.flatMap { it.spans() }.sortedWith(compareBy({ it.from }, { it.to }))
+    val spans = holdings.flatMap { it.spans() }.sortedWith(compareBy({ it.held.from }, { it.held.to }))
     val before = currentCycle(spans)
     val current = spans.drop(before)
-    val opened = current.firstOrNull()?.from
-    dateValues.opened = opened
+    val first = current.firstOrNull()?.held
+    dateValues.opened = first?.opened
     holdings.forEach { source ->
         val cyclesBefore = spans.take(before).count { it.holding === source }
         val isClosed = { entry: PeriodicCashFlows.Entry ->
-            if (holdings.size > 1 && entry.isUnheld && opened != null) {
-                before > 0 && entry.isBefore(opened)
+            if (holdings.size > 1 && entry.isUnheld && first != null) {
+                before > 0 && entry.isBefore(first.from)
             } else {
                 entry.cycle < cyclesBefore
             }
@@ -166,8 +168,7 @@ private fun PeriodicCashFlows.Entry.isBefore(opened: LocalDate) = date < opened 
 /** One time that [holding] was held. */
 private class Span(
     val holding: Position,
-    val from: LocalDate,
-    val to: LocalDate
+    val held: HeldSpan
 )
 
 /** Each time it was held: none when all it had was a dividend or a cost. */
@@ -176,8 +177,7 @@ private fun Position.spans(): List<Span> {
         return emptyList()
     }
     val end = if (quantityValues.hasPosition()) LocalDate.MAX else dateValues.closed ?: dateValues.last
-    val current = dateValues.opened?.let { Span(this, it, end ?: it) }
-    return soldOutSpans.map { Span(this, it.start, it.endInclusive) } + listOfNotNull(current)
+    return (soldOutSpans + listOfNotNull(spanTo(end))).map { Span(this, it) }
 }
 
 /**
@@ -188,11 +188,12 @@ private fun currentCycle(spans: List<Span>): Int {
     var start = 0
     var end = LocalDate.MIN
     spans.forEachIndexed { index, span ->
-        if (span.from > end || (span.from == end && spans.areOfOneHoldingOn(end))) start = index
-        end = maxOf(end, span.to)
+        val (_, from, to) = span.held
+        if (from > end || (from == end && spans.areOfOneHoldingOn(end))) start = index
+        end = maxOf(end, to)
     }
     return start
 }
 
 private fun List<Span>.areOfOneHoldingOn(day: LocalDate) =
-    filter { day in it.from..it.to }.distinctBy { it.holding }.size == 1
+    filter { day in it.held.from..it.held.to }.distinctBy { it.holding }.size == 1

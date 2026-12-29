@@ -16,6 +16,8 @@ import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.AssetService
+import com.beancounter.marketdata.assets.accountnumber.AssetAccountNumber
+import com.beancounter.marketdata.assets.accountnumber.AssetAccountNumberRepository
 import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.broker.BrokerSettlementAccount
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
@@ -69,6 +71,9 @@ class OffboardingErasureTest {
 
     @Autowired
     private lateinit var institutionRepository: InstitutionRepository
+
+    @Autowired
+    private lateinit var accountNumbers: AssetAccountNumberRepository
 
     @Autowired
     private lateinit var mockAuthConfig: MockAuthConfig
@@ -161,6 +166,21 @@ class OffboardingErasureTest {
         assertThat(assetRepository.findBySystemUserId(owner.id)).isEmpty()
         assertThat(brokerRepository.findById(keptBroker.id)).isPresent()
         assertThat(assetRepository.findById(othersCash.id)).isPresent()
+    }
+
+    @Test
+    fun `should erase the account numbers of the owner's assets only`() {
+        val other = login("erase-number-other")
+        val kept = ownedAsset(other, "ERASE-NUMBER-KEPT")
+        accountNumbers.save(AssetAccountNumber(kept.id, "000-000000-1"))
+        val owner = login("erase-number-owner")
+        val erased = ownedAsset(owner, "ERASE-NUMBER")
+        accountNumbers.save(AssetAccountNumber(erased.id, "000-000000-2"))
+
+        ownedAssetErasure.erase(owner)
+
+        assertThat(accountNumbers.existsById(erased.id)).isFalse()
+        assertThat(accountNumbers.existsById(kept.id)).isTrue()
     }
 
     @Test

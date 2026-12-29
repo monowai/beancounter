@@ -92,6 +92,17 @@ class StatementDocumentTest {
     }
 
     @Test
+    fun `should keep a bank account's number from the model, and beside its pages`() {
+        val page = "ACCOUNT STATEMENT 012-345678-9\n02 JAN SHOP 12.50 87.50"
+
+        val document =
+            checkNotNull(StatementDocument.of(statementPdf(listOf(page)), kind = StatementKind.BANK))
+
+        assertThat(document.printedNumbers).containsExactly("012-345678-9")
+        assertThat(textOf(document.pages.single())).contains("XXXX6789").doesNotContain("345678")
+    }
+
+    @Test
     fun `should render a scanned statement, one image a page, with consent`() {
         val document = checkNotNull(StatementDocument.of(statementPdf(listOf(null, null)), consent = true))
 

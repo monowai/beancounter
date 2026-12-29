@@ -35,6 +35,37 @@ class BankStatementReaderTest {
         assertThat(account.lines.last().amount).isEqualByComparingTo("5000.00")
     }
 
+    private fun numberOf(
+        printed: String,
+        vararg numbers: String
+    ): String? {
+        val document = StatementDocument(text.pages, printedNumbers = numbers.toList())
+        val reply = account(rent).replace("012-345678-9", printed)
+        return BankStatementReader { _, _ -> reply }
+            .read(document)
+            .accounts
+            .single()
+            .accountNumber
+    }
+
+    @Test
+    fun `should give an account the printed number that ends as its masked one does`() {
+        assertThat(numberOf("XXXX6789", "4000 1111 2222 3333", "012-345678-9", "012-345678-9"))
+            .isEqualTo("012-345678-9")
+    }
+
+    @Test
+    fun `should give no number when two end the same, or none does`() {
+        assertThat(numberOf("XXXX6789", "012-345678-9", "999-945678-9")).isNull()
+        assertThat(numberOf("XXXX6789", "4000 1111 2222 3333")).isNull()
+        assertThat(numberOf("6789")).isNull()
+    }
+
+    @Test
+    fun `should give a number the model was shown whole`() {
+        assertThat(numberOf("12345678")).isEqualTo("12345678")
+    }
+
     @Test
     fun `should find no difference when the opening balance and every line come to the closing balance`() {
         val account = read(account(rent, salary)).accounts.single()

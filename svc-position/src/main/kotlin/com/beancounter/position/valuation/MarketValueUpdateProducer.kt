@@ -3,6 +3,7 @@ package com.beancounter.position.valuation
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.isUnpriced
 import com.beancounter.common.model.setMarketValue
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.toMoney

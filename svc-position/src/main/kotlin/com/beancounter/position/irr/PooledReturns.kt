@@ -4,6 +4,7 @@ import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.isUnpriced
 import com.beancounter.common.utils.CashUtils
 import java.math.BigDecimal
 

@@ -91,8 +91,6 @@ class Positions(
     @JsonIgnore
     var unpriced: List<Asset> = emptyList()
 
-    fun isUnpriced(position: Position): Boolean = unpriced.any { it.id == position.asset.id }
-
     var isMixedCurrencies = false
 
     @JsonIgnore
@@ -220,3 +218,6 @@ class Positions(
     fun getOrThrow(asset: Asset): Position =
         positions[toKey(asset)] ?: throw IllegalArgumentException("No position for $asset")
 }
+
+/** Whether these positions were valued without a price for [position]'s asset. */
+fun Positions.isUnpriced(position: Position): Boolean = unpriced.any { it.id == position.asset.id }

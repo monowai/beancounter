@@ -97,6 +97,24 @@ class UnknownRateTest {
     }
 
     @Test
+    fun `should have the return of a group in the currency of the holdings it counts`() {
+        val local = Asset(code = "LOCAL", id = "LOCAL", name = "Local", market = Market("NZX", currencyId = NZD.code))
+        val unpriced = trn(TrnType.BUY, "800", "1").copy(asset = local, tradeCurrency = NZD)
+
+        val valued =
+            valued(portfolio, listOf(trn(TrnType.BUY, "1000", "1.50"), unpriced), mapOf(shares to "120"), rateNow)
+
+        val together =
+            valued.groupReturns
+                .getValue(GroupByPreference.ASSET_CLASS)
+                .values
+                .single()
+        assertThat(together[Position.In.TRADE])
+            .isNotNull()
+            .isEqualTo(valued.sharesIn(Position.In.TRADE).irr)
+    }
+
+    @Test
     fun `should not know the cost, nor what is worked out from it, of a purchase with no rate`() {
         val valued =
             valuedWith(rateNow, trn(TrnType.BUY, "1000", "0"), trn(TrnType.DIVI, "50", "1.50", bought.plusYears(1)))

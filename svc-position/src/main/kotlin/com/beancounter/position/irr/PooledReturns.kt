@@ -36,7 +36,7 @@ class PooledReturns(
         val holdings = holdings(positions)
         return GroupByPreference.entries.associateWith { groupBy ->
             holdings.groupBy { groupBy.groupKey(it) }.mapValues { (_, group) ->
-                irrs(group, Position.In.entries.associateWith { sharedCurrency(group, it) })
+                irrs(group, Position.In.entries.associateWith { sharedCurrency(group.measuredIn(it), it) })
             }
         }
     }
@@ -57,11 +57,11 @@ class PooledReturns(
 
     private fun List<Position>.measuredIn(view: Position.In) = knownIn(view).withKnownCost(view).counted
 
-    /** The currency all of [group]'s values in [view] are in, or null when they are in several. */
+    /** The currency all of [counted]'s values in [view] are in, or null when they are in several. */
     private fun sharedCurrency(
-        group: List<Position>,
+        counted: List<Position>,
         view: Position.In
-    ): String? = group.map { it.getMoneyValues(view).currency.code }.distinct().singleOrNull()
+    ): String? = counted.map { it.getMoneyValues(view).currency.code }.distinct().singleOrNull()
 
     private fun holdings(positions: Positions) = positions.positions.values.filterNot { cashUtils.isCash(it.asset) }
 

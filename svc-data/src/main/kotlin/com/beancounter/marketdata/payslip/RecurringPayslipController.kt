@@ -23,9 +23,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @RequestMapping("/payslips/recurring")
 @CrossOrigin
-@PreAuthorize(
-    "hasAnyAuthority('${AuthConstants.SCOPE_USER}', '${AuthConstants.SCOPE_SYSTEM}')"
-)
+@PreAuthorize("hasAuthority('${AuthConstants.SCOPE_USER}')")
 @Tag(name = "Payslips", description = "Monthly payslips recorded on the user's behalf")
 class RecurringPayslipController(
     private val recurringPayslipService: RecurringPayslipService,

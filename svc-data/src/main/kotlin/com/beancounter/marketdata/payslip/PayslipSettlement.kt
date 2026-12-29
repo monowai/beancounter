@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service
 /**
  * Accepts a PROPOSED payslip: every leg settles in one transaction through
  * [TrnSettlementService], so cash and cache invalidation follow the same rules as any other
- * settled transaction. The caller needs write access to the payslip ([PayslipAccess]).
+ * settled transaction. Only the payslip's owner may settle it ([PayslipAccess]).
  */
 @Service
 @Transactional
@@ -27,7 +27,7 @@ class PayslipSettlement(
      * which holds because one persistence context returns the same instances settle flips.
      */
     fun settle(key: PayslipKey): Payslip {
-        val legs = payslipAccess.writableLegs(key)
+        val legs = payslipAccess.ownLegs(key)
         val proposed = legs.filter { it.status == TrnStatus.PROPOSED }
         proposed
             .groupBy({ it.portfolio.id }, { it.id })

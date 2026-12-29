@@ -604,9 +604,8 @@ class PayslipSettleTest {
                     createdBy = payee.portfolio.owner
                 )
             )
-            // The share is real: the viewer reads the payslip.
-            assertThat(call(get(path(payslip)), viewer.token).path("data").path("status").asString())
-                .isEqualTo("SETTLED")
+            // The share is real: the viewer reads the portfolio.
+            call(get("/portfolios/${payee.portfolio.id}"), viewer.token)
         }
 
         fun assertUntouched() {
@@ -646,7 +645,7 @@ class PayslipSettleTest {
         call(
             put(path(shared.payslip)),
             shared.viewer.token,
-            status().isForbidden,
+            status().isNotFound,
             mapOf(
                 "portfolioId" to shared.payee.portfolio.id,
                 "cashAssetId" to shared.payee.cash.id,
@@ -656,7 +655,7 @@ class PayslipSettleTest {
         )
         shared.assertUntouched()
 
-        call(delete(path(shared.payslip)), shared.viewer.token, status().isForbidden)
+        call(delete(path(shared.payslip)), shared.viewer.token, status().isNotFound)
         shared.assertUntouched()
     }
 
@@ -672,8 +671,30 @@ class PayslipSettleTest {
         )
         shared.assertUntouched()
 
-        call(delete(path(shared.payslip)), shared.viewer.token, status().isForbidden)
+        call(delete(path(shared.payslip)), shared.viewer.token, status().isNotFound)
         shared.assertUntouched()
+    }
+
+    @Test
+    fun `should keep a payslip to its owner whatever share another user has on the portfolio`() {
+        val shared = Shared("pst-owner-only", paid.minusDays(8), ShareAccessLevel.FULL)
+        val payslip = path(shared.payslip)
+        val body =
+            mapOf(
+                "portfolioId" to shared.payee.portfolio.id,
+                "cashAssetId" to shared.payee.cash.id,
+                "tradeDate" to shared.payDate.toString(),
+                "grossSalary" to BigDecimal("1")
+            )
+
+        call(get(payslip), shared.viewer.token, status().isNotFound)
+        call(put(payslip), shared.viewer.token, status().isNotFound, body)
+        settle(shared.viewer, shared.payslip, status().isNotFound)
+        call(post("/payslips"), shared.viewer.token, status().isNotFound, body + ("tradeDate" to "2020-01-15"))
+        assertThat(call(get("/payslips"), shared.viewer.token).path("data")).isEmpty()
+
+        shared.assertUntouched()
+        assertThat(call(get(payslip), shared.payee.token).path("data").path("status").asString()).isEqualTo("SETTLED")
     }
 
     @Test

@@ -34,9 +34,9 @@ class PayslipService(
 ) {
     private val keyGenUtils = KeyGenUtils()
 
-    /** The payslips in the caller's portfolios, newest trade date first. */
+    /** The payslips in the caller's own portfolios, newest trade date first. */
     fun list(): List<Payslip> {
-        val portfolioIds = payslipAccess.viewablePortfolioIds()
+        val portfolioIds = payslipAccess.ownPortfolioIds()
         if (portfolioIds.isEmpty()) return emptyList()
         return trnRepository
             .findByCallerRefProviderAndPortfolioIdIn(PayslipLegs.PROVIDER, portfolioIds)
@@ -45,14 +45,14 @@ class PayslipService(
             .sortedWith(compareByDescending<Payslip> { it.tradeDate }.thenByDescending { it.payDate })
     }
 
-    fun find(key: PayslipKey): Payslip = payslip(key, payslipAccess.viewableLegs(key))
+    fun find(key: PayslipKey): Payslip = payslip(key, payslipAccess.ownLegs(key))
 
     /**
      * Records a new payslip under a new batch; its pay date is the trade date. Refused
      * (400) when the portfolio's owner already has a payslip for that date.
      */
     fun create(request: PayslipRequest): Payslip {
-        val portfolio = payslipAccess.writablePortfolio(request.portfolioId)
+        val portfolio = payslipAccess.ownPortfolio(request.portfolioId)
         payslipAccess.requireNewPayDate(portfolio, request.tradeDate)
         val key = PayslipKey(keyGenUtils.id, request.tradeDate)
         val created = payslip(key, save(portfolio, key, request, payslipAccess.currency(portfolio, request)))
@@ -68,8 +68,8 @@ class PayslipService(
         key: PayslipKey,
         request: PayslipRequest
     ): Payslip {
-        val old = payslipAccess.writableLegs(key)
-        val portfolio = payslipAccess.writablePortfolio(request.portfolioId)
+        val old = payslipAccess.ownLegs(key)
+        val portfolio = payslipAccess.ownPortfolio(request.portfolioId)
         val currency = payslipAccess.currency(portfolio, request)
         val swept = unsweep(key, old)
         trnRepository.deleteAll(old)
@@ -85,7 +85,7 @@ class PayslipService(
 
     /** Deletes every leg of the payslip. Returns the deleted trn ids. */
     fun delete(key: PayslipKey): List<String> {
-        val legs = payslipAccess.writableLegs(key)
+        val legs = payslipAccess.ownLegs(key)
         val swept = unsweep(key, legs)
         trnRepository.deleteAll(legs)
         invalidate(legs + swept) { _, _ -> true }

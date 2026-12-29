@@ -408,6 +408,16 @@ class PayslipControllerTest {
     }
 
     @Test
+    fun `should refuse a service token`() {
+        val created = create(Payee("ps-service-owner"))
+        val service = mockAuthConfig.tokenUtils.getSystemToken(SystemUser(id = "ps-service"))
+
+        call(get(ROOT), service, status().isForbidden)
+        call(get(path(created)), service, status().isForbidden)
+        call(get("$ROOT/recurring"), service, status().isForbidden)
+    }
+
+    @Test
     fun `should reject bad amounts and a cash asset the caller cannot use`() {
         val payee = Payee("ps-invalid")
         val other = Payee("ps-invalid-other")

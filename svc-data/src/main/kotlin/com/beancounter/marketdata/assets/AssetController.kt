@@ -357,7 +357,9 @@ class AssetController(
     )
     fun update(
         @Parameter(
-            description = "Request containing multiple assets to create or update"
+            description =
+                "Request containing multiple assets to create or update. " +
+                    "409 when the caller already has a private asset with the code."
         )
         @RequestBody assetRequest: AssetRequest
     ): AssetUpdateResponse {

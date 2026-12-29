@@ -147,13 +147,19 @@ private fun Position.spans(): List<Span> {
     return soldOutSpans.map { Span(this, it.start, it.endInclusive) } + listOfNotNull(current)
 }
 
-/** Which of [spans], in date order, starts the last unbroken run of them. */
+/**
+ * Which of [spans], in date order, starts the last unbroken run of them. One that starts on the day the others
+ * end carries on when another portfolio held or bought that day, and starts anew when the same one bought again.
+ */
 private fun currentCycle(spans: List<Span>): Int {
     var start = 0
     var end = LocalDate.MIN
     spans.forEachIndexed { index, span ->
-        if (span.from >= end) start = index
+        if (span.from > end || (span.from == end && spans.areOfOneHoldingOn(end))) start = index
         end = maxOf(end, span.to)
     }
     return start
 }
+
+private fun List<Span>.areOfOneHoldingOn(day: LocalDate) =
+    filter { day in it.from..it.to }.distinctBy { it.holding }.size == 1

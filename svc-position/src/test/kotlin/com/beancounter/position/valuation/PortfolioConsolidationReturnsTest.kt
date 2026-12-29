@@ -171,6 +171,18 @@ class PortfolioConsolidationReturnsTest {
     }
 
     @Test
+    fun `should keep what was sold on the day another portfolio held or bought it`() {
+        val handedOver = bought.plusDays(5)
+        val buyOn = { date: LocalDate -> listOf(buy.copy(tradeDate = date)) }
+
+        val flows = consolidated(USD, listOf(buy, sell(handedOver)), buyOn(handedOver)).cashFlowsIn(Position.In.TRADE)
+        val sameDay = consolidated(USD, listOf(buy, sell(bought)), buyOn(bought)).cashFlowsIn(Position.In.TRADE)
+
+        assertThat(listOf(flows, sameDay).map { it.cashFlows.size }).containsOnly(3)
+        assertThat(flows.closedCycles + sameDay.closedCycles).isEmpty()
+    }
+
+    @Test
     fun `should start again with what is bought on the day everything was sold`() {
         val sold = bought.plusDays(5)
 

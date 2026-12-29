@@ -126,9 +126,13 @@ private class SnapshotReplay(
 
     /**
      * What the BALANCE trns of the day being valued added beyond their contributions: earned before the
-     * day's money came in, not by it. Null when it needs a price that is not known.
+     * day's money came in, not by it, unless that money went into the account itself. Null when it needs a
+     * price that is not known.
      */
     private var restatedReturn: BigDecimal? = BigDecimal.ZERO
+
+    /** The accounts that money was recorded in or out of on the day being valued. */
+    private val movedOnDay = mutableSetOf<String>()
 
     /** Whether anything measured was below nothing since the snapshot before the one being taken. */
     private var owes = false
@@ -140,6 +144,7 @@ private class SnapshotReplay(
         val valueBeforeFlow = if (remaining.firstOrNull()?.tradeDate == valDate) growthValueOn(valDate) else null
         restatedReturn = BigDecimal.ZERO
         flowOnDay = BigDecimal.ZERO
+        movedOnDay.clear()
         advanceWhile { it.tradeDate == valDate }
         val marketValue = prices.on(valDate).marketValue(positions, portfolio.currency)
         val measuredValue = prices.on(valDate).marketValue(positions, portfolio.currency, boundary)
@@ -171,6 +176,7 @@ private class SnapshotReplay(
             val trn = transactions[trnIndex]
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
+            if (amount?.signum() != 0) movedOnDay += trn.asset.id
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
             // What an asset growth leaves out pays is money in from outside.
@@ -233,7 +239,9 @@ private class SnapshotReplay(
     ): BigDecimal? {
         val after = balanceState(trn)
         val flow = after.basis minusKnown before.basis
-        restatedReturn = restatedReturn plusKnown (after.value minusKnown before.value minusKnown flow)
+        if (trn.asset.id !in movedOnDay) {
+            restatedReturn = restatedReturn plusKnown (after.value minusKnown before.value minusKnown flow)
+        }
         return flow
     }
 

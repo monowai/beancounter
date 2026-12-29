@@ -208,6 +208,31 @@ class PerformancePrivateAssetTest {
     }
 
     @Test
+    fun `should measure what a balance gained against the money recorded that day too`() {
+        val pension = privateAsset("PENSION", category = "POLICY", included = true)
+        val stated = today.minusMonths(2)
+        givenTrns(
+            balance(pension, today.minusMonths(14), "10000"),
+            buy(pension, stated, "5000").copy(
+                trnType = TrnType.ADD,
+                quantity = BigDecimal("5000"),
+                cashAsset = null
+            ),
+            balance(pension, stated, "20000")
+        )
+        givenPrices(pension to "1")
+
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+
+        assertThat(last.growthOf1000?.toDouble()).isCloseTo(1333.33, Offset.offset(0.01))
+        assertThat(last.netContributions).isEqualByComparingTo("15000")
+    }
+
+    @Test
     fun `should leave an opted-in pension out of growth when its balance changed with nothing recorded`() {
         val pension = privateAsset("PENSION", category = "POLICY", included = true)
         val share = privateAsset("SHARE", category = "Equity", included = true)

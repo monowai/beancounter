@@ -34,6 +34,9 @@ data class PerformanceDataPoint(
      */
     @JsonIgnore
     val valueBeforeFlow: BigDecimal? = null,
+    /** What was paid in (positive) or out on the day; null when it is not known. Kept from clients like [valueBeforeFlow]. */
+    @JsonIgnore
+    val flowOnDay: BigDecimal? = BigDecimal.ZERO,
     /**
      * [measuredValue] as growth is measured on it: a holding without a price that day counts at its own
      * last known one. Null when it never had one. Kept from clients like [valueBeforeFlow].

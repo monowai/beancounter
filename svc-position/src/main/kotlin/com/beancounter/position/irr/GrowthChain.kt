@@ -23,7 +23,8 @@ internal class GrowthDay(
 )
 
 /**
- * Links the growth of one valued day to the next, starting at 1 on the first day whose value is known.
+ * Links the growth of one valued day to the next, starting at 1 with the first value that is known: what was
+ * held before the first day's deals, or else the day's own.
  *
  * A day whose value is not known has no growth to show, and growth runs from the known day before it to
  * the known day after. A day money moved on must be valued all the same (GIPS 2.A.23), so it is taken at
@@ -42,6 +43,7 @@ internal class GrowthChain {
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
         val value = day.value ?: day.growthValue.takeIf { day.flow?.signum() != 0 }
+        if (lastKnown == null && value != null) day.valueBeforeFlow?.let(::startFrom)
         if (!isMeasurable(day, value) || day.flow == null) factor = null
         lastKnown?.let { from ->
             val flow = day.flow ?: BigDecimal.ZERO

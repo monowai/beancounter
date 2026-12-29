@@ -213,6 +213,7 @@ class PerformanceService(
                                 ?.subtract(BigDecimal.ONE),
                         cumulativeDividends = snapshot.cumulativeDividends,
                         valueBeforeFlow = snapshot.valueBeforeFlow,
+                        flowOnDay = snapshot.externalCashFlow,
                         holdsUnits = snapshot.holdsUnits,
                         growthValue = snapshot.growthValue,
                         measuredValue = snapshot.measuredValue

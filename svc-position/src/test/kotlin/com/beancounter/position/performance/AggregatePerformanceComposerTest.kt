@@ -23,7 +23,8 @@ class AggregatePerformanceComposerTest {
         val value: String?,
         val contributed: String,
         val beforeFlow: String? = null,
-        val holdsUnits: Boolean = false
+        val holdsUnits: Boolean = false,
+        val flow: String = "0"
     )
 
     private fun composite(vararg portfolios: List<Day>): List<Double?> =
@@ -44,7 +45,8 @@ class AggregatePerformanceComposerTest {
                                 cumulativeReturn = BigDecimal.ZERO,
                                 cumulativeDividends = BigDecimal.ZERO,
                                 valueBeforeFlow = day.beforeFlow?.let(::BigDecimal),
-                                holdsUnits = day.holdsUnits
+                                holdsUnits = day.holdsUnits,
+                                flowOnDay = BigDecimal(day.flow)
                             )
                         }
                     )
@@ -52,6 +54,15 @@ class AggregatePerformanceComposerTest {
         return composer
             .compose(perPortfolio, USD)
             .data
+    }
+
+    @Test
+    fun `should count the step of the first day when money moved on it`() {
+        // 255 held at that day's prices, 300 paid in, 510 at its close; the other portfolio held 445 all along.
+        val dealt = listOf(Day("918.92", "510", "600", beforeFlow = "255", holdsUnits = true, flow = "300"))
+        val held = listOf(Day("1000", "445", "400", holdsUnits = true))
+
+        assertThat(composite(dealt, held)).containsExactly(955.0)
     }
 
     private val emptyForADay =

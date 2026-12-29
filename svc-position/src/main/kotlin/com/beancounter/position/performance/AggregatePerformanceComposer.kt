@@ -90,6 +90,7 @@ class AggregatePerformanceComposer(
                             contrib = p.netContributions,
                             divs = p.cumulativeDividends,
                             beforeFlow = p.valueBeforeFlow,
+                            flowOnDay = p.flowOnDay,
                             holdsUnits = p.holdsUnits,
                             growthValue = p.growthValue
                         )
@@ -118,7 +119,7 @@ class AggregatePerformanceComposer(
     ): List<BigDecimal?> {
         val chain = GrowthChain()
         return totals.mapIndexed { i, total ->
-            val steps = if (i == 0) emptyList() else perPortfolio.map { Step(it[i - 1], it[i]) }
+            val steps = perPortfolio.map { Step(it.getOrNull(i - 1), it[i]) }
             chain.next(
                 GrowthDay(
                     value = total.mv,
@@ -133,16 +134,16 @@ class AggregatePerformanceComposer(
 
     /** One portfolio's move from one day to the next. */
     private class Step(
-        prev: DisplaySnapshot,
+        prev: DisplaySnapshot?,
         curr: DisplaySnapshot
     ) {
-        val flow: BigDecimal? = curr.contrib minusKnown prev.contrib
+        val flow: BigDecimal? = if (prev == null) curr.flowOnDay else curr.contrib minusKnown prev.contrib
 
         /** What it held before the flow. */
         val beforeFlow: BigDecimal? =
             when {
                 curr.beforeFlow != null || flow?.signum() == 0 -> curr.beforeFlow ?: curr.growthValue
-                prev.mv?.signum() == 0 -> BigDecimal.ZERO
+                prev?.mv?.signum() == 0 -> BigDecimal.ZERO
                 else -> curr.growthValue minusKnown flow
             }
     }
@@ -222,6 +223,7 @@ class AggregatePerformanceComposer(
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
         val beforeFlow: BigDecimal?,
+        val flowOnDay: BigDecimal?,
         val holdsUnits: Boolean,
         val growthValue: BigDecimal?
     )

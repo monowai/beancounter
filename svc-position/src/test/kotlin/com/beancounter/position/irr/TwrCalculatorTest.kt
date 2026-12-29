@@ -245,6 +245,18 @@ class TwrCalculatorTest {
         assertThat(growth("0" to "0", "900" to "1000", "990" to "0")).containsExactly(1000.0, 1000.0, 1100.0)
     }
 
+    @Test
+    fun `should count the step of the first day whose value is known when money moved on it`() {
+        // 300 is bought on a day without a price; a year later 300 more, when both are worth 510.
+        val held = ValuationSnapshot(LocalDate.of(2024, 1, 1), null, BigDecimal("300"), true, BigDecimal.ZERO)
+        val more =
+            ValuationSnapshot(LocalDate.of(2025, 1, 1), BigDecimal("510"), BigDecimal("300"), true, BigDecimal("255"))
+
+        listOf(listOf(held, more), listOf(more)).forEach { days ->
+            assertThat(growth(days).last()).isCloseTo(918.919, Offset.offset(0.001))
+        }
+    }
+
     /** 1000 held; that day's flow leaves [close], and what was held is worth [before]. */
     private fun growthAcrossFlow(
         before: String,

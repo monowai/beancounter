@@ -113,6 +113,28 @@ class JpaPerformanceCacheServiceTest {
     }
 
     @Test
+    fun `should keep a series that also leaves out another portfolio's holding apart from the portfolio's own`() {
+        val own =
+            CachedSnapshot(
+                valuationDate = date1,
+                marketValue = BigDecimal("1200"),
+                externalCashFlow = BigDecimal.ZERO,
+                netContributions = BigDecimal.ZERO,
+                cumulativeDividends = BigDecimal.ZERO,
+                assetIds = setOf("shares-id", "bonds-id")
+            )
+        val combined = usd(portfolioId).copy(alsoLeftOut = "of-the-other")
+
+        cacheService.storeSnapshots(usd(portfolioId), listOf(own))
+        cacheService.storeSnapshots(combined, listOf(own.copy(measuredValue = BigDecimal("200"))))
+
+        val kept = cacheService.findAllSnapshots(usd(portfolioId)).single()
+        assertThat(kept.measuredValue).isEqualByComparingTo("1200")
+        assertThat(kept.assetIds).containsExactlyInAnyOrder("shares-id", "bonds-id")
+        assertThat(cacheService.findAllSnapshots(combined).single().measuredValue).isEqualByComparingTo("200")
+    }
+
+    @Test
     fun `find returns empty for missing dates`() {
         val result = cacheService.findSnapshots(usd(portfolioId), listOf(date1))
         assertThat(result).isEmpty()

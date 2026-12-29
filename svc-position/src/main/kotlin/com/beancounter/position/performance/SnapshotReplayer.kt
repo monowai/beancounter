@@ -43,6 +43,14 @@ class SnapshotReplayer(
             .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
     }
 
+    /** The assets of [transactions] that growth can measure, but for cash. */
+    fun assetIds(transactions: List<Trn>): Set<String> =
+        transactions
+            .map { it.asset }
+            .filterNot { cashUtils.isCash(it) || boundary.isExcluded(it) }
+            .map { it.id }
+            .toSet()
+
     /**
      * When to value the portfolio: at each flow event plus the first of each month,
      * and always [startDate] and [endDate], all within the range.

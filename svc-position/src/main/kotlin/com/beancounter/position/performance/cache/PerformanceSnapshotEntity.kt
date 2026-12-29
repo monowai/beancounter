@@ -22,7 +22,7 @@ private const val SNAPSHOT_SCALE = 12
     uniqueConstraints = [
         UniqueConstraint(
             name = "uk_portfolio_date",
-            columnNames = ["portfolio_id", "currency", "valuation_date"]
+            columnNames = ["portfolio_id", "currency", "also_left_out", "valuation_date"]
         )
     ]
 )
@@ -58,6 +58,10 @@ data class PerformanceSnapshotEntity(
     @Convert(converter = LeftOutConverter::class)
     @Column(name = "left_out", nullable = false, columnDefinition = "TEXT")
     val leftOut: List<LeftOut> = emptyList(),
+    @Column(name = "also_left_out", nullable = false, length = 36)
+    val alsoLeftOut: String = "",
+    @Column(name = "asset_ids", nullable = false, columnDefinition = "TEXT")
+    val assetIds: String = "",
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the
     // configured beancounter.zone itself. The one caller (JpaPerformanceCacheService)
     // passes an explicit LocalDateTime.now(dateUtils.zoneId).

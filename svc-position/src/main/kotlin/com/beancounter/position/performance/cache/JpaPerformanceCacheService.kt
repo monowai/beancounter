@@ -19,7 +19,12 @@ class JpaPerformanceCacheService(
     private val keyGen = KeyGenUtils()
 
     override fun findAllSnapshots(key: SeriesKey): List<CachedSnapshot> {
-        val entities = repository.findByPortfolioIdAndCurrencyOrderByValuationDate(key.portfolioId, key.currency)
+        val entities =
+            repository.findByPortfolioIdAndCurrencyAndAlsoLeftOutOrderByValuationDate(
+                key.portfolioId,
+                key.currency,
+                key.alsoLeftOut
+            )
         log.trace("Cache lookup all: {}, found={}", key, entities.size)
         return entities.map { it.toCachedSnapshot() }
     }
@@ -28,7 +33,13 @@ class JpaPerformanceCacheService(
         key: SeriesKey,
         dates: List<LocalDate>
     ): List<CachedSnapshot> {
-        val entities = repository.findByPortfolioIdAndCurrencyAndValuationDateIn(key.portfolioId, key.currency, dates)
+        val entities =
+            repository.findByPortfolioIdAndCurrencyAndAlsoLeftOutAndValuationDateIn(
+                key.portfolioId,
+                key.currency,
+                key.alsoLeftOut,
+                dates
+            )
         log.trace("Cache lookup: {}, requested={}, found={}", key, dates.size, entities.size)
         return entities.map { it.toCachedSnapshot() }
     }
@@ -50,11 +61,20 @@ class JpaPerformanceCacheService(
         // The snapshots are one recompute's series and replace the cache. Rows on
         // other dates come from an earlier pass (another window's date grid, or
         // older TWR rules) and would make the cached series jump between passes.
-        repository.deleteByPortfolioIdAndCurrencyAndValuationDateNotIn(key.portfolioId, key.currency, datesToStore)
+        repository.deleteByPortfolioIdAndCurrencyAndAlsoLeftOutAndValuationDateNotIn(
+            key.portfolioId,
+            key.currency,
+            key.alsoLeftOut,
+            datesToStore
+        )
         val existingByDate =
             repository
-                .findByPortfolioIdAndCurrencyAndValuationDateIn(key.portfolioId, key.currency, datesToStore)
-                .associateBy { it.valuationDate }
+                .findByPortfolioIdAndCurrencyAndAlsoLeftOutAndValuationDateIn(
+                    key.portfolioId,
+                    key.currency,
+                    key.alsoLeftOut,
+                    datesToStore
+                ).associateBy { it.valuationDate }
         val toSave =
             snapshots.map { snapshot ->
                 existingByDate[snapshot.valuationDate]?.copy(
@@ -68,7 +88,8 @@ class JpaPerformanceCacheService(
                     owes = snapshot.owes,
                     charted = snapshot.charted,
                     measuredValue = snapshot.measuredValue,
-                    leftOut = snapshot.leftOut
+                    leftOut = snapshot.leftOut,
+                    assetIds = snapshot.assetIds.joinToString(",")
                 ) ?: PerformanceSnapshotEntity(
                     id = keyGen.id,
                     portfolioId = key.portfolioId,
@@ -85,6 +106,8 @@ class JpaPerformanceCacheService(
                     charted = snapshot.charted,
                     measuredValue = snapshot.measuredValue,
                     leftOut = snapshot.leftOut,
+                    alsoLeftOut = key.alsoLeftOut,
+                    assetIds = snapshot.assetIds.joinToString(","),
                     createdAt = LocalDateTime.now(dateUtils.zoneId)
                 )
             }
@@ -134,6 +157,7 @@ class JpaPerformanceCacheService(
             owes = owes,
             charted = charted,
             measuredValue = measuredValue,
-            leftOut = leftOut
+            leftOut = leftOut,
+            assetIds = if (assetIds.isEmpty()) emptySet() else assetIds.split(",").toSet()
         )
 }

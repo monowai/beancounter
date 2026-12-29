@@ -25,17 +25,26 @@ data class CachedSnapshot(
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.measuredValue]. */
     val measuredValue: BigDecimal? = marketValue,
     /** The holdings left out of all but [marketValue], the same on every day of a series. */
-    val leftOut: List<LeftOut> = emptyList()
+    val leftOut: List<LeftOut> = emptyList(),
+    /**
+     * The assets a series measures or leaves out, on its last day alone: a combined chart leaves out what any
+     * of its portfolios does, and finds those that hold it by this.
+     */
+    val assetIds: Set<String> = emptySet()
 ) {
     /** What growth is worked out from. */
     fun toValuation() =
         ValuationSnapshot(valuationDate, measuredValue, externalCashFlow, holdsUnits, valueBeforeFlow, growthValue)
 }
 
-/** A portfolio's snapshots in one currency: a combined chart takes them in its own. */
+/**
+ * A portfolio's snapshots in one currency: a combined chart takes them in its own. [alsoLeftOut] tells a
+ * series apart that leaves out assets for another portfolio's sake; empty for the portfolio's own.
+ */
 data class SeriesKey(
     val portfolioId: String,
-    val currency: String
+    val currency: String,
+    val alsoLeftOut: String = ""
 )
 
 interface PerformanceCacheService {

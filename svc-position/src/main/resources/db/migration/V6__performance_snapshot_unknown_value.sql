@@ -17,9 +17,11 @@ DELETE FROM performance_snapshot;
 
 -- A combined chart takes a portfolio in the chart's currency, its own chart in the portfolio's.
 ALTER TABLE performance_snapshot ADD COLUMN currency VARCHAR(3) NOT NULL;
+-- Also one that leaves out what another portfolio in it does.
+ALTER TABLE performance_snapshot ADD COLUMN also_left_out VARCHAR(36) NOT NULL DEFAULT '';
 ALTER TABLE performance_snapshot DROP CONSTRAINT uk_portfolio_date;
 ALTER TABLE performance_snapshot
-    ADD CONSTRAINT uk_portfolio_date UNIQUE (portfolio_id, currency, valuation_date);
+    ADD CONSTRAINT uk_portfolio_date UNIQUE (portfolio_id, currency, also_left_out, valuation_date);
 
 -- Growth can turn on a day between a chart's dates: such a day is kept but not shown, and is only looked for
 -- where a holding was below nothing.
@@ -29,3 +31,6 @@ ALTER TABLE performance_snapshot ADD COLUMN charted BOOLEAN NOT NULL DEFAULT TRU
 -- Growth leaves out a holding whose cost is not known, while its value stays in market_value.
 ALTER TABLE performance_snapshot ADD COLUMN measured_value DECIMAL(38, 12);
 ALTER TABLE performance_snapshot ADD COLUMN left_out TEXT NOT NULL DEFAULT '[]';
+
+-- What the series is about, on its last day alone: tells which portfolios hold what another leaves out.
+ALTER TABLE performance_snapshot ADD COLUMN asset_ids TEXT NOT NULL DEFAULT '';

@@ -9,6 +9,7 @@ import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
@@ -38,10 +39,11 @@ class CombinedGrowthTest {
     private val opened = today.minusMonths(12)
     private val rose = today.minusMonths(6).withDayOfMonth(17)
     private val shares = Asset(code = "SHARES", id = "SHARES-id", market = Market("US"))
+    private val bonds = Asset(code = "BONDS", id = "BONDS-id", market = Market("US"))
     private val first = portfolio("FIRST")
     private val second = portfolio("SECOND")
     private val trns =
-        mapOf(
+        mutableMapOf(
             first.id to listOf(buy(first, opened, units = "10", amount = "1000")),
             second.id to listOf(buy(second, rose, units = "5", amount = "600"))
         )
@@ -56,7 +58,12 @@ class CombinedGrowthTest {
         mock<PriceService> {
             on { getBulkPrices(any(), any()) } doAnswer { asked ->
                 val dates = asked.getArgument<BulkPriceRequest>(0).dates
-                BulkPriceResponse(dates.associateWith { listOf(closeOn(LocalDate.parse(it))) })
+                BulkPriceResponse(
+                    dates.associateWith {
+                        val date = LocalDate.parse(it)
+                        listOf(closeOn(date), MarketData(bonds, priceDate = date, close = BigDecimal("100")))
+                    }
+                )
             }
         }
     private val service =
@@ -65,7 +72,8 @@ class CombinedGrowthTest {
             accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour()))),
             priceService = priceService,
             fxRateService = mock<FxService>(),
-            tokenService = mock<TokenService> { on { bearerToken } doReturn "token" }
+            tokenService = mock<TokenService> { on { bearerToken } doReturn "token" },
+            cacheService = MemoryCache()
         )
 
     @Test
@@ -85,6 +93,36 @@ class CombinedGrowthTest {
         assertThat(flowDays).contains(opened, rose, today).doesNotHaveDuplicates().isSorted()
     }
 
+    @Test
+    fun `should leave out of them all what one of them holds at a cost that is not known`() {
+        // Five shares came in with no word of what they cost, beside bonds that kept their price.
+        trns[second.id] =
+            listOf(
+                buy(second, opened, units = "10", amount = "1000", asset = bonds),
+                buy(second, opened, units = "5", amount = "0").copy(trnType = TrnType.ADD)
+            )
+        trns[first.id] = trns.getValue(first.id) + buy(first, opened, units = "10", amount = "1000", asset = bonds)
+
+        // The second time from what the first kept.
+        repeat(2) {
+            val combined = combined()
+
+            assertThat(combined.leftOut).containsExactly(LeftOut.of(shares, LeftOut.Reason.NO_COST))
+            assertThat(combined.series).allSatisfy { assertThat(it.growthOf1000).isEqualByComparingTo("1000") }
+            val last = combined.series.last()
+            assertThat(last.lifetimeContributions).isEqualByComparingTo("2000")
+            assertThat(last.marketValue).isEqualByComparingTo("3800")
+        }
+        // On its own the first portfolio knows what its shares cost: 2,000 became 2,200.
+        assertThat(
+            service
+                .calculate(first, 12)
+                .data.series
+                .last()
+                .growthOf1000
+        ).isEqualByComparingTo("1100")
+    }
+
     private fun combined(): AggregatedPerformanceData = service.aggregate(listOf(first, second), 12, USD).data
 
     private fun closeOn(date: LocalDate) =
@@ -96,10 +134,11 @@ class CombinedGrowthTest {
         portfolio: Portfolio,
         date: LocalDate,
         units: String,
-        amount: String
+        amount: String,
+        asset: Asset = shares
     ) = Trn(
         trnType = TrnType.BUY,
-        asset = shares,
+        asset = asset,
         tradeDate = date,
         quantity = BigDecimal(units),
         tradeAmount = BigDecimal(amount),

@@ -1,10 +1,12 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Component
 import java.time.LocalDate
+import java.util.UUID
 
 /**
  * A portfolio's performance snapshots as last computed. A cache failure never fails a performance request.
@@ -22,9 +24,10 @@ class PerformanceSnapshotCache(
      */
     fun fresh(
         portfolio: Portfolio,
-        endDate: LocalDate
+        endDate: LocalDate,
+        alsoLeftOut: List<LeftOut> = emptyList()
     ): List<CachedSnapshot> {
-        val cached = load(portfolio.seriesKey())
+        val cached = load(portfolio.seriesKey(alsoLeftOut))
         val isFresh = cached.any { it.valuationDate == endDate }
         log.debug(
             "Cache {}: portfolio={}, snapshots={}",
@@ -37,11 +40,12 @@ class PerformanceSnapshotCache(
 
     fun store(
         portfolio: Portfolio,
-        snapshots: List<CachedSnapshot>
+        snapshots: List<CachedSnapshot>,
+        alsoLeftOut: List<LeftOut> = emptyList()
     ) {
         try {
             if (!cacheService.isAvailable()) return
-            cacheService.storeSnapshots(portfolio.seriesKey(), snapshots)
+            cacheService.storeSnapshots(portfolio.seriesKey(alsoLeftOut), snapshots)
         } catch (e: DataAccessException) {
             log.warn("Cache store failed, computation unaffected: {}", e.message)
         }
@@ -57,7 +61,19 @@ class PerformanceSnapshotCache(
         }
     }
 
-    private fun Portfolio.seriesKey() = SeriesKey(id, currency.code)
+    private fun Portfolio.seriesKey(alsoLeftOut: List<LeftOut>) =
+        SeriesKey(id, currency.code, if (alsoLeftOut.isEmpty()) "" else keyOf(alsoLeftOut))
+
+    /** Of one length however many there are. */
+    private fun keyOf(leftOut: List<LeftOut>) =
+        UUID
+            .nameUUIDFromBytes(
+                leftOut
+                    .map { it.assetId }
+                    .sorted()
+                    .joinToString(",")
+                    .toByteArray()
+            ).toString()
 
     companion object {
         private val log = LoggerFactory.getLogger(PerformanceSnapshotCache::class.java)

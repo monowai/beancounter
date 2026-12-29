@@ -151,6 +151,7 @@ class PositionValuationService(
         }
         positions.positions.values.forEach {
             it.forgetChangeWhenRestatedOn(asAtDate)
+            it.isDealtOnDay = it.deals.any { deal -> deal.date == asAtDate }
             // Nothing reads them once it is valued, and what is valued can be cached.
             it.deals.clear()
         }

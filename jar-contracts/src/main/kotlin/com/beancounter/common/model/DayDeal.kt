@@ -7,7 +7,8 @@ import java.time.LocalDate
  * Units of a holding bought or moved in on a day, negative when sold or moved out.
  *
  * @param paid what they cost in the holding's trade currency, negative when it is what they fetched;
- *   null when that is not known, and for units moved without money: those are worth what the market says
+ *   null when that is not known. Units moved without money are worth what the market says: only what those
+ *   moved out were stated to be worth is here, for a day without a price
  */
 data class DayDeal(
     val date: LocalDate,

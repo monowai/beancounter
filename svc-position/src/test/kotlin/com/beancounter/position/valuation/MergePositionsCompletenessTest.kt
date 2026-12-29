@@ -40,6 +40,7 @@ class MergePositionsCompletenessTest {
             "wasStated", // likewise
             "isChangeUnpriced", // derived by the valuation that follows
             "isChangeLeftOut", // likewise
+            "isDealtOnDay", // likewise
             "restatedOnDay", // derived by the valuation that follows, from deals
             "soldOutSpans", // read by adoptDates to find when the holdings together opened
             "heldFrom", // likewise

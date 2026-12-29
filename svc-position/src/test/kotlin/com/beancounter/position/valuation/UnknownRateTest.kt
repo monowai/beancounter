@@ -209,7 +209,9 @@ class UnknownRateTest {
 
         // What it cost is lost, at the rate of the day it was paid.
         val lost = valued(portfolio, listOf(trn(TrnType.BUY, "1000", "1.50"), held), prices)
-        assertThat(lost.totals.getValue(Position.In.PORTFOLIO).leftOut).isEmpty()
+        // A price of nothing says none of the day before, so how much of that was today is not known.
+        assertThat(lost.totals.getValue(Position.In.PORTFOLIO).leftOut)
+            .containsExactly(LeftOut.of(shares, LeftOut.Reason.NO_CHANGE))
         assertThat(lost.sharesIn(Position.In.PORTFOLIO).totalGain).isEqualByComparingTo("-1500")
     }
 

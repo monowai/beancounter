@@ -68,6 +68,57 @@ class LastDayTest {
     }
 
     @Test
+    fun `should only know what units gained that left without a price when the entry states their value`() {
+        val held = trn(TrnType.BUY, share, "200", "20000", before)
+        val gone = { type: TrnType, amount: String ->
+            valued(
+                portfolio,
+                listOf(held, trn(type, share, "200", amount)),
+                mapOf(share to "103"),
+                pricedOn = VALUED_ON.minusDays(1)
+            )
+        }
+
+        val moved = gone(TrnType.REDUCE, "0")
+        assertThat(moved.of(share).gainOnDay).isNull()
+        assertThat(moved.total.leftOut).containsExactly(LeftOut.of(share, LeftOut.Reason.NO_CHANGE))
+        listOf(TrnType.SELL, TrnType.REDUCE).forEach {
+            val stated = gone(it, "20000")
+            assertThat(stated.of(share).gainOnDay).isEqualByComparingTo("-600")
+            assertThat(stated.total.leftOut).isEmpty()
+        }
+    }
+
+    @Test
+    fun `should know the change of what was sold that day, though it is nothing, beside one that is not known`() {
+        val trns =
+            listOf(
+                trn(TrnType.BUY, house, "100", "90", before),
+                trn(TrnType.SELL, house, "100", "100"),
+                trn(TrnType.ADD, share, "10", "900", before)
+            )
+
+        val total =
+            valued(
+                portfolio,
+                trns,
+                mapOf(house to "1", share to "80"),
+                pricedOn = VALUED_ON.minusDays(11)
+            ).total
+        assertThat(total.gainOnDay).isEqualByComparingTo("0")
+        assertThat(total.leftOut).containsExactly(LeftOut.of(share, LeftOut.Reason.NO_CHANGE))
+        val soldBefore = trns.map { if (it.trnType == TrnType.SELL) it.copy(tradeDate = before.plusDays(9)) else it }
+        assertThat(
+            valued(
+                portfolio,
+                soldBefore,
+                mapOf(house to "1", share to "80"),
+                pricedOn = VALUED_ON.minusDays(11)
+            ).total.gainOnDay
+        ).isNull()
+    }
+
+    @Test
     fun `should take nothing for known because an account beside it is stated at nothing`() {
         val moved = trn(TrnType.ADD, share, "10", "0", before)
         val nothing = trn(TrnType.BALANCE, house, "0", "0", before)

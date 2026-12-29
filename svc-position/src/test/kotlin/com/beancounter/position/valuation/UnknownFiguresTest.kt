@@ -354,7 +354,7 @@ class UnknownFiguresTest {
     ) = PortfolioBreakdown(holder.id, holder.code, holder.name, BigDecimal(units))
 
     @Test
-    fun `should not know the change on day without the price before, but know the value`() {
+    fun `should not know the change on day without the price before, but know the value, and name it`() {
         val valued = valued(priceOfPriced, TestHelpers.createTestMarketData(missing, BigDecimal("90")))
 
         val values =
@@ -367,7 +367,9 @@ class UnknownFiguresTest {
         assertThat(values.priceData.changePercent).isNull()
         val total = valued.totals.getValue(Position.In.PORTFOLIO)
         assertThat(total.marketValue).isEqualByComparingTo("1650")
-        assertThat(listOf(total.gainOnDay, total.getGainOnDayPercent())).containsOnlyNulls()
+        assertThat(total.gainOnDay).isEqualByComparingTo("100")
+        assertThat(total.gainOnDayValue).isEqualByComparingTo("1200")
+        assertThat(total.leftOut).containsExactly(LeftOut.of(missing, LeftOut.Reason.NO_CHANGE))
     }
 
     @Test

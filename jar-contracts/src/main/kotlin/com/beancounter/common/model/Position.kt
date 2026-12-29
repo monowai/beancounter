@@ -104,10 +104,12 @@ class Position(
             }
         val units = trn.quantity.abs().multiply(direction)
         if (trn.trnType == TrnType.ADD || trn.trnType == TrnType.REDUCE) {
-            deals.add(DayDeal(trn.tradeDate, units, paid = null, isInKind = true))
+            // What came in was worth the market's price, whatever it had cost. What left can state its value.
+            val stated = if (trn.trnType == TrnType.REDUCE && trn.tradeAmount.signum() != 0) worthOf(trn) else null
+            deals.add(DayDeal(trn.tradeDate, units, stated?.negate(), isInKind = true))
             return
         }
-        val paid = trn.tradeAmount.multiply(direction) convertedAt trn.rateInto(In.TRADE, getMoneyValues(In.TRADE))
+        val paid = worthOf(trn)?.multiply(direction)
         deals.add(DayDeal(trn.tradeDate, units, paid))
     }
 
@@ -146,6 +148,10 @@ class Position(
      */
     @JsonIgnore
     var isChangeUnpriced: Boolean = false
+
+    /** Whether units were dealt in on the day valued, set by valuation: its change is then of that day. */
+    @JsonIgnore
+    var isDealtOnDay: Boolean = false
 
     /** Whether totals leave it out of the change on the day, and name it. */
     @get:JsonIgnore
@@ -227,3 +233,7 @@ class Position(
 
     override fun toString(): String = "Position(asset=$asset)"
 }
+
+/** The amount of [trn] in the currency this trades in. */
+private fun Position.worthOf(trn: Trn): BigDecimal? =
+    trn.tradeAmount convertedAt trn.rateInto(Position.In.TRADE, getMoneyValues(Position.In.TRADE))

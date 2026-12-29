@@ -7,6 +7,7 @@ import com.beancounter.common.model.knownIn
 import com.beancounter.common.model.leavesOutDebt
 import com.beancounter.common.model.withKnownChange
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.sumKnown
 import java.math.BigDecimal
 
 private val cashUtils = CashUtils()
@@ -14,8 +15,8 @@ private val cashUtils = CashUtils()
 /**
  * The change on day of every holding in [bucket], summed, without those whose value is not known or whose
  * change is not; cash has none. Null when that of a holding that counts is not known, or when all that is held
- * is left out, unless what was sold out of gained something. The one definition behind the published portfolio
- * figure and the net-worth headline.
+ * is left out, unless something was sold out of on the day or gained something. The one definition behind the
+ * published portfolio figure and the net-worth headline.
  */
 fun Positions.gainOnDay(bucket: Position.In): BigDecimal? {
     val counted =
@@ -24,7 +25,12 @@ fun Positions.gainOnDay(bucket: Position.In): BigDecimal? {
             .knownIn(bucket)
             .withKnownChange(bucket)
     val gain = { holding: Position -> holding.getMoneyValues(bucket).gainOnDay }
-    return counted.sumOfHeld(gain) ?: counted.sum(gain)?.takeIf { it.signum() != 0 }
+    return counted.sumOfHeld(gain)
+        ?: counted.counted
+            .filter { it.isDealtOnDay || gain(it)?.signum() != 0 }
+            .takeIf { it.isNotEmpty() }
+            ?.map(gain)
+            ?.sumKnown()
 }
 
 /**

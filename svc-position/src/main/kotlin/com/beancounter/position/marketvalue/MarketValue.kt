@@ -68,6 +68,7 @@ private fun MarketData.gainOfSoldOut(
         }
         priceDate < asAt && position.dealsSince(asAt).isNotEmpty() -> {
             gainSince(asAt, position, close.takeUnless { isTooOldFor(asAt) })
+                .takeIf { position.dealsSince(asAt).none { it.isInKind && it.units.signum() > 0 } }
         }
         else -> {
             gainSince(priceDate, position, previousPriceFor(asAt))
@@ -86,17 +87,22 @@ private fun MarketData.gainSince(
     return close.multiply(held) minusKnown valueBefore minusKnown deals.map(::paidFor).sumKnown()
 }
 
-/** What [deal] paid: units that moved without money came or went at this price. */
-private fun MarketData.paidFor(deal: DayDeal): BigDecimal? =
-    if (deal.isInKind) close.multiply(deal.units) else deal.paid
+/**
+ * What [deal] paid: units that moved without money came or went at this price. Those that left on a day after it
+ * went at what they were stated to be worth, if they were.
+ */
+private fun MarketData.paidFor(deal: DayDeal): BigDecimal? {
+    val isUnpriced = !isPrivate && deal.units.signum() < 0 && deal.date.isAfter(priceDate)
+    return if (deal.isInKind && !isUnpriced) close.multiply(deal.units) else deal.paid
+}
 
 /**
  * What a holding sold out of on [asAt] gained that day, told by the money its deals moved: with a price for
- * neither day, what was held before or moved without money is not known.
+ * neither day, what was held before or came in without money is not known.
  */
 private fun Position.gainOnLastDay(asAt: LocalDate): BigDecimal? {
     val deals = dealsSince(asAt)
-    val isKnown = deals.sumOf { it.units }.signum() == 0 && deals.none { it.isInKind }
+    val isKnown = deals.sumOf { it.units }.signum() == 0
     return if (isKnown) BigDecimal.ZERO minusKnown deals.map { it.paid }.sumKnown() else null
 }
 
@@ -153,8 +159,7 @@ class MarketValue(
         positions.valueMovedUnits(marketData, rate(tradeCurrency, positions.portfolio.currency, rates))
         if (!isCash) {
             val gainOnDay = marketData.gainOnDay(position, asAt)
-            position.isChangeUnpriced =
-                gainOnDay == null && (marketData.isTooOldFor(asAt) || !position.quantityValues.hasPosition())
+            position.isChangeUnpriced = gainOnDay == null
             keepGainOnDay(positions, position, gainOnDay, rates)
         }
 

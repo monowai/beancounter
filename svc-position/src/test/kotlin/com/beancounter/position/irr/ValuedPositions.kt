@@ -52,7 +52,10 @@ import java.time.LocalDate
 
 internal val VALUED_ON: LocalDate = LocalDate.of(2026, 1, 2)
 
-/** [trns] accumulated and valued on [VALUED_ON] at [closes] of [pricedOn] and [rates], as a request for them is. */
+/**
+ * [trns] accumulated and valued on [VALUED_ON] at [closes] of [pricedOn] and [rates], as a request for them
+ * is. A price has not moved since the day before.
+ */
 internal fun valued(
     portfolio: Portfolio,
     trns: List<Trn>,
@@ -114,7 +117,9 @@ private fun valuation(
 ): PositionValuationService {
     val prices =
         PriceResponse(
-            closes.map { (asset, close) -> MarketData(asset, priceDate = pricedOn, close = BigDecimal(close)) }
+            closes.mapValues { (_, close) -> BigDecimal(close) }.map { (asset, close) ->
+                MarketData(asset, priceDate = pricedOn, close = close, previousClose = close)
+            }
         )
     val fx =
         FxResponse(

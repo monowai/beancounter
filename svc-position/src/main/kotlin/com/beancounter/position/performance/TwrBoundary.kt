@@ -62,12 +62,13 @@ class TwrBoundary internal constructor(
      * is one, and so is income or a cost of an asset TWR leaves out, settled in cash it measures. What an
      * asset it measures earned or cost is return, and so is the interest on cash (GIPS 2020 glossary,
      * total return): a salary is a DEPOSIT.
-     * Currency bought with no account named to pay for it was paid for from outside.
+     * Currency bought with no account named to pay for it was paid for from outside. What moves straight
+     * between the outside and an asset TWR leaves out never comes in.
      */
     fun isExternalCashFlow(trn: Trn): Boolean =
         when (trn.trnType) {
             TrnType.DEPOSIT, TrnType.WITHDRAWAL -> {
-                true
+                !isExcluded(trn.asset)
             }
             TrnType.INCOME -> {
                 isExcludedCashLeg(trn)
@@ -76,7 +77,7 @@ class TwrBoundary internal constructor(
                 cashUtils.isCash(trn.asset) || isExcludedCashLeg(trn)
             }
             TrnType.FX_BUY -> {
-                trn.isCurrencyFromOutside
+                trn.isCurrencyFromOutside && !isExcluded(trn.asset)
             }
             else -> {
                 false
@@ -91,8 +92,11 @@ class TwrBoundary internal constructor(
             isSettledOutside(trn) ||
             isInKindTransfer(trn)
 
+    /** A trn of an asset left out, settled in another account: a DEPOSIT can name the account it is made on. */
     fun isExcludedCashLeg(trn: Trn): Boolean =
-        isExcluded(trn.asset) && trn.cashAsset != null && TrnType.isCashImpacted(trn.trnType)
+        isExcluded(trn.asset) &&
+            TrnType.isCashImpacted(trn.trnType) &&
+            trn.cashAsset?.let { toKey(it) != toKey(trn.asset) } == true
 
     /**
      * A cash-impacting trade in an included asset that names no cash asset: the

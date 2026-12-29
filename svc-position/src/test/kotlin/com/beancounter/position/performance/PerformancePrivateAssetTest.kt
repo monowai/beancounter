@@ -37,6 +37,8 @@ import org.assertj.core.data.Offset
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
@@ -330,6 +332,43 @@ class PerformancePrivateAssetTest {
         assertThat(last.marketValue).isEqualByComparingTo("11900")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
         assertThat(last.netContributions).isEqualByComparingTo("600")
+    }
+
+    @ParameterizedTest
+    @EnumSource(TrnType::class, names = ["DEPOSIT", "WITHDRAWAL"])
+    fun `should not take money moved between the outside and an account growth leaves out for a flow`(type: TrnType) {
+        val outside = privateAsset("OUTSIDE", category = "POLICY")
+        val unknownCost = privateAsset("UNKNOWN", category = "POLICY", included = true)
+        val moved = deposit(today.minusMonths(3), "60").copy(trnType = type)
+        givenTrns(
+            deposit(today.minusMonths(6), "300"),
+            balance(outside, today.minusMonths(5), "1000"),
+            balance(unknownCost, today.minusMonths(5), "1000"),
+            moved.copy(asset = outside),
+            moved.copy(asset = outside, cashAsset = outside),
+            moved.copy(asset = unknownCost),
+            balance(unknownCost, today.minusMonths(2), "2000"),
+            balance(unknownCost, today.minusMonths(1), "2200")
+        )
+        givenPrices(outside to "1", unknownCost to "1")
+
+        val alone =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+        val together =
+            performanceService
+                .aggregate(listOf(portfolio), 12, USD)
+                .data.series
+                .last()
+
+        assertThat(listOf(alone.growthOf1000, together.growthOf1000)).allSatisfy {
+            assertThat(it).isEqualByComparingTo("1000")
+        }
+        assertThat(listOf(alone.netContributions, together.netContributions)).allSatisfy {
+            assertThat(it).isEqualByComparingTo("300")
+        }
     }
 
     @Test

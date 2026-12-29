@@ -131,6 +131,25 @@ class HistoricalPricesTest {
             .isEqualByComparingTo("15")
     }
 
+    @Test
+    fun `should value many units of a low price in another currency to the cent`() {
+        // SGD 0.034 is USD 0.0255 a unit, so 10,000 of them are USD 255.
+        val prices =
+            HistoricalPrices(
+                pricesOf(MarketData(sgdListed, valuationDate, close = BigDecimal("0.034"))),
+                mapOf(valuationDate.toString() to sgdToUsd("0.75")),
+                TwrBoundary()
+            ).on(valuationDate)
+        val many =
+            position(sgdListed, averageCost = "0.03").apply {
+                quantityValues = QuantityValues(purchased = BigDecimal("10000"))
+            }
+        val held = Positions(portfolio).apply { add(many) }
+
+        assertThat(prices.marketValue(held, USD)).isEqualByComparingTo("255")
+        assertThat(prices.growthValue(held, USD)).isEqualByComparingTo("255")
+    }
+
     private val sgdListed =
         Asset(code = "SGLISTED", id = "SGLISTED-id", name = "SG listed", market = Market("SGX", currencyId = SGD.code))
 

@@ -43,8 +43,11 @@ class KnownPart<T>(
     fun sumOfHeld(figure: (T) -> BigDecimal?): BigDecimal? = if (hasValue) sum(figure) else null
 }
 
-/** One entry an asset: a total of several portfolios leaves it out once. */
-fun Iterable<LeftOut>.merged(): List<LeftOut> = distinctBy { it.assetId }
+/** One entry an asset, the one that leaves out the most: a total of several portfolios names it once. */
+fun Iterable<LeftOut>.merged(): List<LeftOut> =
+    groupBy { it.assetId }.values.map { entries ->
+        entries.firstOrNull { it.reason.hidesValue } ?: entries.minBy { it.reason }
+    }
 
 /** What these holdings come to in [view]. */
 fun Iterable<Position>.knownIn(view: Position.In): KnownPart<Position> =
@@ -78,7 +81,7 @@ fun KnownPart<Position>.withKnownChange(view: Position.In): KnownPart<Position> 
         KnownPart(
             parts = counted,
             value = { holding -> holding.getMoneyValues(view).marketValue.takeUnless { holding.isChangeLeftOut } },
-            leftOut = { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) },
+            leftOut = LeftOut::ofChange,
             isHeld = { it.isHeldIn(view) }
         )
     }

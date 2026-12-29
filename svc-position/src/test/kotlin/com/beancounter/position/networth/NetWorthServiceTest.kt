@@ -944,6 +944,19 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should not name a holding at the return when only its price was old`() {
+        val old = LeftOut.of(TestHelpers.createTestAsset("only-p-usd"), LeftOut.Reason.NO_CHANGE)
+        val portfolio = portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "0").copy(leftOut = listOf(old))
+        val shares = shares(portfolio to "40000")
+        stubAggregated(listOf(portfolio), positions(portfolio, "USD", totalMarketValue = "40000", *shares), "USD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "USD").portfolios.single()
+
+        assertThat(row.leftOut).containsExactly(old)
+    }
+
+    @Test
     fun `should show the stored change without a holding that is left out of it, and name it`() {
         val named = LeftOut.of(TestHelpers.createTestAsset("only-p-usd"), LeftOut.Reason.NO_PRICE)
         val portfolio =

@@ -368,7 +368,7 @@ class UnknownFiguresTest {
         assertThat(old.gainOnDay).isEqualByComparingTo("100")
         assertThat(old.gainOnDayValue).isEqualByComparingTo("1200")
         assertThat(old.leftOut.map { it.assetId to it.reason })
-            .containsExactly(missing.id to LeftOut.Reason.NO_COST)
+            .containsExactly(missing.id to LeftOut.Reason.NO_CHANGE)
     }
 
     @Test

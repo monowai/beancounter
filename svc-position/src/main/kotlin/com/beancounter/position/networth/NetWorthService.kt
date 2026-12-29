@@ -333,7 +333,7 @@ class NetWorthService(
             leftOut =
                 (
                     part.leftOut + positions.heldBy(portfolio).withoutChange() +
-                        stored.map { it.copy(reason = LeftOut.Reason.NO_COST, debt = false) }
+                        stored.map(LeftOut::besideItsValue)
                 ).merged()
         )
     }
@@ -382,9 +382,8 @@ private class StandaloneAccount(
     val balance: BigDecimal
 )
 
-/** Holdings whose change on the day is not known, nor what of it was paid in: only their value is counted. */
-private fun Iterable<Position>.withoutChange(): List<LeftOut> =
-    filter { it.isChangeLeftOut }.map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+/** Holdings whose change on the day is not known. */
+private fun Iterable<Position>.withoutChange(): List<LeftOut> = filter { it.isChangeLeftOut }.map(LeftOut::ofChange)
 
 private fun Positions.heldBy(portfolio: Portfolio): List<Position> =
     positions.values.filter { holding -> holding.portfolioBreakdown.any { it.portfolioId == portfolio.id } }

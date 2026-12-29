@@ -12,17 +12,20 @@ import java.math.BigDecimal
 private val cashUtils = CashUtils()
 
 /**
- * The change on day of every holding in [bucket], summed, without those whose value is not known
- * or was restated that day; cash has
- * none. Null when that of a holding that counts is not known. The one definition behind the published
- * portfolio figure and the net-worth headline.
+ * The change on day of every holding in [bucket], summed, without those whose value is not known or whose
+ * change is not; cash has none. Null when that of a holding that counts is not known, or when all that is held
+ * is left out, unless what was sold out of gained something. The one definition behind the published portfolio
+ * figure and the net-worth headline.
  */
-fun Positions.gainOnDay(bucket: Position.In): BigDecimal? =
-    positions.values
-        .filterNot { cashUtils.isCash(it.asset) }
-        .knownIn(bucket)
-        .withKnownChange(bucket)
-        .sumOfHeld { it.getMoneyValues(bucket).gainOnDay }
+fun Positions.gainOnDay(bucket: Position.In): BigDecimal? {
+    val counted =
+        positions.values
+            .filterNot { cashUtils.isCash(it.asset) }
+            .knownIn(bucket)
+            .withKnownChange(bucket)
+    val gain = { holding: Position -> holding.getMoneyValues(bucket).gainOnDay }
+    return counted.sumOfHeld(gain) ?: counted.sum(gain)?.takeIf { it.signum() != 0 }
+}
 
 /**
  * What the holdings that [gainOnDay] counts are worth now, and the cash beside them, see [Totals.gainOnDayValue].
@@ -30,5 +33,7 @@ fun Positions.gainOnDay(bucket: Position.In): BigDecimal? =
  */
 fun Positions.gainOnDayValue(bucket: Position.In): BigDecimal? {
     val known = positions.values.knownIn(bucket)
-    return if (known.leftOut.leavesOutDebt()) null else known.withKnownChange(bucket).total
+    if (known.leftOut.leavesOutDebt()) return null
+    // What was sold out of is worth nothing now.
+    return known.withKnownChange(bucket).total ?: BigDecimal.ZERO.takeIf { gainOnDay(bucket) != null }
 }

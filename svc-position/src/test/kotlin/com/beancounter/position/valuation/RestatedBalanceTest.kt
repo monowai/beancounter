@@ -347,6 +347,19 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should count the change of what was sold out today beside a balance restated on the day`() {
+        val today = trn(TrnType.BALANCE, "200000", 0).copy(tradeDate = VALUED_ON)
+        val bought = trn(TrnType.BUY, "1000", 0, shares, "10").copy(tradeDate = VALUED_ON)
+        val sold = bought.copy(trnType = TrnType.SELL, tradeAmount = BigDecimal("1050"))
+
+        val total = valuedWith(stated("100000", 0), bought, sold, today).total
+        assertThat(total.gainOnDay).isEqualByComparingTo("50")
+        assertThat(total.gainOnDayValue).isEqualByComparingTo("0")
+        val without = valuedWith(stated("100000", 0), today).total
+        assertThat(listOf(without.gainOnDay, without.gainOnDayValue)).containsOnlyNulls()
+    }
+
+    @Test
     fun `should not know the day's change of a balance stated that day, whatever was recorded before`() {
         val paidIn = trn(TrnType.ADD, "20000", 3)
         val today = trn(TrnType.BALANCE, "125000", 0).copy(tradeDate = VALUED_ON)

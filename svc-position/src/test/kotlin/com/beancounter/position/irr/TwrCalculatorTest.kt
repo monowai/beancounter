@@ -297,6 +297,59 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should start growth when the money for a first purchase arrives`() {
+        // Shares bought for 100, paid for two days later, when they are worth 103.
+        val unpaid =
+            snapshots("0" to "0", "3" to "0", "103" to "100", "106.09" to "0").map { it.copy(holdsUnits = true) }
+
+        assertThat(growth(unpaid)).containsExactly(null, null, 1000.0, 1030.0)
+        assertThat(calculator.calculate(unpaid)).isEqualByComparingTo("0.03")
+    }
+
+    @Test
+    fun `should go on from what it grew to when a purchase after all was taken out is paid for later`() {
+        val days =
+            snapshots(
+                "1000" to "0",
+                "1500" to "0",
+                "0" to "-1500",
+                "0" to "0",
+                "3" to "0",
+                "103" to "100",
+                "106.09" to "0"
+            ).mapIndexed { day, valued -> valued.copy(holdsUnits = day != 2) }
+
+        assertThat(growth(days)).containsExactly(1000.0, 1500.0, 1500.0, null, null, 1500.0, 1545.0)
+    }
+
+    @Test
+    fun `should not count what shares did before they were paid for`() {
+        listOf("-3" to "97", "4" to "104").forEach { (before, close) ->
+            val days = snapshots("0" to "0", "2" to "0", close to "100").map { it.copy(holdsUnits = true) }
+            val paid = days.last().copy(valueBeforeFlow = BigDecimal(before))
+
+            assertThat(growth(days.dropLast(1) + paid)).containsExactly(null, null, 1000.0)
+        }
+    }
+
+    @Test
+    fun `should start growth when shares fell between two valuations before they were paid for`() {
+        // Bought and paid for since the last valuation, when nothing was held: worth 97 of the 100 paid.
+        val days = snapshots("0" to "0", "97" to "100", "106.7" to "0")
+        val paid = days[1].copy(holdsUnits = true, valueBeforeFlow = BigDecimal("-3"))
+
+        assertThat(growth(listOf(days[0], paid, days[2]))).containsExactly(1000.0, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should not start growth without money coming in`() {
+        val never = snapshots("0" to "0", "3" to "0", "6" to "0").map { it.copy(holdsUnits = true) }
+
+        assertThat(growth(never)).containsExactly(null, null, null)
+        assertThat(calculator.calculate(never)).isNull()
+    }
+
+    @Test
     fun `should stay at nothing after a total loss`() {
         val days = arrayOf("1000" to "0", "0" to "0", "500" to "500", "600" to "0")
 

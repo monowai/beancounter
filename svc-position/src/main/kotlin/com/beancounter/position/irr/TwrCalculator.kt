@@ -32,6 +32,25 @@ data class ValuationSnapshot(
 }
 
 /**
+ * Growth across the time up to one valuation.
+ *
+ * @param factor what everything held grew by; 1 at the first valuation, null when it cannot be measured
+ * @param isStake whether there is money in it at the valuation: anything held, or more or less than nothing
+ * @param isFunded whether money came in for what there is: only that is a stake to grow
+ */
+data class GrowthStep(
+    val factor: BigDecimal?,
+    val isStake: Boolean,
+    val isFunded: Boolean
+) {
+    constructor(factor: BigDecimal?, value: BigDecimal, paidIn: BigDecimal, holdsUnits: Boolean) : this(
+        factor = factor,
+        isStake = holdsUnits || value.signum() != 0,
+        isFunded = value.signum() > 0 && paidIn.signum() > 0
+    )
+}
+
+/**
  * Calculates Time-Weighted Return (TWR) using the chain-linking method.
  *
  * TWR measures portfolio performance independent of external cash flows (deposits/withdrawals),
@@ -62,8 +81,7 @@ class TwrCalculator {
      * Calculate a Growth of $1,000 series from valuation snapshots.
      *
      * @param snapshots ordered by date
-     * @return list of growth values, one per snapshot (starts at 1000). Null from the first
-     *   snapshot growth cannot be measured at: whatever follows would have no start to compare with.
+     * @return list of growth values, one per snapshot (starts at 1000), as [chain] says when it has none
      */
     fun calculateSeries(snapshots: List<ValuationSnapshot>): List<BigDecimal?> =
         factors(snapshots).map { it?.multiply(GROWTH_BASE, MC) }
@@ -72,9 +90,12 @@ class TwrCalculator {
     private fun factors(snapshots: List<ValuationSnapshot>): List<BigDecimal?> {
         if (snapshots.isEmpty()) return emptyList()
         val opening = if (snapshots.first().isMeasurable) BigDecimal.ONE else null
-        return snapshots.zipWithNext().runningFold(opening) { factor, (start, end) ->
-            subPeriodFactor(start, end)?.let { factor?.multiply(it, MC) }
-        }
+        val factors = listOf(opening) + snapshots.zipWithNext(::subPeriodFactor)
+        return chain(
+            snapshots.zip(factors) { day, factor ->
+                GrowthStep(factor, day.marketValue, day.externalCashFlow, day.holdsUnits)
+            }
+        )
     }
 
     private fun subPeriodFactor(
@@ -93,6 +114,31 @@ class TwrCalculator {
 
         /** What every growth-of-1000 series starts at: the value of 1000 invested on the first date. */
         val GROWTH_BASE: BigDecimal = BigDecimal("1000")
+
+        /**
+         * The growth factor at each of [steps], every step's own on top of those before.
+         *
+         * While there is no stake, at the start or once all of it was taken out, a purchase that is paid
+         * for later only pauses growth: it is null until the close of the day the money comes in, and goes
+         * on from what it was. Growth of a stake that cannot be measured is null for good, as whatever
+         * follows would have no start to compare with.
+         */
+        fun chain(steps: List<GrowthStep>): List<BigDecimal?> {
+            var growth: BigDecimal? = BigDecimal.ONE
+            var hasStake = false
+            var isPaused = false
+            return steps.map { step ->
+                val isUnmeasured = isPaused || step.factor == null
+                if (!hasStake && isUnmeasured) {
+                    isPaused = !step.isFunded
+                    if (isPaused) return@map null
+                } else {
+                    growth = step.factor?.let { growth?.multiply(it, MC) }
+                }
+                hasStake = step.isStake
+                growth
+            }
+        }
 
         /**
          * Growth from [opening] to [closing] across a day with [flow], as [TwrCalculator] describes.

@@ -12,7 +12,8 @@ data class PerformanceDataPoint(
     val date: LocalDate,
     /**
      * Null from the first day growth cannot be measured: the portfolio is worth less than nothing,
-     * or holds units that add up to nothing. So is [cumulativeReturn].
+     * or holds units that add up to nothing. When that is how it begins, only until money comes in to
+     * start from. So is [cumulativeReturn].
      */
     @get:Money
     val growthOf1000: BigDecimal? = null,

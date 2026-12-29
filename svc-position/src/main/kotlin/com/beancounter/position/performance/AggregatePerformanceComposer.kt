@@ -10,11 +10,11 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
+import com.beancounter.position.irr.GrowthStep
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.TwrCalculator
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
-import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 
@@ -126,19 +126,31 @@ class AggregatePerformanceComposer(
     }
 
     /**
-     * Chained sub-period composite TWR factor per union date, starting at 1. Null from the first
-     * date the portfolios together are worth less than nothing, or hold units worth nothing.
+     * Chained sub-period composite TWR factor per union date; see [TwrCalculator.chain]. It cannot be
+     * measured on a date the portfolios together are worth less than nothing, or hold units worth nothing.
      */
     private fun chainedFactors(
         aligned: List<List<DisplaySnapshot?>>,
         totals: List<AggregateRow>
     ): List<BigDecimal?> {
-        val opening = if (isMeasurable(aligned, totals, 0)) BigDecimal.ONE else null
-        return totals.indices.drop(1).runningFold(opening) { factor, i ->
-            val growth = if (isMeasurable(aligned, totals, i)) subPeriodGrowth(aligned, i) else null
-            growth?.let { factor?.multiply(it, MC) }
-        }
+        val steps =
+            totals.indices.map { i ->
+                val before = totals.getOrNull(i - 1)
+                val factor = if (before == null) BigDecimal.ONE else subPeriodGrowth(aligned, i)
+                GrowthStep(
+                    factor = factor.takeIf { isMeasurable(aligned, totals, i) },
+                    value = totals[i].mv,
+                    paidIn = totals[i].contrib.subtract(before?.contrib ?: totals[i].contrib),
+                    holdsUnits = holdsUnits(aligned, i)
+                )
+            }
+        return TwrCalculator.chain(steps)
     }
+
+    private fun holdsUnits(
+        aligned: List<List<DisplaySnapshot?>>,
+        i: Int
+    ): Boolean = aligned.any { it[i]?.holdsUnits == true }
 
     private fun isMeasurable(
         aligned: List<List<DisplaySnapshot?>>,
@@ -146,7 +158,7 @@ class AggregatePerformanceComposer(
         i: Int
     ): Boolean {
         val value = totals[i].mv.signum()
-        return value > 0 || (value == 0 && aligned.none { it[i]?.holdsUnits == true })
+        return value > 0 || (value == 0 && !holdsUnits(aligned, i))
     }
 
     /** Growth of all the portfolios' money across the sub-period ending at union date [i]. */
@@ -260,7 +272,6 @@ class AggregatePerformanceComposer(
     )
 
     private companion object {
-        val MC: MathContext = MathContext.DECIMAL128
         const val GROWTH_OF_1000_SCALE = 4
         const val AGGREGATE_RETURN_SCALE = 8
         const val XIRR_SCALE = 6

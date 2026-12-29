@@ -5,6 +5,8 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Status
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.annotation.JsonInclude
+import java.util.Optional
 
 /**
  * Payload to create an Asset.
@@ -19,8 +21,10 @@ data class AssetInput(
     // Case in-sensitive assetCategory ID
     val category: String = "Equity",
     val owner: String = "",
-    // Expected annual return rate (as decimal, e.g., 0.03 for 3%). Default 3% if null.
-    val expectedReturnRate: Double? = null,
+    // Expected annual return rate (as decimal, e.g., 0.03 for 3%). An update that leaves it out keeps the current
+    // one, and one that sends null clears it: the asset then has no rate of its own.
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val expectedReturnRate: Optional<Double>? = null,
     // Admin override for the ticker symbol used by price providers (e.g. "BN4.SI" for Keppel Corp on MarketStack).
     val priceSymbol: String? = null,
     // Opt a PRIVATE asset into time-weighted performance. null leaves the current setting.
@@ -100,7 +104,7 @@ data class AssetInput(
                 currency = currency.code,
                 category = AssetCategory.POLICY,
                 owner = owner,
-                expectedReturnRate = expectedReturnRate
+                expectedReturnRate = expectedReturnRate?.let { Optional.of(it) }
             )
     }
 }

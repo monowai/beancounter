@@ -21,7 +21,8 @@ class PrivateAssetConfigUpdate(
 
     /**
      * The request's values over [existing]'s, dated [today]. A field the request omits keeps
-     * its current value; sub-accounts are replaced when the request carries them.
+     * its current value, and so does one sent as null, but for the return rate, which that clears;
+     * sub-accounts are replaced when the request carries them.
      */
     fun applyTo(
         existing: PrivateAssetConfig,
@@ -141,7 +142,7 @@ private fun PrivateAssetConfig.mergePropertyFlags(request: PrivateAssetConfigReq
 private fun PrivateAssetConfig.mergeCreditAccountAndReturn(request: PrivateAssetConfigRequest) =
     copy(
         creditAccountId = request.creditAccountId ?: creditAccountId,
-        expectedReturnRate = request.expectedReturnRate ?: expectedReturnRate
+        expectedReturnRate = request.expectedReturnRate.let { if (it == null) expectedReturnRate else it.orElse(null) }
     )
 
 private fun PrivateAssetConfig.mergePensionSettings(request: PrivateAssetConfigRequest) =

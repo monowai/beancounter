@@ -1,7 +1,9 @@
 package com.beancounter.marketdata.assets.privateasset
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.Optional
 
 /**
  * Request to create or update a private asset configuration. A field it does not have is ignored: an
@@ -27,8 +29,10 @@ data class PrivateAssetConfigRequest(
     val isPrimaryResidence: Boolean? = null,
     val liquidationPriority: Int? = null,
     val creditAccountId: String? = null,
-    // Pension/Policy payout settings
-    val expectedReturnRate: BigDecimal? = null,
+    // Pension/Policy payout settings. A rate that is left out keeps the current one; one sent as null clears it,
+    // and the policy earns its plan's average.
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val expectedReturnRate: Optional<BigDecimal>? = null,
     val payoutAge: Int? = null,
     val monthlyPayoutAmount: BigDecimal? = null,
     val lumpSum: Boolean? = null,

@@ -102,8 +102,8 @@ class OwnedAssetService(
         }
         assetInput.name?.let { asset.name = it }
         ownedAssetAccounting.apply(asset, assetInput)
-        // Update expected return rate for retirement projections
-        assetInput.expectedReturnRate?.let { asset.expectedReturnRate = it }
+        // Without one, a retirement projection has the asset earn its plan's average.
+        assetInput.expectedReturnRate?.let { asset.expectedReturnRate = it.orElse(null) }
         val performanceChanged =
             assetInput.includeInPerformance != null &&
                 assetInput.includeInPerformance != asset.includeInPerformance

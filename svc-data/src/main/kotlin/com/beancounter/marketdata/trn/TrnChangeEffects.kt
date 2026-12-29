@@ -22,14 +22,16 @@ class TrnChangeEffects(
 ) {
     /**
      * Re-sync cash for each trn, in order, then invalidate (see [invalidate]).
+     * [removed] are cash legs deleted before the change, whose portfolios are invalidated too.
      * Returns the non-fatal auto-settle warnings.
      */
     fun afterChange(
         portfolioId: String,
-        trns: Collection<Trn>
+        trns: Collection<Trn>,
+        removed: Collection<Trn> = emptyList()
     ): List<String> {
         val synced = trns.map { syncCash(it) }
-        invalidate(portfolioId, trns, synced.flatMap { it.cashLegs })
+        invalidate(portfolioId, trns, removed + synced.flatMap { it.cashLegs })
         return synced.flatMap { it.warnings }
     }
 

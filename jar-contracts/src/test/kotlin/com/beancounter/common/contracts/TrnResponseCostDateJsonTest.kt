@@ -42,6 +42,12 @@ class TrnResponseCostDateJsonTest {
     }
 
     @Test
+    fun `should carry the portfolio that pays through a transaction response`() {
+        assertThat(roundTrip(add(null).copy(cashPortfolioId = "bank")).cashPortfolioId).isEqualTo("bank")
+        assertThat(roundTrip(add(null)).cashPortfolioId).isNull()
+    }
+
+    @Test
     fun `should carry no cost date when the transaction has none`() {
         assertThat(roundTrip(add(null)).costDate).isNull()
     }

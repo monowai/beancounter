@@ -97,6 +97,14 @@ interface TrnRepository :
         @Param("assetId") assetId: String
     ): Int
 
+    /** Has [toId] pay for every trade that [fromId] was chosen to pay for. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Trn t SET t.cashPortfolioId = :toId WHERE t.cashPortfolioId = :fromId")
+    fun replaceCashPortfolio(
+        @Param("fromId") fromId: String,
+        @Param("toId") toId: String
+    ): Int
+
     fun findByPortfolioIdAndId(
         portfolioId: String,
         trnId: String

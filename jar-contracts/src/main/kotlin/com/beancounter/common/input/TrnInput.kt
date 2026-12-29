@@ -60,5 +60,7 @@ data class TrnInput(
     val modelId: String? = null,
     val subAccounts: Map<String, BigDecimal>? = null,
     // A payslip's CPF legs only. See Trn.cpfSource.
-    val cpfSource: CpfSource? = null
+    val cpfSource: CpfSource? = null,
+    // The portfolio whose cash this moves. On an edit, null keeps the one it has. See Trn.cashPortfolioId.
+    val cashPortfolioId: String? = null
 )

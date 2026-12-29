@@ -2,6 +2,7 @@ package com.beancounter.marketdata.cash.ladder
 
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.statedBalance
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -37,7 +38,7 @@ class AccountLedger(
         return trns
             .asReversed()
             .map { trn ->
-                val cash = if (sets(trn)) trn.tradeAmount - held else CashMovement.of(accountId, trn)
+                val cash = if (sets(trn)) trn.statedBalance - held else CashMovement.of(accountId, trn)
                 held += cash
                 LedgerEntry(trn, cash, held)
             }.asReversed()

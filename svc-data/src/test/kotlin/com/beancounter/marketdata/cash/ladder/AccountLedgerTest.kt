@@ -122,6 +122,12 @@ class AccountLedgerTest {
         ).containsExactly("-40 460", "190 500", "10 310", "-700 300", "1000 1000")
     }
 
+    @Test
+    fun `should take the units of a balance that states no amount`() {
+        assertThat(ledger(trn(TrnType.BALANCE, quantity = "500"), trn(TrnType.DEPOSIT, "10")))
+            .containsExactly("490 500", "10 10")
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["0", "-120.50"])
     fun `should restart from an account set to zero or overdrawn`(set: String) {

@@ -226,8 +226,12 @@ class PositionValuationService(
             purchases = measured.sum { it.getMoneyValues(view).purchases },
             sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
             cash = cash.total,
-            // Cash alone does not make it known.
-            income = investments.sumOfKnown(dividends)?.let { all.sumOfKnown(dividends) },
+            // Interest on cash is known by itself; that there was none says nothing of the holdings.
+            income =
+                all
+                    .sumOfKnown(
+                        dividends
+                    ).takeIf { it?.signum() != 0 || investments.sumOfKnown(dividends) != null },
             gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
             gainOnDayValue = positions.gainOnDayValue(view),

@@ -150,6 +150,17 @@ class UnknownFiguresTest {
     }
 
     @Test
+    fun `should know the interest on cash beside a holding without a price, but nothing from cash without any`() {
+        val account = cash("250")
+        val held = listOf(account, holding(missing, "5", "500"))
+        val income = { valued(onAccount(account), holdings = held).totals.getValue(Position.In.PORTFOLIO).income }
+
+        assertThat(income()).isNull()
+        account.moneyValues.values.forEach { it.dividends = BigDecimal("30") }
+        assertThat(income()).isEqualByComparingTo("30")
+    }
+
+    @Test
     fun `should total the cash and the holdings each on its own`() {
         val account = cash("250")
 

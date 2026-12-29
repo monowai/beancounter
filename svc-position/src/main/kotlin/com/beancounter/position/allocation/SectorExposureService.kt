@@ -23,8 +23,8 @@ import java.math.RoundingMode
  * Service for calculating sector exposure from portfolio positions.
  *
  * - ETFs: Uses weighted sector allocations from stored exposures
- * - Equities: Uses 100% allocation to classified sector
  * - Cash: a group of its own, as on the holdings page
+ * - Anything else, a property or a pension included: all of it in the sector it is classified in
  * - Whatever has no sector, and the part of an ETF its weights leave out: "Unclassified"
  */
 @Service
@@ -81,16 +81,15 @@ class SectorExposureService(
         )
     }
 
-    /** [value] by sector: an ETF's by its weights, an equity's in its own, cash as cash. */
+    /** [value] by sector: an ETF's by its weights, cash as cash, anything else in the one stated for it. */
     private fun sectorsOf(
         asset: Asset,
         value: BigDecimal?
     ): List<Pair<String, BigDecimal?>> =
         when (asset.effectiveReportCategory) {
             AssetCategory.REPORT_ETF -> etfSectors(asset.id, value)
-            AssetCategory.REPORT_EQUITY -> listOf(equitySector(asset.id) to value)
             AssetCategory.REPORT_CASH -> listOf(AssetCategory.REPORT_CASH to value)
-            else -> listOf(ClassificationItem.UNCLASSIFIED to value)
+            else -> listOf(statedSector(asset.id) to value)
         }
 
     private fun etfSectors(
@@ -114,7 +113,7 @@ class SectorExposureService(
             }
     }
 
-    private fun equitySector(assetId: String): String =
+    private fun statedSector(assetId: String): String =
         try {
             marketDataClient
                 .getClassifications(assetId)
@@ -122,7 +121,7 @@ class SectorExposureService(
                 ?.item
                 ?.name
         } catch (e: RestClientException) {
-            log.warn("Failed to fetch classifications for Equity $assetId: ${e.message}")
+            log.warn("Failed to fetch classifications for $assetId: ${e.message}")
             null
         } ?: ClassificationItem.UNCLASSIFIED
 

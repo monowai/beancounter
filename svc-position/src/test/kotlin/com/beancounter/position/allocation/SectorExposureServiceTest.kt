@@ -255,6 +255,23 @@ class SectorExposureServiceTest {
         assertThat(exposure.marketValue).isEqualByComparingTo("2000")
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["Property", "Retirement Fund", "Mutual Fund", "Other"])
+    fun `should count what is not a share in its stated sector`(category: String) {
+        val asset = createAssetWithCategory("HELD", category)
+        whenever(marketDataClient.getClassifications(asset.id))
+            .thenReturn(listOf(createAssetClassification(asset, ClassificationLevel.SECTOR, "Real Estate")))
+
+        val exposure =
+            sectorExposureService
+                .calculateSectorExposure(createPositionsWithAsset(asset, BigDecimal("2000.00")))
+                .exposures
+                .single()
+
+        assertThat(exposure.sector).isEqualTo("Real Estate")
+        assertThat(exposure.marketValue).isEqualByComparingTo("2000")
+    }
+
     @Test
     fun `should show the part of an ETF that its weights leave out as unclassified`() {
         val etf = createAssetWithCategory("VTI", AssetCategory.REPORT_ETF)

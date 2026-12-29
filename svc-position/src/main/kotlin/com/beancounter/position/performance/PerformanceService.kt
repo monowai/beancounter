@@ -117,7 +117,7 @@ class PerformanceService(
                 concurrently(charts) { snapshots(it, dates, between, historyAssetIds) }
             }
         inputs.ensureAssetHistory(historyAssetIds, startDate)
-        return valued to dates + listOfNotNull(DaysBetween.startOf(valued))
+        return valued to dates + DaysBetween.startsOf(valued)
     }
 
     /** [chart] valued on each of [dates], and of the days [between] them that are kept but not shown. */

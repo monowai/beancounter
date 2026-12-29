@@ -41,7 +41,7 @@ import java.time.LocalDate
  */
 class GrowthBetweenChartDatesTest {
     private val today = DateUtils().date
-    private val opened = today.minusMonths(12)
+    private var opened = today.minusMonths(12)
     private val between = today.minusMonths(6).withDayOfMonth(17)
     private val share = Asset(code = "SHARE", id = "SHARE-id", market = Market("US"))
     private val portfolio = Portfolio(id = "gap", code = "GAP", currency = USD, base = USD, owner = owner)
@@ -96,6 +96,27 @@ class GrowthBetweenChartDatesTest {
 
         listOf(alone(), together(), alone(), together()).forEach { growth ->
             assertThat(growth.filterKeys { it < between }.values).containsOnlyNulls()
+            assertThat(growth[between]).isEqualByComparingTo("1000")
+            assertThat(growth[today]).isEqualByComparingTo("1100")
+        }
+    }
+
+    @Test
+    fun `should start growth on the first known price after empty days, between the chart's dates`() {
+        // Another chart's dates open before the first trade, when there is nothing yet.
+        opened = today.minusMonths(8).withDayOfMonth(5)
+        paidIn = "2000"
+        closes = {
+            if (it < between) {
+                null
+            } else if (it < between.plusDays(3)) {
+                "100"
+            } else {
+                "110"
+            }
+        }
+
+        listOf(alone(), together(), alone(), together()).forEach { growth ->
             assertThat(growth[between]).isEqualByComparingTo("1000")
             assertThat(growth[today]).isEqualByComparingTo("1100")
         }

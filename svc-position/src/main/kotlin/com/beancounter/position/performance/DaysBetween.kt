@@ -9,7 +9,7 @@ import java.time.LocalDate
  * The days between a chart's dates that its growth turns on. Growth links one valued day to the next, and is
  * the same whichever days lie between, except in three cases:
  *
- * - it starts on the first day whose value is known, and so does a holding's first price;
+ * - it starts on the first day whose value is known, whether the days before it are not known or empty;
  * - a day money moved on is valued at the last known price and rate, where it has none of its own;
  * - it cannot be told once the value was below nothing, and it can only have been where something is owed.
  */
@@ -17,18 +17,29 @@ internal object DaysBetween {
     /** The days to value as well, given portfolios valued on the same dates. None in the usual case. */
     fun toLookInto(perPortfolio: List<List<CachedSnapshot>>): List<LocalDate> {
         val totals = totalsOf(perPortfolio)
+        val starts = totals.starts()
         val start = totals.indexOfFirst { it.value != null }
         if (start < 0) return emptyList()
         val lost = totals.drop(start).indexOfFirst { it.isNoStake }
         val end = if (lost < 0) totals.size else start + lost
         return (maxOf(start, 1) until end)
-            .filter { it == start || totals[it].owes || totals[it].isStandIn }
+            .filter { it in starts || totals[it].owes || totals[it].isStandIn }
             .flatMap { daysWithin(totals[it - 1].date, totals[it].date) }
     }
 
-    /** The first day the portfolios' value is known. */
-    fun startOf(perPortfolio: List<List<CachedSnapshot>>): LocalDate? =
-        totalsOf(perPortfolio).firstOrNull { it.value != null }?.date
+    /** The days growth starts on: each first known one after days that are not, with nothing known before those. */
+    fun startsOf(perPortfolio: List<List<CachedSnapshot>>): List<LocalDate> =
+        totalsOf(perPortfolio).let { totals -> totals.starts().map { totals[it].date } }
+
+    private fun List<Total>.starts(): Set<Int> {
+        var hadValue = false
+        return indices
+            .filter { day ->
+                val isStart = !hadValue && this[day].value != null && this.getOrNull(day - 1)?.value == null
+                this[day].value?.let { hadValue = it.signum() != 0 }
+                isStart
+            }.toSet()
+    }
 
     private fun totalsOf(perPortfolio: List<List<CachedSnapshot>>): List<Total> {
         val held = perPortfolio.filter { it.isNotEmpty() }

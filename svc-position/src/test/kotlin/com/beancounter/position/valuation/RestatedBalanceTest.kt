@@ -288,6 +288,33 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should measure what is bought or sold today of a private asset from or to the money it moved`() {
+        val today = { type: TrnType, paid: String, units: String ->
+            trn(type, paid, 0, units = units).copy(tradeDate = VALUED_ON)
+        }
+
+        assertThat(valuedWith(today(TrnType.BUY, "98000", "100000")).pension.gainOnDay)
+            .isEqualByComparingTo("2000")
+        assertThat(valuedWith(stated("100000", 0), today(TrnType.SELL, "30500", "30000")).pension.gainOnDay)
+            .isEqualByComparingTo("500")
+    }
+
+    @Test
+    fun `should know the change of what was bought and sold today without a price`() {
+        val today = { type: TrnType, paid: String ->
+            trn(type, paid, 0, shares, "10").copy(tradeDate = VALUED_ON)
+        }
+        val before = trn(TrnType.BUY, "1000", 0, shares, "10")
+        val change = { trns: List<Trn> ->
+            valued(portfolio, trns, emptyMap()).getOrThrow(shares).getMoneyValues(Position.In.BASE).gainOnDay
+        }
+
+        assertThat(change(listOf(today(TrnType.BUY, "1000"), today(TrnType.SELL, "1040")))).isEqualByComparingTo("40")
+        assertThat(change(listOf(before, today(TrnType.SELL, "1040")))).isNull()
+        assertThat(change(listOf(before, trn(TrnType.SELL, "1040", 3, shares, "10")))).isEqualByComparingTo("0")
+    }
+
+    @Test
     fun `should measure the day's change against what it counts, without a balance stated that day`() {
         val today = trn(TrnType.BALANCE, "125000", 0).copy(tradeDate = VALUED_ON)
         val boughtToday = trn(TrnType.BUY, "1000", 0, shares, "10").copy(tradeDate = VALUED_ON)

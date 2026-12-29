@@ -30,12 +30,15 @@ import java.time.LocalDate
 
 private fun Positions.totalsFor(key: Position.In): Totals = requireNotNull(totals[key]) { "Missing totals for $key" }
 
-private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> {
+private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> =
+    withoutPrice(prices).filter { it.quantityValues.hasPosition() }.map { it.asset }
+
+private fun Positions.soldOutWithoutPrice(prices: PriceResponse): List<Position> =
+    withoutPrice(prices).filterNot { it.quantityValues.hasPosition() }
+
+private fun Positions.withoutPrice(prices: PriceResponse): List<Position> {
     val priced = prices.data.map { toKey(it.asset) }.toSet()
-    return positions.values
-        .filter { it.quantityValues.hasPosition() }
-        .map { it.asset }
-        .filterNot { toKey(it) in priced }
+    return positions.values.filterNot { toKey(it.asset) in priced }
 }
 
 /** What needs the price of one of [assets] is not known: an earlier or empty value never stands in for it. */
@@ -109,6 +112,9 @@ class PositionValuationService(
             )
         }
 
+        positions.soldOutWithoutPrice(priceResponse).forEach {
+            marketValue.valueSoldOut(positions, it, fxResponse.data.rates, asAtDate)
+        }
         positions.positions.values.forEach { it.forgetChangeWhenRestatedOn(asAtDate) }
 
         // Ensure gains are calculated for ALL positions, including those without market data

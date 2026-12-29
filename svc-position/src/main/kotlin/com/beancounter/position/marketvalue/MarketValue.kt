@@ -38,13 +38,8 @@ private fun MarketData.gainOnDay(
     position: Position,
     asAt: LocalDate
 ): BigDecimal? {
-    val deals =
-        if (asset.market.code == TwrBoundary.PRIVATE_MARKET) {
-            // Its price is of the day its owner last valued it, however long ago.
-            position.dealsSince(asAt).filter { it.isRestated }
-        } else {
-            position.dealsSince(priceDate)
-        }
+    // The price of a private asset is of the day its owner last valued it, however long ago.
+    val deals = position.dealsSince(if (asset.market.code == TwrBoundary.PRIVATE_MARKET) asAt else priceDate)
     val held = position.quantityValues.getTotal()
     val before = held.subtract(deals.sumOf { it.units })
     val valueBefore =
@@ -55,6 +50,16 @@ private fun MarketData.gainOnDay(
 /** What [deal] paid: units that moved without money came or went at this price. */
 private fun MarketData.paidFor(deal: DayDeal): BigDecimal? =
     if (deal.isInKind) close.multiply(deal.units) else deal.paid
+
+/**
+ * What a holding sold out of on [asAt] gained that day, told by the money its deals moved: with a price for
+ * neither day, what was held before or moved without money is not known.
+ */
+private fun Position.gainOnLastDay(asAt: LocalDate): BigDecimal? {
+    val deals = dealsSince(asAt)
+    val isKnown = deals.sumOf { it.units }.signum() == 0 && deals.none { it.isInKind }
+    return if (isKnown) BigDecimal.ZERO minusKnown deals.map { it.paid }.sumKnown() else null
+}
 
 /** Units moved in or out were worth what those held are, at [rate] into the portfolio's currency. */
 private fun Positions.valueMovedUnits(
@@ -89,18 +94,11 @@ class MarketValue(
         val asset = marketData.asset
         val position = positions.getOrCreate(asset)
 
-        val portfolio = positions.portfolio
         val isCash = cashUtils.isCash(asset)
         val tradeCurrency = position.getMoneyValues(Position.In.TRADE).currency
 
         // Loop through each valuation context to apply values
-        val valuationContexts =
-            listOf(
-                Position.In.TRADE to tradeCurrency,
-                Position.In.BASE to portfolio.base,
-                Position.In.PORTFOLIO to portfolio.currency
-            )
-        valuationContexts.forEach { (context, currency) ->
+        contexts(positions, position).forEach { (context, currency) ->
             value(
                 position,
                 context,
@@ -109,15 +107,45 @@ class MarketValue(
                 isCash
             )
         }
-        positions.valueMovedUnits(marketData, rate(tradeCurrency, portfolio.currency, rates))
+        positions.valueMovedUnits(marketData, rate(tradeCurrency, positions.portfolio.currency, rates))
         if (!isCash) {
-            val gainOnDay = marketData.gainOnDay(position, asAt)
-            valuationContexts.forEach { (context, currency) ->
-                position.getMoneyValues(context).gainOnDay = gainOnDay convertedAt rate(tradeCurrency, currency, rates)
-            }
+            keepGainOnDay(positions, position, marketData.gainOnDay(position, asAt), rates)
         }
 
         return position
+    }
+
+    /** The change on [asAt] of [position], which nobody holds at its end and no price was found for. */
+    fun valueSoldOut(
+        positions: Positions,
+        position: Position,
+        rates: Map<IsoCurrencyPair, FxRate>,
+        asAt: LocalDate
+    ) {
+        if (cashUtils.isCash(position.asset)) return
+        keepGainOnDay(positions, position, position.gainOnLastDay(asAt), rates)
+    }
+
+    private fun contexts(
+        positions: Positions,
+        position: Position
+    ) = listOf(
+        Position.In.TRADE to position.getMoneyValues(Position.In.TRADE).currency,
+        Position.In.BASE to positions.portfolio.base,
+        Position.In.PORTFOLIO to positions.portfolio.currency
+    )
+
+    private fun keepGainOnDay(
+        positions: Positions,
+        position: Position,
+        gainOnDay: BigDecimal?,
+        rates: Map<IsoCurrencyPair, FxRate>
+    ) {
+        val tradeCurrency = position.getMoneyValues(Position.In.TRADE).currency
+        contexts(positions, position).forEach { (context, currency) ->
+            position.getMoneyValues(context, currency).gainOnDay =
+                if (gainOnDay?.signum() == 0) gainOnDay else gainOnDay convertedAt rate(tradeCurrency, currency, rates)
+        }
     }
 
     private fun value(

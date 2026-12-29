@@ -273,6 +273,23 @@ class SectorExposureServiceTest {
     }
 
     @Test
+    fun `should scale the weights of an ETF that come to more than all of it`() {
+        val etf = createAssetWithCategory("OVER", AssetCategory.REPORT_ETF)
+        whenever(marketDataClient.getExposures(etf.id)).thenReturn(
+            listOf(
+                createAssetExposure(etf, "Energy", BigDecimal("75.00")),
+                createAssetExposure(etf, "Materials", BigDecimal("50.00"))
+            )
+        )
+
+        val result = sectorExposureService.calculateSectorExposure(createPositionsWithAsset(etf, BigDecimal("1000")))
+
+        assertThat(result.exposures.associate { it.sector to it.marketValue?.toInt() })
+            .containsExactlyInAnyOrderEntriesOf(mapOf("Energy" to 600, "Materials" to 400))
+        assertThat(result.exposures.sumOf { it.percentage ?: BigDecimal.ZERO }).isEqualByComparingTo("100")
+    }
+
+    @Test
     fun `should show the part of an ETF that its weights leave out as unclassified`() {
         val etf = createAssetWithCategory("VTI", AssetCategory.REPORT_ETF)
         whenever(marketDataClient.getExposures(etf.id))

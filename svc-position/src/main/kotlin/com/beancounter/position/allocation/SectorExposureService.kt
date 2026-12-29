@@ -103,13 +103,15 @@ class SectorExposureService(
                 log.warn("Failed to fetch exposures for ETF $assetId: ${e.message}")
                 emptyList()
             }
-        val unclassified = HUNDRED.subtract(exposures.sumOf { it.weight }).max(BigDecimal.ZERO)
+        // Rounded or doubled weights can come to more than all of it: they are then shares of what they come to.
+        val whole = exposures.sumOf { it.weight }.max(HUNDRED)
+        val unclassified = whole.subtract(exposures.sumOf { it.weight })
         return exposures
             .map { it.item.name to it.weight }
             .plus(ClassificationItem.UNCLASSIFIED to unclassified)
             .filter { (_, weight) -> weight.signum() != 0 }
             .map { (sector, weight) ->
-                sector to value?.multiply(weight)?.divide(HUNDRED, WEIGHTED_VALUE_SCALE, RoundingMode.HALF_UP)
+                sector to value?.multiply(weight)?.divide(whole, WEIGHTED_VALUE_SCALE, RoundingMode.HALF_UP)
             }
     }
 

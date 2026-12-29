@@ -112,12 +112,12 @@ class BalanceBehaviour(
     /**
      * What a first balance was opened with: the balance itself, as nothing says that any of it was gained.
      * Null when income or a cost of the account came before it: it was then held already, at a balance nobody
-     * stated.
+     * stated. What was taken back says nothing, though it is still in the amounts until then.
      */
     private fun Position.openedWith(balance: BigDecimal): BigDecimal? {
         val wasHeldBefore = dateValues.closed != null
         val earned = getMoneyValues(Position.In.TRADE).let { listOf(it.dividends, it.expenses) }
-        return balance.takeIf { wasHeldBefore || earned.all { it?.signum() == 0 } }
+        return balance.takeIf { wasHeldBefore || !hasUnstatedPast || earned.all { it?.signum() == 0 } }
     }
 
     /**

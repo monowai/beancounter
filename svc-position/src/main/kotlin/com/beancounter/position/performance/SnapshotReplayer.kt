@@ -9,6 +9,7 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.expecting
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -33,7 +34,7 @@ class SnapshotReplayer(
         portfolio: Portfolio,
         transactions: List<Trn>
     ): List<LeftOut> {
-        val positions = Positions(portfolio)
+        val positions = Positions(portfolio).expecting(transactions)
         transactions.sortedWith(TrnType.inTradeOrder).forEach { accumulator.accumulate(it, positions) }
         return positions.positions.values
             .filterNot { cashUtils.isCash(it.asset) || boundary.isExcluded(it.asset) }
@@ -115,7 +116,7 @@ private class SnapshotReplay(
     private val edge: EdgeCrossings,
     private val boundary: TwrBoundary
 ) {
-    private val positions = Positions(portfolio)
+    private val positions = Positions(portfolio).expecting(transactions)
     private var trnIndex = 0
 
     /** What was paid in so far. Null from the first flow whose amount is not known. */

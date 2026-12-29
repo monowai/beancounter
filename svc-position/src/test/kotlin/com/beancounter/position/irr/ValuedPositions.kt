@@ -33,6 +33,7 @@ import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
+import com.beancounter.position.accumulation.expecting
 import com.beancounter.position.marketvalue.FxUtils
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
@@ -73,7 +74,7 @@ internal fun accumulated(
     portfolio: Portfolio,
     trns: List<Trn>
 ): Positions {
-    val positions = Positions(portfolio, asAt = VALUED_ON.toString())
+    val positions = Positions(portfolio, asAt = VALUED_ON.toString()).expecting(trns)
     val cashAccumulator = CashAccumulator(CurrencyResolver())
     val behaviours =
         listOf(

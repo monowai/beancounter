@@ -133,4 +133,22 @@ class HoldingCycleReturnTest {
 
         assertThat(together(trns, emptyList(), asset = account).irr).isEqualByComparingTo(alone(trns).irr)
     }
+
+    @Test
+    fun `should know the cost of an account when what it was charged on its first day is taken back`() {
+        val charged = trn(TrnType.DEDUCTION, "50", longAgo, account)
+        val trns =
+            listOf(
+                charged,
+                trn(TrnType.BALANCE, "1000", longAgo, account),
+                charged.copy(tradeDate = lately, tradeAmount = BigDecimal("-50"))
+            )
+
+        val after = alone(trns)
+
+        assertThat(after.costBasis).isEqualByComparingTo("1000")
+        assertThat(after.purchases).isEqualByComparingTo("1000")
+        assertThat(after.totalGain).isEqualByComparingTo("0")
+        assertThat(alone(trns.dropLast(1)).costBasis).isNull()
+    }
 }

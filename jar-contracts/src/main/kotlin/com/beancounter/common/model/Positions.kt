@@ -89,6 +89,13 @@ class Positions(
     val flowsOnDay: DayFlows
         get() = DayFlows.of(crossings)
 
+    /**
+     * The entries that a later one takes back, and those that do so: together they are as if never made.
+     * Compared by identity, as two entries can be alike.
+     */
+    @JsonIgnore
+    var takenBack: Set<Trn> = emptySet()
+
     var isMixedCurrencies = false
 
     @JsonIgnore

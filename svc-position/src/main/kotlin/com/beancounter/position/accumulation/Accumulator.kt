@@ -94,6 +94,9 @@ class Accumulator(
         if (shouldAddToCashFlows(trn.trnType)) {
             position.recordCashFlow(trn)
         }
+        if (trn.trnType.earnsOrCosts && !position.quantityValues.hasPosition() && trn !in positions.takenBack) {
+            position.hasUnstatedPast = true
+        }
         position.recordDeal(trn)
         if (trn.trnType in paidInOrOut) position.moneyMovedOn = trn.tradeDate
 

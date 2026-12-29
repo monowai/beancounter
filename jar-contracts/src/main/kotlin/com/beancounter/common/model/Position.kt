@@ -112,6 +112,10 @@ class Position(
      */
     var restatedOnDay: Boolean = false
 
+    /** Whether it earned or cost anything that was not taken back, before any units of it were recorded. */
+    @JsonIgnore
+    var hasUnstatedPast: Boolean = false
+
     /** The last day money was paid in or out since a balance was last stated, or since the holding was opened. */
     @JsonIgnore
     var moneyMovedOn: LocalDate? = null

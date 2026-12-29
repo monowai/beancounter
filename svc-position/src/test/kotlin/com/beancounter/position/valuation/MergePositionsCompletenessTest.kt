@@ -35,6 +35,7 @@ class MergePositionsCompletenessTest {
     private val excluded =
         setOf(
             "moneyMovedOn", // read while a portfolio's own trns accumulate, done by then
+            "hasUnstatedPast", // likewise
             "restatedOnDay", // derived by the valuation that follows, from lastDeals
             "soldOutSpans", // read by adoptDates to find when the holdings together opened
             "asset", // aggregate identity — positions are keyed by it

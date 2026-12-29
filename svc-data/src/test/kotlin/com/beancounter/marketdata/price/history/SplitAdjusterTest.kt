@@ -367,6 +367,36 @@ class SplitAdjusterTest {
     }
 
     @Test
+    fun `should not take a fall between two stored rows for a split still to apply`() {
+        // All three are already on the new basis. Traded at 302, 300 and 210 before the split.
+        val prices =
+            listOf(
+                point(date20260403.minusDays(40), close = 151.0, source = "EODHD", open = 302.0),
+                point(date20260403.minusDays(39), close = 150.0, source = "EODHD", open = 300.0),
+                point(date20260403, close = 105.0, source = "EODHD", open = 210.0),
+                point(date20260406, close = 104.0, source = "EODHD", open = 105.0, split = 2.0)
+            )
+
+        val adjusted = SplitAdjuster.adjust(prices, adjustedSources = setOf("EODHD"))
+
+        assertThat(adjusted.map { it.close.toDouble() }).containsExactly(151.0, 150.0, 105.0, 104.0)
+    }
+
+    @Test
+    fun `should tell by the close after it when dividends took a close far from its open`() {
+        // Back-filled before the split: traded at 100, adjusted to 65 for the dividends since.
+        val prices =
+            listOf(
+                point(date20260403, close = 65.0, source = "EODHD", open = 100.0),
+                point(date20260406, close = 32.5, source = "EODHD", open = 50.0, split = 2.0)
+            )
+
+        val adjusted = SplitAdjuster.adjust(prices, adjustedSources = setOf("EODHD"))
+
+        assertThat(adjusted.first().close).isEqualByComparingTo("32.5")
+    }
+
+    @Test
     fun `should rebase a row stored between two splits for the later one only`() {
         val first = date20260403.minusDays(10)
         val prices =

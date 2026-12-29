@@ -44,6 +44,9 @@ object SplitAdjuster {
     /** A price ratio of 1.4, as a [distance]: more than a listed share moves in an ordinary day. */
     private val CLEAR_SPLIT = distance(BigDecimal("1.4"), BigDecimal.ONE)
 
+    /** A price ratio of 1.1, as a [distance]: a close this near its own open was not adjusted away from it. */
+    private val CLOSE_TO_OPEN = distance(BigDecimal("1.1"), BigDecimal.ONE)
+
     fun adjust(
         prices: List<PricePoint>,
         events: List<SplitEvent> = emptyList(),
@@ -153,23 +156,32 @@ object SplitAdjuster {
     /**
      * A provider adjusts for the splits it knew of when the row was stored, and a stored row is
      * never rewritten: one stored on its own day is as traded, one back-filled after a split is
-     * already past it. The close tells which: the splits still to apply are those that bring it
-     * nearest [nextClose], the rebased close after it. The last row has none, so its own open stands
-     * in: that is stored as traded, whatever the close is. A split too small to tell from a day's
-     * trading ([CLEAR_SPLIT]) is taken as already applied.
+     * already past it. Its own open tells which, being stored as traded: the splits still to apply
+     * are those that bring the close to it. Dividends the provider adjusted for as well can take the
+     * close further from it than a day's trading does ([CLOSE_TO_OPEN]). Then, or without an open,
+     * they are those that bring it nearest [nextClose], the rebased close after it. A split too small
+     * to tell from a day's trading ([CLEAR_SPLIT]) is taken as already applied.
      */
     private fun adjustedSourceFactor(
         p: PricePoint,
         events: Map<LocalDate, BigDecimal>,
         nextClose: BigDecimal?
     ): BigDecimal {
-        val rebased = nextClose ?: divideIfPositive(p.open, factorAfter(events, p.priceDate))
-        if (rebased.signum() <= 0 || p.close.signum() <= 0) return BigDecimal.ONE
+        if (p.close.signum() <= 0) return BigDecimal.ONE
         val stillToApply = events.filterKeys { it.isAfter(p.priceDate) }.toSortedMap(reverseOrder()).values
-        return stillToApply
-            .runningFold(BigDecimal.ONE, BigDecimal::multiply)
-            .filter { it.compareTo(BigDecimal.ONE) == 0 || distance(it, BigDecimal.ONE) >= CLEAR_SPLIT }
-            .minBy { distance(p.close, rebased.multiply(it)) }
+        val candidates =
+            stillToApply
+                .runningFold(BigDecimal.ONE, BigDecimal::multiply)
+                .filter { it.compareTo(BigDecimal.ONE) == 0 || distance(it, BigDecimal.ONE) >= CLEAR_SPLIT }
+
+        fun nearest(rebased: BigDecimal?): Pair<BigDecimal, Double>? =
+            rebased
+                ?.takeIf { it.signum() > 0 }
+                ?.let { near -> candidates.map { it to distance(p.close, near.multiply(it)) }.minBy { it.second } }
+
+        val byOpen = nearest(divideIfPositive(p.open, factorAfter(events, p.priceDate)))
+        val best = byOpen?.takeIf { it.second <= CLOSE_TO_OPEN } ?: nearest(nextClose) ?: byOpen
+        return best?.first ?: BigDecimal.ONE
     }
 
     /**

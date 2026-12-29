@@ -109,6 +109,17 @@ class GainOnDayTest {
     }
 
     @Test
+    fun `should measure every deal since an older price when all was sold and some bought again`() {
+        val price = MarketData(asset, today.minusDays(2), close = BigDecimal("110"), previousClose = BigDecimal("100"))
+        val held = deal("10", "900", today.minusDays(9))
+        val sold = deal("10", "1130", yesterday, TrnType.SELL)
+        val again = deal("5", "560", today)
+
+        // 10 units from 100 to 113, and 5 from 112 to 110.
+        assertThat(gain(held, sold, again, price = price)).isEqualByComparingTo("120")
+    }
+
+    @Test
     fun `should count units dealt in before a split in the units of after it`() {
         val split = deal("2", "0", today, TrnType.SPLIT)
         val bought = deal("4", "460", yesterday)

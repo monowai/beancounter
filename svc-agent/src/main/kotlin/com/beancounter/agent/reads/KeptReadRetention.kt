@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component
 import java.time.Duration
 
 /**
- * Deletes kept reads older than `agent.reads.retention-hours`. Their outcomes carry
- * merchants and amounts; they are not kept. Scheduling is enabled by the conversation purge.
+ * Deletes kept reads older than `agent.reads.retention-hours`. Their outcomes carry merchants, amounts
+ * and the number of a bank account; they are not kept. Scheduling is enabled by the conversation purge.
  */
 @Component
 class KeptReadRetention(

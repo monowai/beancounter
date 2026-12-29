@@ -101,7 +101,7 @@ class BankStatementReader(
     private fun account(
         account: AccountReply,
         statementDate: LocalDate?,
-        printedNumbers: List<String>
+        printedNumbers: List<String>?
     ): BankAccount {
         val dates = StatementDates.all(account.lines.map { it.date }, statementDate)
         val printed = account.lines.mapIndexed { i, line -> line(line, dates[i]) }

@@ -55,6 +55,19 @@ class BankStatementReaderTest {
     }
 
     @Test
+    fun `should not take a whole number the text does not print`() {
+        assertThat(numberOf("999-945678-0", "012-345678-9")).isNull()
+        assertThat(numberOf("999-945678-0")).isNull()
+        assertThat(numberOf("999-996678-9", "012-345678-9")).isEqualTo("012-345678-9")
+    }
+
+    @Test
+    fun `should take a whole number as given when there is no text to check it against`() {
+        assertThat(AccountNumbers.wholeOf("012-345678-9", printed = null)).isEqualTo("012-345678-9")
+        assertThat(AccountNumbers.wholeOf("XXXX6789", printed = null)).isNull()
+    }
+
+    @Test
     fun `should give no number when two end the same, or none does`() {
         assertThat(numberOf("XXXX6789", "012-345678-9", "999-945678-9")).isNull()
         assertThat(numberOf("XXXX6789", "4000 1111 2222 3333")).isNull()

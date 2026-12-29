@@ -24,6 +24,7 @@ class StatementScrubberTest {
     fun `should mask an account number that starts with a two digit bank`() {
         assertThat(StatementScrubber.numbersMasked("Account 00-0000-0123456-78")).isEqualTo("Account XXXX5678")
         assertThat(StatementScrubber.numbersMasked("Account 00-0000-0123456-078.")).isEqualTo("Account XXXX6078.")
+        assertThat(StatementScrubber.numbersMasked("ACCOUNT NO00-0000-0123456-78")).isEqualTo("ACCOUNT NOXXXX5678")
     }
 
     @Test

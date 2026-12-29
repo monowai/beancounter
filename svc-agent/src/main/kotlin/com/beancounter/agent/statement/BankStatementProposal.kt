@@ -26,7 +26,8 @@ data class BankStatementProposal(
  *
  * @property lastFour the last four digits of the account number
  * @property accountNumber the whole number as printed, for the user's own record of the account; null when the
- * statement masks it, or prints two that end the same
+ * statement masks it, or prints two that end the same. From a PDF's text it is a number the text prints; from an image
+ * it is as the model read it, unchecked. Never logged
  * @property currency ISO code of the account
  * @property closingBalance the printed closing balance, negative when overdrawn; null when none is
  * printed, or when the next page starts with another account, as it may then only be the balance

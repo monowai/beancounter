@@ -10,13 +10,16 @@ object AccountNumbers {
     /** Fewer digits than this is part of an account number, such as its last four. */
     private const val WHOLE_LENGTH = 7
 
-    /** An account number that starts with a two digit bank: 00-0000-0000000-00, as New Zealand prints it. */
+    /**
+     * An account number that starts with a two digit bank: 00-0000-0000000-00, as New Zealand
+     * prints it. Its shape alone tells it, so it is found straight after a word too.
+     */
     private const val BANK_FIRST = """\d{2}[ -]\d{4}[ -]\d{7}[ -]\d{2,3}"""
 
     /** Groups of three or more digits or masks, joined by a space or dash, optionally ending in a short check group. */
     private const val GROUPED = """[\dXx*•]{3,}(?:[ -][\dXx*•]{3,})*(?:-\d{1,2})?"""
     private val NUMBER =
-        Regex("""(?<![\p{L}\d.,/-])(?:$BANK_FIRST|$GROUPED)(?![\p{L}\d]|[.,/-]\d)""")
+        Regex("""(?:(?<![\d.,/-])$BANK_FIRST|(?<![\p{L}\d.,/-])$GROUPED)(?![\p{L}\d]|[.,/-]\d)""")
 
     /** [text] with each number masked to its last four digits. */
     fun masked(text: String): String =
@@ -34,17 +37,19 @@ object AccountNumbers {
 
     /**
      * The whole number of the account the model calls [given]. The model is sent a PDF's numbers masked, so it is
-     * the one of [printed] that ends the same; null when two do. A number the model was shown whole, as one in an
-     * image or too short to be masked, is taken as given.
+     * the one of [printed] that ends the same, whatever else the model gives; null when none or two do. A number the
+     * model was shown whole is taken as given: one in an image, when [printed] is null, or too short to be masked.
      */
     fun wholeOf(
         given: String,
-        printed: List<String>
+        printed: List<String>?
     ): String? {
-        if (isWhole(given) && given.count(Char::isDigit) >= WHOLE_LENGTH) return given
-        val lastFour = lastFour(given) ?: return null
+        val shownWhole = printed == null || !isLong(given)
+        if (shownWhole && isWhole(given) && given.count(Char::isDigit) >= WHOLE_LENGTH) return given
+        val lastFour = lastFour(given)
         return printed
-            .filter { lastFour(it) == lastFour }
+            .orEmpty()
+            .filter { lastFour != null && lastFour(it) == lastFour }
             .distinctBy { it.filter(Char::isDigit) }
             .singleOrNull()
     }

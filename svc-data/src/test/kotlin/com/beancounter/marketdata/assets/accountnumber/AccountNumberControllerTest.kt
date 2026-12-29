@@ -130,6 +130,22 @@ internal class AccountNumberControllerTest {
         assertThat(numbers(user)).isEmpty()
     }
 
+    @Test
+    fun `should take a blank for an account that has no number, and delete that account`() {
+        val user = login("number-none")
+        val account = account(user, "NUMBER-NONE")
+
+        save(user, account, "").andExpect(status().isNoContent)
+        mockMvc
+            .perform(
+                delete("/assets/me/${account.id}")
+                    .with(jwt().jwt(mockAuthConfig.getUserToken(user)))
+                    .with(csrf())
+            ).andExpect(status().is2xxSuccessful)
+
+        assertThat(numbers(user)).isEmpty()
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["<b>123</b>", "XXXX*1234", "-", "00000000000000000000000000000000000000000"])
     fun `should refuse what is not an account number`(number: String) {

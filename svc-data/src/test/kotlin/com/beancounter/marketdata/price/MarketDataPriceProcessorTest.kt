@@ -315,6 +315,43 @@ class MarketDataPriceProcessorTest {
     }
 
     @Test
+    fun `should give a share the same last close alone as beside one the provider prices`() {
+        val day = LocalDate.of(2026, 11, 16)
+        val priced = Asset(code = "MSFT", id = "msft-id", market = NASDAQ)
+        val last =
+            MarketData(
+                asset = asset,
+                priceDate = day.minusDays(20),
+                close = BigDecimal("60.75"),
+                previousClose = BigDecimal("60.25")
+            )
+        val fresh = MarketData(asset = priced, priceDate = day, close = BigDecimal("400"))
+        val priceless = MarketData(asset = asset, priceDate = day, close = BigDecimal.ZERO)
+        `when`(priceService.getLatestMarketData(any(), eq(day))).thenAnswer { invocation ->
+            invocation.getArgument<Collection<Asset>>(0).filter { it.id == asset.id }.associate { it.id to last }
+        }
+
+        val answers =
+            listOf(
+                pricesOf(day, listOf(asset), emptyList()),
+                pricesOf(day, listOf(asset, priced), listOf(fresh)),
+                pricesOf(day, listOf(asset, priced), listOf(fresh, priceless))
+            )
+
+        assertThat(answers.map { prices -> prices.filter { it.asset.id == asset.id } }).containsOnly(listOf(last))
+        assertThat(answers.drop(1).map { it.size }).containsOnly(2)
+    }
+
+    private fun pricesOf(
+        day: LocalDate,
+        assets: List<Asset>,
+        fromProvider: List<MarketData>
+    ): List<MarketData> {
+        val request = providerReturns(day, fromProvider, assets)
+        return processor.getPriceResponse(request).data.toList()
+    }
+
+    @Test
     fun `should not return the rows the async save enriches in place`() {
         val tradingDay = LocalDate.of(2026, 11, 16)
         val providerPrice = MarketData(asset = asset, priceDate = tradingDay, close = BigDecimal("60.75"))
@@ -368,16 +405,23 @@ class MarketDataPriceProcessorTest {
     private fun providerReturns(
         tradingDay: LocalDate,
         providerPrice: MarketData
+    ) = providerReturns(tradingDay, listOf(providerPrice), listOf(asset))
+
+    private fun providerReturns(
+        tradingDay: LocalDate,
+        providerPrices: List<MarketData>,
+        assets: List<Asset>
     ): PriceRequest {
-        val priceRequest = PriceRequest(date = tradingDay.toString(), assets = listOf(priceAsset), currentMode = true)
+        val inputs = assets.map { PriceAsset(it) }
+        val priceRequest = PriceRequest(date = tradingDay.toString(), assets = inputs, currentMode = true)
         `when`(providerUtils.splitProviders(priceRequest.assets))
-            .thenReturn(mutableMapOf(mockProvider to mutableListOf(asset)))
+            .thenReturn(mutableMapOf(mockProvider to assets.toMutableList()))
         `when`(mockProvider.getId()).thenReturn(AlphaPriceService.ID)
         `when`(mockProvider.isApiSupported()).thenReturn(true)
-        `when`(utilityService.getMarketDate(mockProvider, asset, priceRequest)).thenReturn(tradingDay)
+        `when`(utilityService.getMarketDate(mockProvider, assets.first(), priceRequest)).thenReturn(tradingDay)
         `when`(priceService.getMarketData(any<Collection<Asset>>(), any())).thenReturn(emptyList())
-        `when`(mockProvider.getMarketData(any())).thenReturn(listOf(providerPrice))
-        `when`(providerUtils.getInputs(any<List<Asset>>())).thenReturn(listOf(priceAsset))
+        `when`(mockProvider.getMarketData(any())).thenReturn(providerPrices)
+        `when`(providerUtils.getInputs(any<List<Asset>>())).thenReturn(inputs)
         return priceRequest
     }
 

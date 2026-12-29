@@ -138,6 +138,13 @@ class IrrCalculatorEdgeCaseTest {
     }
 
     @Test
+    fun `should have no return when money came first and only a rate against the gain fits`() {
+        // 3,000 received and 900 paid later: a gain, which the only rate that fits calls a loss of 70%.
+        assertThat(irrCalculator.calculate(flows(3000.0 to start, -900.0 to end))).isNull()
+        assertThat(irrCalculator.calculate(flows(900.0 to start, -3000.0 to end))).isNull()
+    }
+
+    @Test
     fun `should have no return when no rate fits`() {
         val flows = flows(-1000.0 to start, 1000.0 to daysLater(365), -1000.0 to daysLater(730))
 

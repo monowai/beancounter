@@ -101,7 +101,8 @@ class IrrCalculator(
 
     /**
      * The root nearest zero growth on the gain's [side], as several rates can fit flows that change
-     * sign more than once, and on the other side only when there is none.
+     * sign more than once, and on the other side only when there is none. Not when the first money came
+     * out: a rate against the gain is then what the money received would have cost, and no return.
      */
     private fun solve(
         amounts: DoubleArray,
@@ -110,7 +111,8 @@ class IrrCalculator(
         step: Double
     ): Double? {
         val worth = PresentValue(amounts, times)
-        return bracket(worth, side, step) ?: bracket(worth, -side, step)
+        val isPaidFirst = amounts.first() < 0
+        return bracket(worth, side, step) ?: if (isPaidFirst) bracket(worth, -side, step) else null
     }
 
     /**

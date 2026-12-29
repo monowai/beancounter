@@ -69,10 +69,10 @@ class FxTransactionsSettleMissingRateTest {
         )
 
     @Test
-    fun `should report a missing settle-time fx rate as a business error`() {
+    fun `should say which rate is missing on which day when a trade is settled`() {
         assertThatThrownBy { fxTransactions.setRates(portfolio, trn) }
             .isInstanceOf(BusinessException::class.java)
-            .hasMessage("Missing FX rate for USD:GBP")
+            .hasMessage("Missing FX rate for USD:GBP on ${trn.tradeDate}")
     }
 
     @Test

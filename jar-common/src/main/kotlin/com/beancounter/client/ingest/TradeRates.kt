@@ -108,7 +108,7 @@ internal abstract class TradeRates {
             !numberUtils.isUnset(current) -> current
             pair == null -> BigDecimal.ONE
             !isRequired -> rates.rates[pair]?.rate ?: BigDecimal.ZERO
-            else -> rates.rates[pair]?.rate ?: throw BusinessException("Missing FX rate for $pair")
+            else -> rates.rates[pair]?.rate ?: throw BusinessException("Missing FX rate for $pair on $tradeDate")
         }
 }
 

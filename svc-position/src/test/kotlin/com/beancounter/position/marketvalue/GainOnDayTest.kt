@@ -109,6 +109,18 @@ class GainOnDayTest {
     }
 
     @Test
+    fun `should count units dealt in before a split in the units of after it`() {
+        val split = deal("2", "0", today, TrnType.SPLIT)
+        val bought = deal("4", "460", yesterday)
+        val halved = MarketData(asset, today, close = BigDecimal("55"), previousClose = BigDecimal("50"))
+        val old = MarketData(asset, yesterday, close = BigDecimal("55"), previousClose = BigDecimal("50"))
+
+        assertThat(gain(bought, split, price = halved)).isEqualByComparingTo("40")
+        assertThat(gain(deal("10", "900", yesterday.minusDays(9)), bought, split, price = old))
+            .isEqualByComparingTo("80")
+    }
+
+    @Test
     fun `should not know the change of a price from more than ten days before`() {
         val held = deal("10", "900", today.minusDays(40))
         val price = { days: Long ->

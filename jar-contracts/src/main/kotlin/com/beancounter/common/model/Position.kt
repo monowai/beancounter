@@ -82,7 +82,7 @@ class Position(
     }
 
     /**
-     * The units dealt in: those since the last price did not see all of its move. That
+     * The units dealt in, in today's units: those since the last price did not see all of its move. That
      * price can be of any day, so all are kept until the holding is valued.
      */
     @JsonIgnore
@@ -115,6 +115,12 @@ class Position(
      * account opened that day.
      */
     var restatedOnDay: Boolean = false
+
+    /** Each unit is [ratio] units from here on. The money of what was dealt in stays. */
+    fun applySplit(ratio: BigDecimal) {
+        quantityValues.applySplit(ratio)
+        deals.replaceAll { it.copy(units = it.units.multiply(ratio)) }
+    }
 
     /** Whether it earned or cost anything that was not taken back, before any units of it were recorded. */
     @JsonIgnore

@@ -57,12 +57,12 @@ class AggregatePerformanceComposerTest {
     }
 
     @Test
-    fun `should count the step of the first day when money moved on it`() {
+    fun `should start growth at the close of the first day, also when money moved on it`() {
         // 255 held at that day's prices, 300 paid in, 510 at its close; the other portfolio held 445 all along.
         val dealt = listOf(Day("918.92", "510", "600", beforeFlow = "255", holdsUnits = true, flow = "300"))
         val held = listOf(Day("1000", "445", "400", holdsUnits = true))
 
-        assertThat(composite(dealt, held)).containsExactly(955.0)
+        assertThat(composite(dealt, held)).containsExactly(1000.0)
     }
 
     private val emptyForADay =

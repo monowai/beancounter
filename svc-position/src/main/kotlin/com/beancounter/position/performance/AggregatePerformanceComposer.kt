@@ -152,7 +152,8 @@ class AggregatePerformanceComposer(
         prev: DisplaySnapshot?,
         curr: DisplaySnapshot
     ) {
-        val flow: BigDecimal? = if (prev == null) curr.flowOnDay else curr.contrib minusKnown prev.contrib
+        /** The sums are not known from the first flow that is not, and the flows after it are. */
+        val flow: BigDecimal? = (if (prev == null) null else curr.contrib minusKnown prev.contrib) ?: curr.flowOnDay
 
         /** What it held before the flow. */
         val beforeFlow: BigDecimal? =

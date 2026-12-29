@@ -246,14 +246,14 @@ class TwrCalculatorTest {
     }
 
     @Test
-    fun `should count the step of the first day whose value is known when money moved on it`() {
+    fun `should start at the close of the first day whose value is known, also when money moved on it`() {
         // 300 is bought on a day without a price; a year later 300 more, when both are worth 510.
         val held = ValuationSnapshot(LocalDate.of(2024, 1, 1), null, BigDecimal("300"), true, BigDecimal.ZERO)
         val more =
             ValuationSnapshot(LocalDate.of(2025, 1, 1), BigDecimal("510"), BigDecimal("300"), true, BigDecimal("255"))
 
         listOf(listOf(held, more), listOf(more)).forEach { days ->
-            assertThat(growth(days).last()).isCloseTo(918.919, Offset.offset(0.001))
+            assertThat(growth(days).last()).isEqualTo(1000.0)
         }
     }
 

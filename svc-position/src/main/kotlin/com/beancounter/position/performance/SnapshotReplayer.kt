@@ -167,17 +167,29 @@ private class SnapshotReplay(
     /** Whether money ever came in from outside, be it an amount that is not known. */
     private var isPaidInto = false
 
-    /** Whether units are held that no money ever came in for. */
-    private val isUnpaid get() = !isPaidInto && boundary.held(positions).isNotEmpty()
+    /** The last day anything measured was dealt in, and whether a day before it ended with some of it. */
+    private var dealtOn: LocalDate? = null
+    private var wasHeld = false
+
+    /** Whether units are held that no money ever came in for, or nothing was ever left of what was dealt in. */
+    private val isUnpaid get() =
+        (!isPaidInto && boundary.held(positions).isNotEmpty()) || (dealtOn != null && !wasHeld)
+
+    /** The day before the next trn, or the one being valued, is over. */
+    private fun endDay() {
+        wasHeld = wasHeld || boundary.held(positions).any { it.quantityValues.getTotal().signum() > 0 }
+    }
 
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
         owes = boundary.held(positions).any { boundary.owes(positions, it.asset) }
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
+        endDay()
         val beganUnpaid = isUnpaid
         // Any entry can be on the day of another portfolio's flow, and what it gained or cost is after that.
         val valueBeforeFlow = if (remaining.firstOrNull()?.tradeDate == valDate) growthValueOn(valDate) else null
         flowOnDay = BigDecimal.ZERO
         advanceWhile { it.tradeDate == valDate }
+        endDay()
         val marketValue = prices.on(valDate).marketValue(positions, portfolio.currency)
         val measuredValue = prices.on(valDate).marketValue(positions, portfolio.currency, boundary)
         return CachedSnapshot(
@@ -209,6 +221,8 @@ private class SnapshotReplay(
     private fun advanceWhile(due: (Trn) -> Boolean) {
         while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
+            if (!wasHeld && trn.tradeDate != dealtOn) endDay()
+            if (boundary.measures(trn)) dealtOn = trn.tradeDate
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
             isPaidInto = isPaidInto || amount == null || amount.signum() > 0

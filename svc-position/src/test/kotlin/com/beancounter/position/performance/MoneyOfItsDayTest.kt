@@ -169,6 +169,27 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should start growth at the first close that is known, whatever came before it`() {
+        val known = opened.plusDays(3)
+        val hasPrice = { day: LocalDate -> day >= known }
+
+        listOf(TrnType.ADD to hasPrice, TrnType.BUY to { _ -> true }).forEach { (type, isPriced) ->
+            closes = { _, day -> if (isPriced(day)) "10".takeIf { day < later } ?: "11" else null }
+            rates = { _, day -> if (day < known) null else "1.50" }
+            val moved = trn(type, share, "10", "95")
+
+            listOf(
+                alone(moved).data.series.associate { it.date to it.growthOf1000 },
+                together(moved, view = NZD).data.series.associate { it.date to it.growthOf1000 }
+            ).forEach { growth ->
+                assertThat(growth[opened]).isNull()
+                assertThat(growth[known]).isEqualByComparingTo("1000")
+                assertThat(growth[today]).isEqualByComparingTo("1100")
+            }
+        }
+    }
+
+    @Test
     fun `should take units moved in at the rate the deal states when the day has none`() {
         rates = { _, day -> if (day < opened.plusDays(3)) null else "1.50" }
         val added = trn(TrnType.ADD, share, "10", "95").copy(tradePortfolioRate = BigDecimal("1.40"))
@@ -199,6 +220,69 @@ class MoneyOfItsDayTest {
             val chart = together(bought, entry, reversal, view = NZD).data
             assertThat(chart.series.last().cumulativeIncome).isEqualByComparingTo("0")
             assertThat(chart.incomeLeftOut + chart.leftOut).isEmpty()
+        }
+    }
+
+    @Test
+    fun `should show growth again when what was owed until a sale settled is gone`() {
+        closes = { _, day -> if (day < later) "10" else "12" }
+        val trns =
+            arrayOf(
+                trn(TrnType.BUY, share, "10", "100"),
+                trn(TrnType.SELL, share, "10", "120", later),
+                // Bought and sold on one day: what paid for it only comes in three days on.
+                trn(TrnType.BUY, other, "5", "50", later.plusMonths(1)).paidFrom(kiwis, "75"),
+                trn(TrnType.SELL, other, "5", "50", later.plusMonths(1)),
+                trn(TrnType.DEPOSIT, kiwis, "75", "75", later.plusMonths(1).plusDays(3)).copy(tradeCurrency = NZD)
+            )
+
+        val growth = alone(*trns).data.series.associate { it.date to it.growthOf1000 }
+
+        assertThat(growth[later]).isEqualByComparingTo("1200")
+        assertThat(growth[later.plusMonths(1)]).isNull()
+        assertThat(growth[later.plusMonths(1).plusDays(3)]).isEqualByComparingTo("1200")
+        assertThat(growth[today]).isEqualByComparingTo("1200")
+    }
+
+    @Test
+    fun `should not know the growth of what was dealt in but never worth anything`() {
+        val fee = trn(TrnType.EXPENSE, share, "0", "50")
+        val sameDay = arrayOf(trn(TrnType.BUY, share, "10", "100"), trn(TrnType.SELL, share, "10", "120"))
+        val atCost = arrayOf(trn(TrnType.BUY, share, "10", "100"), trn(TrnType.SELL, share, "10", "100"))
+        val beforeTheChart = today.minusMonths(14)
+
+        listOf(arrayOf(fee), sameDay, atCost).forEach { trns ->
+            assertThat(growthFrom(opened, *trns)).isNotEmpty.containsOnlyNulls()
+            assertThat(
+                growthFrom(today.minusMonths(12), *trns.map { it.copy(tradeDate = beforeTheChart) }.toTypedArray())
+            ).isNotEmpty
+                .containsOnlyNulls()
+        }
+    }
+
+    @Test
+    fun `should start growth at the first close that is worth something after such dealing`() {
+        val fee = trn(TrnType.EXPENSE, share, "0", "50")
+        closes = { _, day -> if (day <= later) "10" else "11" }
+
+        val growth =
+            alone(fee, trn(TrnType.BUY, share, "10", "95", later)).data.series.associate {
+                it.date to
+                    it.growthOf1000
+            }
+
+        assertThat(growth[opened]).isNull()
+        assertThat(growth[later]).isEqualByComparingTo("1000")
+        assertThat(growth[today]).isEqualByComparingTo("1100")
+    }
+
+    @Test
+    fun `should keep the growth level of what was sold before the chart starts`() {
+        val before = today.minusMonths(14)
+        val sold = trn(TrnType.SELL, share, "10", "120", before.plusDays(9))
+
+        assertThat(growthFrom(opened, trn(TrnType.BUY, share, "10", "100", before), sold)).allSatisfy {
+            assertThat(it).isEqualByComparingTo("1000")
         }
     }
 

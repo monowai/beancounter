@@ -7,6 +7,11 @@
 -- trade date, so for the days between, the portfolio showed the shares and an equal cash debt. Both
 -- legs move to the trade date, and the date they had is kept as their settle_date.
 --
+-- Not when the balance of the funding account was set from the trade date on and before the leg's date.
+-- That balance still held the money and replaces every entry before it, so a withdrawal moved behind
+-- it would be lost. Such a pair keeps its date. The trade's own side moves even so when a balance was
+-- set between the two in its portfolio as well: that one replaces the trade's cash too.
+--
 -- A stored leg is linked and moved only when it is sure whose it is, a trade being any transaction
 -- that is not itself 'BC-AUTO':
 --   * one trade alone has that caller_id: the legs of its owner are its own, when they are two or
@@ -103,12 +108,51 @@ WHERE id IN (SELECT id FROM tmp_auto_settle_leg);
 
 DROP TABLE tmp_auto_settle_leg;
 
+CREATE TABLE tmp_auto_settle_balance AS
+SELECT leg.id AS id, leg.settles_trn_id AS trn_id,
+       CASE
+           WHEN t.trn_type IN ('BUY', 'EXPENSE', 'FX_BUY')
+               THEN CASE WHEN leg.trn_type = 'DEPOSIT' THEN 1 ELSE 0 END
+           ELSE CASE WHEN leg.trn_type = 'WITHDRAWAL' THEN 1 ELSE 0 END
+           END AS own_side
+FROM trn leg
+         JOIN trn t ON t.id = leg.settles_trn_id
+WHERE leg.provider = 'BC-AUTO'
+  AND t.trade_date < leg.trade_date
+  AND EXISTS (SELECT 1
+              FROM trn b
+              WHERE b.portfolio_id = leg.portfolio_id
+                AND b.asset_id = leg.asset_id
+                AND b.trn_type = 'BALANCE'
+                AND b.status = 'SETTLED'
+                AND b.trade_date >= t.trade_date
+                AND b.trade_date < leg.trade_date);
+
+CREATE INDEX idx_tmp_auto_settle_balance ON tmp_auto_settle_balance (trn_id, own_side);
+
+CREATE TABLE tmp_auto_settle_kept AS
+SELECT leg.id AS id
+FROM trn leg
+WHERE leg.provider = 'BC-AUTO'
+  AND leg.settles_trn_id IN (SELECT funding.trn_id FROM tmp_auto_settle_balance funding WHERE funding.own_side = 0)
+  AND leg.id NOT IN (SELECT own.id FROM tmp_auto_settle_balance own WHERE own.own_side = 1);
+
+CREATE UNIQUE INDEX idx_tmp_auto_settle_kept ON tmp_auto_settle_kept (id);
+
+DROP TABLE tmp_auto_settle_balance;
+
+UPDATE trn
+SET settle_date = trade_date
+WHERE settle_date IS NULL
+  AND id IN (SELECT id FROM tmp_auto_settle_kept);
+
 CREATE TABLE tmp_auto_settle_date AS
 SELECT leg.id AS id, t.trade_date AS trade_date
 FROM trn leg
          JOIN trn t ON t.id = leg.settles_trn_id
 WHERE leg.provider = 'BC-AUTO'
-  AND leg.trade_date <> t.trade_date;
+  AND leg.trade_date <> t.trade_date
+  AND NOT EXISTS (SELECT 1 FROM tmp_auto_settle_kept kept WHERE kept.id = leg.id);
 
 CREATE UNIQUE INDEX idx_tmp_auto_settle_date ON tmp_auto_settle_date (id);
 
@@ -118,6 +162,8 @@ SET settle_date = COALESCE(settle_date, trade_date),
 WHERE id IN (SELECT id FROM tmp_auto_settle_date);
 
 DROP TABLE tmp_auto_settle_date;
+
+DROP TABLE tmp_auto_settle_kept;
 
 DROP TABLE tmp_auto_settle_trade;
 

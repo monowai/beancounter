@@ -182,7 +182,7 @@ private fun isPair(legs: List<Trn>): Boolean =
     legs.map { it.trnType }.sorted() == listOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL)
 
 /** The leg of [trade]'s pair that is in the trade's own portfolio; the other is in the funding one. */
-private fun ownSide(trade: Trn): TrnType =
+internal fun ownSide(trade: Trn): TrnType =
     if (trade.trnType in CashAutoSettleService.cashDebitTypes) TrnType.DEPOSIT else TrnType.WITHDRAWAL
 
 /**

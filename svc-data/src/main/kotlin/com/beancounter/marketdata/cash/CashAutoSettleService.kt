@@ -45,7 +45,9 @@ import java.math.BigDecimal
  *     funding but the trade can't be settled (e.g. #1040: brokerId set but
  *     no settlement account/currency resolved a cash asset)
  *
- * Leg dates mirror the parent trade: it moves its cash on its trade date, so both legs do too.
+ * Leg dates mirror the parent trade: it moves its cash on its trade date, so both legs do too,
+ * unless the funding account's balance was set before the trade settled (see [CashLegDates]).
+ * Recording such a balance moves the legs already posted.
  *
  * Leg status mirrors the parent trade: a PROPOSED trade emits PROPOSED legs
  * (no settled cash impact), a SETTLED trade emits SETTLED legs.
@@ -75,12 +77,14 @@ class CashAutoSettleService(
     private val dateUtils: DateUtils = DateUtils()
 ) {
     private val log = LoggerFactory.getLogger(CashAutoSettleService::class.java)
+    private val cashLegDates = CashLegDates(trnRepository)
 
     /** [before] is the trade as it was before this write, or null for a new one; see [TradeCashLegs]. */
     fun emitCompensatingTransfer(
         trade: Trn,
         before: Trn?
     ): AutoSettleResult {
+        if (trade.trnType == TrnType.BALANCE && trade.status == TrnStatus.SETTLED) return cashLegDates.follow(trade)
         val masterId = fundingPortfolioId(trade) ?: return AutoSettleResult()
 
         // A funding portfolio IS configured, so from here on a skip is
@@ -145,13 +149,15 @@ class CashAutoSettleService(
 
         if (stale.isNotEmpty()) trnRepository.deleteAll(stale)
 
+        val days = cashLegDates.of(trade, trade.settleDate, cashAsset.id, trade.portfolio.id, master.id)
+
         fun leg(type: TrnType) =
             cashLegInput(
                 cashAssetId = cashAsset.id,
                 trnType = type,
                 amount = amount,
                 currency = ccy,
-                tradeDate = trade.tradeDate,
+                tradeDate = if (type == ownSide(trade)) days.own else days.funding,
                 // Legs mirror the parent trade's status so settled/proposed move
                 // in sync — a PROPOSED trade carries PROPOSED cash legs (no settled
                 // cash impact), a SETTLED trade carries SETTLED legs.

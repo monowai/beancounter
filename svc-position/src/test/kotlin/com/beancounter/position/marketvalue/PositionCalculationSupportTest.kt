@@ -1,5 +1,6 @@
 package com.beancounter.position.marketvalue
 
+import com.beancounter.common.model.Currency
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
@@ -86,6 +87,29 @@ class PositionCalculationSupportTest {
 
         // Then — 4,462.53 / 248,065.03 SGD, not 3,482 USD / 245,867.22 "SGD".
         assertThat(moneyValues.weights()).containsOnly(BigDecimal("0.017989"))
+    }
+
+    @Test
+    fun `should weigh in the one trade currency anything is worth something in when base is not known`() {
+        val moneyValues = foreignHolding().also { it.baseMoneyValues.marketValue = null }
+        val positions = totals(trade = "6964.00", base = null).apply { isMixedCurrencies = true }
+        positions.totals.getValue(Position.In.BASE).leftOut =
+            listOf(LeftOut("VOO", "VOO", null, LeftOut.Reason.NO_RATE))
+        val holding = { code: String, worth: String? ->
+            TestHelpers.createTestPosition(TestHelpers.createTestAsset(code, "US")).also {
+                it.moneyValues[Position.In.TRADE] =
+                    MoneyValues(Currency(code)).apply { marketValue = worth?.let(::BigDecimal) }
+            }
+        }
+        positions.positions["held"] = holding("USD", "6964.00")
+        positions.positions["sold"] = holding("EUR", "0")
+
+        calculationSupport.assignWeights(moneyValues, positions)
+        assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo("0.5")
+
+        positions.positions["other"] = holding("GBP", "10")
+        calculationSupport.assignWeights(moneyValues, positions)
+        assertThat(moneyValues.tradeMoneyValues.weight).isNull()
     }
 
     @Test

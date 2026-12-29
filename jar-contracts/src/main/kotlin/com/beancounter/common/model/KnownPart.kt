@@ -12,12 +12,14 @@ import java.math.BigDecimal
  * stand for what is held.
  */
 class KnownPart<T>(
-    parts: Iterable<T>,
+    val parts: Iterable<T>,
     private val value: (T) -> BigDecimal?,
     leftOut: (T) -> LeftOut,
     isHeld: (T) -> Boolean = { true }
 ) {
     val counted: List<T> = parts.filter { value(it) != null }
+
+    val isEmpty: Boolean get() = parts.none()
 
     /** Empty when the total is complete. */
     val leftOut: List<LeftOut> = parts.filter { value(it) == null }.map(leftOut).merged()

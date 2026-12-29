@@ -103,6 +103,63 @@ class UnknownFiguresTest {
     }
 
     @Test
+    fun `should count what was paid for a holding whose sale or dividend is not known, but not its gain`() {
+        val figures =
+            listOf<MoneyValues.() -> Unit>(
+                {
+                    sales = null
+                    realisedGain = null
+                },
+                { dividends = null }
+            )
+        figures.forEach { forget ->
+            val unrated = holding(missing, "5", "500").apply { moneyValues.values.forEach(forget) }
+            val total =
+                valued(
+                    priceOfPriced,
+                    price(missing, "120", "110"),
+                    holdings = listOf(holding(priced, "10", "1000"), unrated)
+                ).totals
+                    .getValue(Position.In.PORTFOLIO)
+
+            assertThat(total.purchases).isEqualByComparingTo("1500")
+            assertThat(total.gain).isEqualByComparingTo("200")
+            assertThat(total.leftOut.map { it.assetId }).containsExactly(missing.id)
+        }
+    }
+
+    @Test
+    fun `should know there was no income when cash at a rate not known is all there is`() {
+        val account = cash("100")
+        val total = valued(holdings = listOf(account)).totals.getValue(Position.In.PORTFOLIO)
+
+        assertThat(total.marketValue).isNull()
+        assertThat(total.income).isEqualByComparingTo("0")
+        account.moneyValues.values.forEach { it.dividends = null }
+        assertThat(valued(holdings = listOf(account)).totals.getValue(Position.In.PORTFOLIO).income).isNull()
+    }
+
+    @Test
+    fun `should name an account whose interest came at a rate not known, and count the income of the others`() {
+        val account = cash("100").apply { moneyValues.values.forEach { it.dividends = null } }
+        val share =
+            holding(
+                priced,
+                "10",
+                "1000"
+            ).apply { moneyValues.values.forEach { it.dividends = BigDecimal("7") } }
+        val total =
+            valued(priceOfPriced, onAccount(account), holdings = listOf(share, account))
+                .totals
+                .getValue(Position.In.PORTFOLIO)
+
+        assertThat(total.marketValue).isEqualByComparingTo("1300")
+        assertThat(total.income).isEqualByComparingTo("7")
+        assertThat(total.leftOut.map { it.assetId to it.reason })
+            .containsExactly(account.asset.id to LeftOut.Reason.NO_COST)
+    }
+
+    @Test
     fun `should not know a total when nothing it adds up is known`() {
         val total = valued().totals.getValue(Position.In.PORTFOLIO)
 

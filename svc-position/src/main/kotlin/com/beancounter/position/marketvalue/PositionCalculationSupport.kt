@@ -63,7 +63,8 @@ class PositionCalculationSupport {
      * The position's share of what is known, the same number in every view: it is worked out once, in base, as
      * a share has no currency. A view that leaves out other holdings than the base view does, cash included,
      * for want of an exchange rate has shares of its own total instead, so that they still add up to all of it.
-     * A trade total can add up several currencies, which nothing is a share of. Null when the total is zero or
+     * A trade total can add up several currencies, which nothing is a share of; without a share in base either,
+     * it serves when all that is worth anything is in one. Null when the total is zero or
      * less: nothing is a share of that.
      */
     fun assignWeights(
@@ -79,8 +80,16 @@ class PositionCalculationSupport {
         }
         base.weight = inBase
         portfolio.weigh(positions.totals[Position.In.PORTFOLIO])
-        if (positions.isMixedCurrencies) trade.weight = inBase else trade.weigh(positions.totals[Position.In.TRADE])
+        val isMixed = positions.isMixedCurrencies && (inBase != null || !positions.isWorthOneCurrency())
+        if (isMixed) trade.weight = inBase else trade.weigh(positions.totals[Position.In.TRADE])
     }
+
+    private fun Positions.isWorthOneCurrency(): Boolean =
+        positions.values
+            .mapNotNull { it.moneyValues[Position.In.TRADE] }
+            .filter { it.marketValue?.signum() != 0 }
+            .distinctBy { it.currency.code }
+            .size == 1
 
     private fun Totals?.withoutValue(): Set<String> =
         this

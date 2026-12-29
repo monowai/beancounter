@@ -7,6 +7,10 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.KnownPart
+import com.beancounter.common.model.LeftOut
+import com.beancounter.common.model.LeftOut.Reason.NO_COST
+import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
@@ -57,6 +61,25 @@ private fun Positions.forgetValues(assets: List<Asset>) {
 private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
     restatedOnDay = deals.any { it.date == date && it.isMixed }
     if (restatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
+}
+
+/**
+ * Interest on cash is known by itself, and so is that there was none when cash is all that is held. Beside
+ * holdings that are left out, that there was none says nothing of them.
+ */
+private fun income(
+    all: KnownPart<Position>,
+    investments: KnownPart<Position>,
+    cash: KnownPart<Position>,
+    dividends: (Position) -> BigDecimal?
+): BigDecimal? {
+    val known = all.sumOfKnown(dividends)
+    val isCashAlone = investments.isEmpty && cash.parts.all { dividends(it)?.signum() == 0 }
+    return when {
+        isCashAlone -> BigDecimal.ZERO
+        known?.signum() == 0 && investments.sumOfKnown(dividends) == null -> null
+        else -> known
+    }
 }
 
 /**
@@ -227,19 +250,22 @@ class PositionValuationService(
         return Totals(
             currency,
             marketValue = all.total,
-            purchases = measured.sum { it.getMoneyValues(view).purchases },
+            // What was paid in is known without what came back, which the gain needs too.
+            purchases =
+                investments.sumOfKnown { holding ->
+                    holding.getMoneyValues(view).takeIf(MoneyValues::isPaidInKnown)?.purchases
+                },
             sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
             cash = cash.total,
-            // Interest on cash is known by itself; that there was none says nothing of the holdings.
-            income =
-                all
-                    .sumOfKnown(
-                        dividends
-                    ).takeIf { it?.signum() != 0 || investments.sumOfKnown(dividends) != null },
+            income = income(all, investments, cash, dividends),
             gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
             gainOnDayValue = positions.gainOnDayValue(view),
-            leftOut = (all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut).merged()
+            leftOut =
+                (
+                    all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut +
+                        cash.counted.filter { dividends(it) == null }.map { LeftOut.of(it.asset, NO_COST) }
+                ).merged()
         )
     }
 

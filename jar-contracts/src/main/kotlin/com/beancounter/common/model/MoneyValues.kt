@@ -104,6 +104,10 @@ data class MoneyValues(
     fun isCostKnown(): Boolean =
         listOf(purchases, sales, costBasis, realisedGain, dividends, expenses).none { it == null }
 
+    /** Whether all that was paid in is known. What came back since need not be. */
+    @JsonIgnore
+    fun isPaidInKnown(): Boolean = purchases != null && costBasis != null
+
     /** Nothing is held any more: what is left of the cost was not returned, or more than it was. */
     fun realiseCost() {
         realisedGain = realisedGain minusKnown costBasis

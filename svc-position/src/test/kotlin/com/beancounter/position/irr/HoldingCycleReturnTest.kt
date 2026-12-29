@@ -66,6 +66,34 @@ class HoldingCycleReturnTest {
     private val soldOut = listOf(trn(TrnType.BUY, "1000", longAgo), trn(TrnType.SELL, "1000", longAgo.plusDays(30)))
 
     @Test
+    fun `should start a new holding when an emptied account is paid into again`() {
+        val trns =
+            listOf(
+                trn(TrnType.BALANCE, "1000", longAgo, account),
+                trn(TrnType.SELL, "1200", longAgo.plusDays(30), account, units = "1000"),
+                trn(TrnType.DEPOSIT, "500", lately, account)
+            )
+
+        val after = alone(trns)
+
+        assertThat(after.irr).isEqualByComparingTo("0")
+        assertThat(after.lifetimeIrr).isPositive()
+        assertThat(after.purchases).isEqualByComparingTo("1500")
+    }
+
+    @Test
+    fun `should start a new holding when an account stated at nothing is paid into again`() {
+        val trns =
+            listOf(
+                trn(TrnType.BUY, "1000", longAgo, account),
+                trn(TrnType.BALANCE, "0", longAgo, account),
+                trn(TrnType.DEPOSIT, "500", lately, account)
+            )
+
+        assertThat(alone(trns).irr).isEqualByComparingTo("0")
+    }
+
+    @Test
     fun `should leave what another portfolio earned or paid before the current holding to the one before`() {
         listOf(TrnType.DIVI, TrnType.DEDUCTION).forEach { type ->
             val between = listOf(trn(type, "80", lately.minusDays(10), units = "0"))

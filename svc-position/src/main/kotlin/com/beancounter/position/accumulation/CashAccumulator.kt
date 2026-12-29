@@ -61,7 +61,10 @@ class CashAccumulator(
         val needsSnapshot = !isCashSide && !isCashAsset
         val movement = CashMovement(effectiveCashCurrency, trn, position, cashPosition, signedQuantity, needsSnapshot)
         Position.In.entries.forEach { applyPool(it, movement) }
-        if (needsSnapshot && !cashPosition.quantityValues.hasPosition()) cashPosition.dateValues.closed = trn.tradeDate
+        if (needsSnapshot) {
+            val isEmptied = !cashPosition.quantityValues.hasPosition()
+            cashPosition.dateValues.closed = if (isEmptied) trn.tradeDate else null
+        }
         return position
     }
 

@@ -190,10 +190,11 @@ class Positions(
             )
 
         // A holding opens when a position-building type (BUY, not DIVI/SPLIT etc.) brings its first
-        // units, or its first since a sell-out. DIVIs can arrive after a sell-out (ex-dividend dates)
-        // and do not reopen it.
+        // units, or its first since a sell-out, and so does money paid into an account other than cash.
+        // DIVIs can arrive after a sell-out (ex-dividend dates) and do not reopen it.
         val hasZeroQuantity = !position.quantityValues.hasPosition()
-        val isOpening = hasZeroQuantity && TrnType.isPositionBuilding(trn.trnType)
+        val isPaidInto = trn.trnType == TrnType.DEPOSIT && !cashUtils.isCash(trn.asset)
+        val isOpening = hasZeroQuantity && (TrnType.isPositionBuilding(trn.trnType) || isPaidInto)
         val soldOutBefore = position.dateValues.closed != null || position.quantityValues.sold.signum() != 0
 
         // Re-entry after a complete sell-out starts a new investment cycle. The position's

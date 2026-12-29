@@ -25,3 +25,7 @@ ALTER TABLE performance_snapshot
 -- where a holding was below nothing.
 ALTER TABLE performance_snapshot ADD COLUMN owes BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE performance_snapshot ADD COLUMN charted BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- Growth leaves out a holding whose cost is not known, while its value stays in market_value.
+ALTER TABLE performance_snapshot ADD COLUMN measured_value DECIMAL(38, 12);
+ALTER TABLE performance_snapshot ADD COLUMN left_out TEXT NOT NULL DEFAULT '[]';

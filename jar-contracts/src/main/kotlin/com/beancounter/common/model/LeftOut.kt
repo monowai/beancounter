@@ -1,8 +1,8 @@
 package com.beancounter.common.model
 
 /**
- * An asset that a total leaves out, because what it is worth is not known. Nothing of it is in the total:
- * not its value, nor what it cost, gained or paid.
+ * An asset that a total leaves out. Without a value nothing of it is in the total: not its value, nor what
+ * it cost, gained or paid. With [Reason.NO_COST] only what needs its cost leaves it out.
  */
 data class LeftOut(
     val assetId: String,
@@ -10,12 +10,21 @@ data class LeftOut(
     val name: String?,
     val reason: Reason
 ) {
-    enum class Reason {
+    enum class Reason(
+        /** Whether the total leaves out the value too. */
+        val hidesValue: Boolean = true
+    ) {
         /** It is held and has no price. */
         NO_PRICE,
 
         /** There is no exchange rate to the currency of the total. */
-        NO_RATE
+        NO_RATE,
+
+        /**
+         * Its value is counted, but not its gain: what was paid in, or came back, is not known. A balance was
+         * stated again with no money recorded, units moved in without an amount, or a trade has no rate.
+         */
+        NO_COST(hidesValue = false)
     }
 
     companion object {

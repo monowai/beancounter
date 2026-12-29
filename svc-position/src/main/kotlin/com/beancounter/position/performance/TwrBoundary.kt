@@ -1,6 +1,7 @@
 package com.beancounter.position.performance
 
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -10,6 +11,7 @@ import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 
@@ -19,16 +21,23 @@ import java.math.BigDecimal
  * return inside it.
  */
 @Component
-class TwrBoundary {
+class TwrBoundary internal constructor(
+    private val leftOut: Set<String>
+) {
+    @Autowired
+    constructor() : this(emptySet())
+
     private val cashUtils = CashUtils()
 
     /**
      * PRIVATE-market assets stay out of TWR unless [Asset.includeInPerformance]
      * is set: their valuations move on appraisal or snapshot cycles, not market prices.
      * Cash-like PRIVATE assets (bank accounts) are cash and always stay in.
+     * One whose cost is not known is out as well: a balance that rose may have been paid in or earned.
      */
     fun isExcluded(asset: Asset): Boolean =
-        asset.market.code == PRIVATE_MARKET && !cashUtils.isCash(asset) && !asset.includeInPerformance
+        asset.id in leftOut ||
+            (asset.market.code == PRIVATE_MARKET && !cashUtils.isCash(asset) && !asset.includeInPerformance)
 
     /** The positions time-weighted return measures that hold any units. */
     fun held(positions: Positions): List<Position> =
@@ -99,7 +108,7 @@ class TwrBoundary {
 
     /**
      * The basis a trn that [restatesBalance] restates, in portfolio currency: the
-     * balance itself for cash, the cost basis otherwise. Null without a rate to portfolio currency.
+     * balance itself for cash, what was paid in otherwise. Null without a rate to portfolio currency.
      */
     fun balanceBasis(
         trn: Trn,
@@ -109,7 +118,7 @@ class TwrBoundary {
         return if (cashUtils.isCash(trn.asset)) {
             position.quantityValues.getTotal() convertedAt trn.rateFor(Position.In.PORTFOLIO)
         } else {
-            position.moneyValues[Position.In.PORTFOLIO]?.costBasis
+            position.moneyValues[Position.In.PORTFOLIO]?.purchases
         }
     }
 
@@ -119,3 +128,7 @@ class TwrBoundary {
         const val PRIVATE_MARKET = "PRIVATE"
     }
 }
+
+/** This line, with the assets [leftOut] names on the outside too. */
+internal fun TwrBoundary.leavingOut(leftOut: List<LeftOut>): TwrBoundary =
+    if (leftOut.isEmpty()) this else TwrBoundary(leftOut.map { it.assetId }.toSet())

@@ -42,6 +42,9 @@ class Accumulator(
             WITHDRAWAL
         )
 
+    /** What moves money between a holding and its investor. Income and costs are no contribution to it. */
+    private val paidInOrOut = setOf(TrnType.BUY, TrnType.SELL, TrnType.ADD, TrnType.REDUCE, DEPOSIT, WITHDRAWAL)
+
     /**
      * Processes a transaction and updates the corresponding position.
      * Cash transactions are handled separately to ensure accurate financial tracking.
@@ -95,6 +98,7 @@ class Accumulator(
             position.recordCashFlow(trn)
         }
         position.recordDeal(trn)
+        if (trn.trnType in paidInOrOut) position.isMoneyMovedSinceStated = true
 
         trackBrokers(position, trn)
 

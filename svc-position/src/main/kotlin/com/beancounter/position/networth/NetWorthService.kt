@@ -56,7 +56,8 @@ import java.math.RoundingMode
  *   an account whose currency has no rate is left out and named, never counted at 1.0.
  * - weekChange / monthChange / yearChange: see [HoldingsChange].
  * - flowsInOnDay / flowsOutOnDay / flowsOnDay: today's external cash flows, read by
- *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate.
+ *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate. A balance stated again
+ *   today moved an amount nobody recorded: these and gainOnDay leave it out, and leftOut names it.
  */
 @Service
 class NetWorthService(
@@ -94,9 +95,9 @@ class NetWorthService(
             KnownPart(composite.standalone, { it.balance convertedAt rates[it.currency] }, ::withoutRate)
         val standaloneCompositeValue = standalone.total?.let(::money)
         val healthcareReserve = convert(composite.reserve, rates)?.let(::money)
-        val leftOut = (holdingsTotals.leftOut + standalone.leftOut).merged()
+        val withoutValue = holdingsTotals.leftOut.filter { it.reason.hidesValue } + standalone.leftOut
         // Sum the rounded components so totalValue always reconciles with what is returned.
-        val totalValue = listOf(holdingsValue, standaloneCompositeValue).knownTotal(leftOut)
+        val totalValue = listOf(holdingsValue, standaloneCompositeValue).knownTotal(withoutValue)
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
         val changes = periodChanges(positions, asAt)
         val weekChangeAmount = changes.week?.let(::money)
@@ -126,7 +127,7 @@ class NetWorthService(
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
             portfolios = portfolios.map { row(it, positions, rates[it.base.code], totalValue) },
-            leftOut = leftOut
+            leftOut = (withoutValue + positions.positions.values.restatedOnDay()).merged()
         )
     }
 
@@ -305,7 +306,7 @@ class NetWorthService(
             irr = portfolio.irr,
             gainOnDay = gainOnDay,
             gainOnDayPercent = bothKnown(gainOnDay, value, ::changePercent),
-            leftOut = part.leftOut
+            leftOut = (part.leftOut + positions.heldBy(portfolio).restatedOnDay()).merged()
         )
     }
 
@@ -358,6 +359,13 @@ private fun List<BigDecimal?>.knownTotal(leftOut: List<LeftOut>): BigDecimal? {
     val known = filterNotNull()
     return if (leftOut.isNotEmpty() && known.all { it.signum() == 0 }) null else known.sumKnown()
 }
+
+/** Holdings whose change on the day is not known, nor what of it was paid in: only their value is counted. */
+private fun Iterable<Position>.restatedOnDay(): List<LeftOut> =
+    filter { it.isRestatedOnDay }.map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+
+private fun Positions.heldBy(portfolio: Portfolio): List<Position> =
+    positions.values.filter { holding -> holding.portfolioBreakdown.any { it.portfolioId == portfolio.id } }
 
 /** [portfolio]'s share, by the units it holds, of each holding of these positions. */
 private fun Positions.partOf(portfolio: Portfolio): KnownPart<Pair<Position, BigDecimal?>> =

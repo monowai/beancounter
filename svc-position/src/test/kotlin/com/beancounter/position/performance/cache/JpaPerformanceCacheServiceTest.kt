@@ -1,5 +1,6 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.common.model.LeftOut
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -86,6 +87,29 @@ class JpaPerformanceCacheServiceTest {
         cacheService.storeSnapshots(usd(portfolioId), listOf(unknown))
 
         assertThat(cacheService.findAllSnapshots(usd(portfolioId)).single().marketValue).isNull()
+    }
+
+    @Test
+    fun `should keep what growth leaves out of a day's value, and name it`() {
+        val named = LeftOut("pension-id", "PENSION", "Pension", LeftOut.Reason.NO_COST)
+        val snapshot =
+            CachedSnapshot(
+                valuationDate = date1,
+                marketValue = BigDecimal("1200"),
+                externalCashFlow = BigDecimal.ZERO,
+                netContributions = BigDecimal.ZERO,
+                cumulativeDividends = BigDecimal.ZERO,
+                measuredValue = BigDecimal("200"),
+                leftOut = listOf(named)
+            )
+
+        // Stored twice, as a later chart does over an earlier one.
+        repeat(2) { cacheService.storeSnapshots(usd(portfolioId), listOf(snapshot)) }
+
+        val kept = cacheService.findAllSnapshots(usd(portfolioId)).single()
+        assertThat(kept.marketValue).isEqualByComparingTo("1200")
+        assertThat(kept.measuredValue).isEqualByComparingTo("200")
+        assertThat(kept.leftOut).containsExactly(named)
     }
 
     @Test

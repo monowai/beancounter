@@ -31,6 +31,12 @@ class KnownPart<T>(
     fun sum(figure: (T) -> BigDecimal?): BigDecimal? =
         if (counted.isEmpty() && leftOut.isNotEmpty()) null else counted.map(figure).sumKnown()
 
+    /** [figure] of each part that is counted and has it known, added up. Null when none has. */
+    fun sumOfKnown(figure: (T) -> BigDecimal?): BigDecimal? {
+        val known = counted.mapNotNull(figure)
+        return if (known.isEmpty()) sum(figure) else known.sumKnown()
+    }
+
     /** [sum] of a [figure] that only what is held has. Null when that is all left out. */
     fun sumOfHeld(figure: (T) -> BigDecimal?): BigDecimal? = if (hasValue) sum(figure) else null
 }
@@ -46,6 +52,34 @@ fun Iterable<Position>.knownIn(view: Position.In): KnownPart<Position> =
         leftOut = LeftOut::of,
         isHeld = { it.isHeldIn(view) }
     )
+
+/**
+ * Those that count whose cost, and so whose gain, is known in [view]; [KnownPart.leftOut] names the others.
+ * Cost, gain and return are of these alone.
+ */
+fun KnownPart<Position>.withKnownCost(view: Position.In): KnownPart<Position> =
+    if (counted.isEmpty()) {
+        this
+    } else {
+        KnownPart(
+            parts = counted,
+            value = { it.getMoneyValues(view).takeIf(MoneyValues::isCostKnown)?.marketValue },
+            leftOut = { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+        )
+    }
+
+/** Those that count but for one whose balance was stated on the day: how much of its change was gained is not known. */
+fun KnownPart<Position>.withKnownChange(view: Position.In): KnownPart<Position> =
+    if (counted.none { it.isRestatedOnDay }) {
+        this
+    } else {
+        KnownPart(
+            parts = counted,
+            value = { holding -> holding.getMoneyValues(view).marketValue.takeUnless { holding.isRestatedOnDay } },
+            leftOut = { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) },
+            isHeld = { it.isHeldIn(view) }
+        )
+    }
 
 /** Whether this holds anything: one stated at zero, or sold out of, is no more than history. */
 private fun Position.isHeldIn(view: Position.In): Boolean =

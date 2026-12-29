@@ -42,7 +42,7 @@ class MarketValueUpdateProducer(
         val base = valued.totals[Position.In.BASE]
         // Without totals nothing is held, which is worth nothing.
         val marketValue = if (base == null) BigDecimal.ZERO else base.marketValue
-        val leftOut = base?.leftOut.orEmpty()
+        val leftOut = base?.leftOut.orEmpty().filter { it.reason.hidesValue }
         if (marketValue == null || leftOut.isNotEmpty()) {
             log.warn("Market value of portfolio {} not updated, not known: {}", valued.portfolio.code, leftOut)
             return

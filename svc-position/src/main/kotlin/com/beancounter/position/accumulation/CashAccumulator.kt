@@ -9,12 +9,12 @@ import com.beancounter.common.model.cashMoved
 import com.beancounter.common.model.cashRateFor
 import com.beancounter.common.model.isReversal
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.plusKnown
+import com.beancounter.position.marketvalue.AverageCost
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
-
-private const val AVERAGE_COST_SCALE = 10
 
 /**
  * Generic cash accumulation behaviour.
@@ -27,6 +27,7 @@ class CashAccumulator(
     private val cashUtils: CashUtils = CashUtils()
 ) {
     private val cashCost = CashCost()
+    private val averageCost = AverageCost()
 
     fun accumulate(
         cashPosition: Position,
@@ -59,6 +60,7 @@ class CashAccumulator(
         val needsSnapshot = !isCashSide && !isCashAsset
         val movement = CashMovement(effectiveCashCurrency, trn, position, cashPosition, signedQuantity, needsSnapshot)
         Position.In.entries.forEach { applyPool(it, movement) }
+        if (needsSnapshot && !cashPosition.quantityValues.hasPosition()) cashPosition.dateValues.closed = trn.tradeDate
         return position
     }
 
@@ -73,38 +75,21 @@ class CashAccumulator(
                 movement.trn.portfolio,
                 movement.position
             )
+        val costBefore = moneyValues.costBasis
+        val rate = movement.trn.cashRateFor(pool, moneyValues)
         cashCost.value(
             moneyValues,
             movement.cashPosition,
             movement.signedQuantity,
-            movement.trn.cashRateFor(pool, moneyValues),
+            rate,
             credits = TrnType.isCashCredited(movement.trn.trnType)
         )
         if (movement.applySnapshot) {
-            // Non-cash DEPOSIT/WITHDRAWAL targeting this asset's position —
-            // the wizard's "set current balance" path. Snapshot cost so MV
-            // − cost = 0 by construction instead of the phantom 100% gain
-            // CashCost's zero-cost cash semantics produced.
-            applySnapshotCost(moneyValues, movement.cashPosition.quantityValues.getTotal())
+            // A non-cash account is paid into and out of at cost, which CashCost keeps none of.
+            moneyValues.costBasis = costBefore plusKnown (movement.signedQuantity convertedAt rate)
+            if (!movement.cashPosition.quantityValues.hasPosition()) moneyValues.realiseCost()
+            averageCost.restate(movement.cashPosition, moneyValues)
         }
-    }
-
-    private fun applySnapshotCost(
-        moneyValues: MoneyValues,
-        totalQuantity: BigDecimal
-    ) {
-        // sales is already stored as a signed-negative figure for
-        // WITHDRAWAL/DEDUCTION, so the net is purchases + sales (not
-        // purchases - sales which double-counts the outflow).
-        val net = (moneyValues.purchases plusKnown moneyValues.sales)?.abs()
-        moneyValues.costBasis = net
-        moneyValues.costValue = net
-        moneyValues.averageCost =
-            if (totalQuantity.signum() != 0) {
-                net?.divide(totalQuantity.abs(), AVERAGE_COST_SCALE, java.math.RoundingMode.HALF_UP)
-            } else {
-                BigDecimal.ZERO
-            }
     }
 }
 

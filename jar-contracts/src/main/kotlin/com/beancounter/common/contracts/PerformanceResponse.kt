@@ -1,6 +1,7 @@
 package com.beancounter.common.contracts
 
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.utils.Money
 import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonIgnore
@@ -34,21 +35,29 @@ data class PerformanceDataPoint(
     @JsonIgnore
     val valueBeforeFlow: BigDecimal? = null,
     /**
-     * [marketValue] as growth is measured on it: a holding without a price that day counts at its own
+     * [measuredValue] as growth is measured on it: a holding without a price that day counts at its own
      * last known one. Null when it never had one. Kept from clients like [valueBeforeFlow].
      */
     @JsonIgnore
     val growthValue: BigDecimal? = marketValue,
     /** Whether anything was held, cash included, whatever it added up to. Kept from clients like [valueBeforeFlow]. */
     @JsonIgnore
-    val holdsUnits: Boolean = false
+    val holdsUnits: Boolean = false,
+    /** [marketValue] without what [PerformanceData.leftOut] names. Kept from clients like [valueBeforeFlow]. */
+    @JsonIgnore
+    val measuredValue: BigDecimal? = marketValue
 )
 
 data class PerformanceData(
     val currency: Currency,
     val series: List<PerformanceDataPoint> = emptyList(),
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
-    val firstTradeDate: LocalDate? = null
+    val firstTradeDate: LocalDate? = null,
+    /**
+     * Holdings that growth and contributions leave out on every day, as what they cost is not known. Their
+     * value is in [PerformanceDataPoint.marketValue].
+     */
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 data class PerformanceResponse(

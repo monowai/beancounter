@@ -1,6 +1,7 @@
 package com.beancounter.common.contracts
 
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.LeftOut
 import com.fasterxml.jackson.annotation.JsonFormat
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -44,7 +45,9 @@ data class AggregatedPerformanceData(
      */
     val xirr: BigDecimal? = null,
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
-    val firstTradeDate: LocalDate? = null
+    val firstTradeDate: LocalDate? = null,
+    /** See [PerformanceData.leftOut]; named once however many portfolios hold it. */
+    val leftOut: List<LeftOut> = emptyList()
 )
 
 data class AggregatedPerformanceResponse(

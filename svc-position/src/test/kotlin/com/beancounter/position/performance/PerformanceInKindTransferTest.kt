@@ -15,6 +15,7 @@ import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.FxRate
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
@@ -322,9 +323,8 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should value an in-specie reduce at its trade amount when the asset has no price or cost`() {
-        // Added at no cost and never priced: the units carry no value, so the reduce's
-        // own amount is the only measure of what left the portfolio.
+    fun `should leave units moved in without an amount out of growth, and what they later leave at`() {
+        // What they cost is not known, so growth measures the other holdings alone, on every day.
         givenTrns(
             deposit(today.minusMonths(6), "1000"),
             inKind(TrnType.ADD, today.minusMonths(4), quantity = "10", price = "0"),
@@ -332,13 +332,11 @@ class PerformanceInKindTransferTest {
         )
         lenient().`when`(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse(emptyMap()))
 
-        val last =
-            performanceService
-                .calculate(portfolio, 12)
-                .data.series
-                .last()
+        val data = performanceService.calculate(portfolio, 12).data
 
-        assertThat(last.netContributions).isEqualByComparingTo("700")
+        assertThat(data.leftOut.map { it.reason }).containsExactly(LeftOut.Reason.NO_COST)
+        assertThat(data.series.last().netContributions).isEqualByComparingTo("1000")
+        assertThat(data.series.last().cumulativeReturn).isEqualByComparingTo("0")
     }
 
     @Test

@@ -1,10 +1,12 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
@@ -23,6 +25,24 @@ class SnapshotReplayer(
     private val accumulator: Accumulator,
     private val boundary: TwrBoundary
 ) {
+    private val cashUtils = CashUtils()
+
+    /**
+     * The holdings growth leaves out, as what they cost in [portfolio]'s currency is not known. It needs every
+     * trn: one that comes late in the series leaves its holding out of all of it.
+     */
+    fun withoutCost(
+        portfolio: Portfolio,
+        transactions: List<Trn>
+    ): List<LeftOut> {
+        val positions = Positions(portfolio)
+        transactions.sortedWith(TrnType.inTradeOrder).forEach { accumulator.accumulate(it, positions) }
+        return positions.positions.values
+            .filterNot { cashUtils.isCash(it.asset) || boundary.isExcluded(it.asset) }
+            .filterNot { it.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).isCostKnown() }
+            .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+    }
+
     /**
      * When to value the portfolio: at each flow event plus the first of each month,
      * and always [startDate] and [endDate], all within the range.
@@ -30,11 +50,13 @@ class SnapshotReplayer(
     fun valuationDates(
         transactions: List<Trn>,
         startDate: LocalDate,
-        endDate: LocalDate
+        endDate: LocalDate,
+        leftOut: List<LeftOut> = emptyList()
     ): List<LocalDate> {
+        val measured = boundary.leavingOut(leftOut)
         val cashFlowDates =
             transactions
-                .filter { boundary.isFlowEvent(it) }
+                .filter { measured.isFlowEvent(it) }
                 .filter { !it.tradeDate.isBefore(startDate) && !it.tradeDate.isAfter(endDate) }
                 .map { it.tradeDate }
 
@@ -44,16 +66,21 @@ class SnapshotReplayer(
             .sorted()
     }
 
-    /** One snapshot per date in [valuationDates], each in [portfolio]'s currency. */
+    /** One snapshot per date in [valuationDates], each in [portfolio]'s currency, its growth without [leftOut]. */
     fun replay(
         portfolio: Portfolio,
         transactions: List<Trn>,
         valuationDates: List<LocalDate>,
-        prices: HistoricalPrices
+        prices: HistoricalPrices,
+        leftOut: List<LeftOut> = emptyList()
     ): List<CachedSnapshot> {
-        val replay =
-            SnapshotReplay(portfolio, transactions.sortedWith(TrnType.inTradeOrder), prices, accumulator, boundary)
-        return valuationDates.map { replay.snapshotOn(it) }
+        val measured = boundary.leavingOut(leftOut)
+        val inOrder = transactions.sortedWith(TrnType.inTradeOrder)
+        val replay = SnapshotReplay(portfolio, inOrder, prices, accumulator, measured)
+        return valuationDates.map { date ->
+            val snapshot = replay.snapshotOn(date)
+            if (leftOut.isEmpty()) snapshot else snapshot.copy(leftOut = leftOut)
+        }
     }
 
     /** The first of each month after [startDate], up to [endDate]. */
@@ -108,6 +135,7 @@ private class SnapshotReplay(
         flowOnDay = BigDecimal.ZERO
         advanceWhile { it.tradeDate == valDate }
         val marketValue = prices.on(valDate).marketValue(positions, portfolio.currency)
+        val measuredValue = prices.on(valDate).marketValue(positions, portfolio.currency, boundary)
         return CachedSnapshot(
             valuationDate = valDate,
             marketValue = marketValue,
@@ -116,12 +144,14 @@ private class SnapshotReplay(
             cumulativeDividends = cumulativeDividends,
             holdsUnits = boundary.held(positions).isNotEmpty(),
             valueBeforeFlow = valueBeforeFlow plusKnown restatedReturn,
-            growthValue = marketValue ?: growthValueOn(valDate),
+            growthValue = measuredValue ?: growthValueOn(valDate),
+            measuredValue = measuredValue,
             owes = owes
         )
     }
 
-    private fun growthValueOn(valDate: LocalDate) = prices.on(valDate).growthValue(positions, portfolio.currency)
+    private fun growthValueOn(valDate: LocalDate) =
+        prices.on(valDate).growthValue(positions, portfolio.currency, boundary)
 
     private val remaining get() = transactions.subList(trnIndex, transactions.size)
 
@@ -151,9 +181,8 @@ private class SnapshotReplay(
      *
      * - Money that enters or leaves by itself is a flow; see [TwrBoundary.isExternalCashFlow].
      * - A BALANCE on an included asset restates the balance. The rise in its basis is
-     *   fresh principal, so it is a flow. For a non-cash asset that basis is the cost
-     *   [com.beancounter.position.accumulation.BalanceBehaviour] keeps, which grows only
-     *   by the contribution. What is left over is return.
+     *   fresh principal, so it is a flow. For a non-cash asset that basis is what
+     *   [com.beancounter.position.accumulation.BalanceBehaviour] takes as paid in. What is left over is return.
      * - The cash leg of a trade in an excluded asset moves money between cash
      *   inside TWR and an asset outside it, so it is a flow too.
      * - ADD and REDUCE move units in or out without cash (an in-specie transfer). The

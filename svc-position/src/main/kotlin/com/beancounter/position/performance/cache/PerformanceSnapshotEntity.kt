@@ -1,7 +1,9 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.utils.KeyGenUtils
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
@@ -51,6 +53,11 @@ data class PerformanceSnapshotEntity(
     val owes: Boolean = false,
     @Column(name = "charted", nullable = false)
     val charted: Boolean = true,
+    @Column(name = "measured_value", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val measuredValue: BigDecimal? = null,
+    @Convert(converter = LeftOutConverter::class)
+    @Column(name = "left_out", nullable = false, columnDefinition = "TEXT")
+    val leftOut: List<LeftOut> = emptyList(),
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the
     // configured beancounter.zone itself. The one caller (JpaPerformanceCacheService)
     // passes an explicit LocalDateTime.now(dateUtils.zoneId).

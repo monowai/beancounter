@@ -12,5 +12,7 @@ import java.time.LocalDate
 data class DayDeal(
     val date: LocalDate,
     val units: BigDecimal,
-    val paid: BigDecimal?
+    val paid: BigDecimal?,
+    /** Whether it is the change that stating a balance made, of which [paid] was paid in. */
+    val isRestated: Boolean = false
 )

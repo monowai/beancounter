@@ -38,6 +38,10 @@ fun TrnType.signed(
 val Trn.cashMoved: BigDecimal
     get() = signed(if (movesItsOwnAsset) quantity else cashAmount)
 
+/** The balance a BALANCE states: its trade amount, or its quantity when none was recorded. */
+val Trn.statedBalance: BigDecimal
+    get() = if (tradeAmount.signum() == 0) quantity else tradeAmount
+
 /** See [cashMoved]. */
 val Trn.movesItsOwnAsset: Boolean
     get() =

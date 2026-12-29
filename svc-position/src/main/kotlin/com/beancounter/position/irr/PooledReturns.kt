@@ -5,6 +5,7 @@ import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.withKnownCost
 import com.beancounter.common.utils.CashUtils
 import java.math.BigDecimal
 
@@ -23,7 +24,7 @@ class PooledReturns(
     fun total(positions: Positions) {
         val holdings = holdings(positions)
         positions.periodicCashFlows.cashFlows.addAll(
-            pool(holdings.knownIn(Position.In.BASE).counted, Position.In.BASE).cashFlows
+            pool(holdings.measuredIn(Position.In.BASE), Position.In.BASE).cashFlows
         )
         val views = positions.totals.filterKeys { it != Position.In.TRADE || !positions.isMixedCurrencies }
         val irrs = irrs(holdings, views.mapValues { it.value.currency.code })
@@ -42,8 +43,7 @@ class PooledReturns(
 
     /**
      * The IRR of [holdings] in each view, solved once per currency, without those whose value is not
-     * known: their cash flows are left out with them. Null in a view with no currency, or with a holding
-     * that counts and whose gain is not known.
+     * known, or whose cost is not: their cash flows are left out with them. Null in a view with no currency.
      */
     private fun irrs(
         holdings: List<Position>,
@@ -51,12 +51,11 @@ class PooledReturns(
     ): Map<Position.In, BigDecimal?> {
         val byCurrency = mutableMapOf<String, BigDecimal?>()
         return currencies.mapValues { (view, currency) ->
-            val counted = holdings.knownIn(view).counted
-            currency
-                ?.takeIf { counted.all { it.getMoneyValues(view).totalGain != null } }
-                ?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(counted, view)) } }
+            currency?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(holdings.measuredIn(view), view)) } }
         }
     }
+
+    private fun List<Position>.measuredIn(view: Position.In) = knownIn(view).withKnownCost(view).counted
 
     /** The currency all of [group]'s values in [view] are in, or null when they are in several. */
     private fun sharedCurrency(

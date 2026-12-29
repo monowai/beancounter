@@ -6,6 +6,7 @@ import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.contracts.PerformanceResponse
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.telemetry.runBlockingTraced
@@ -72,10 +73,19 @@ class PerformanceService(
         val cached = snapshotCache.fresh(portfolio, endDate)
         val dates = cached.filter { it.charted && !it.valuationDate.isBefore(startDate) }.map { it.valuationDate }
         if (dates.firstOrNull() == startDate) return Chart(portfolio, dates, cached)
-        val transactions = inputs.transactions(portfolio)
+        val history = history(portfolio)
         val own =
-            if (transactions.isEmpty()) emptyList() else replayer.valuationDates(transactions, startDate, endDate)
-        return Chart(portfolio, own, cached, transactions)
+            if (history.transactions.isEmpty()) {
+                emptyList()
+            } else {
+                replayer.valuationDates(history.transactions, startDate, endDate, history.leftOut)
+            }
+        return Chart(portfolio, own, cached, history)
+    }
+
+    private fun history(portfolio: Portfolio): History {
+        val transactions = inputs.transactions(portfolio)
+        return History(transactions, replayer.withoutCost(portfolio, transactions))
     }
 
     /**
@@ -118,13 +128,13 @@ class PerformanceService(
             }
             else -> {
                 val portfolio = chart.portfolio
-                val transactions = chart.transactions ?: inputs.transactions(portfolio).also { chart.transactions = it }
+                val history = chart.history ?: history(portfolio).also { chart.history = it }
                 // The dates other charts asked for today stay, or each would throw out the other's.
                 val all = (asked + cached.keys).sorted()
                 log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, all.size)
-                val prices = inputs.prices(portfolio, transactions, all, historyAssetIds)
+                val prices = inputs.prices(portfolio, history.transactions, all, historyAssetIds)
                 val snapshots =
-                    replayer.replay(portfolio, transactions, all, prices).map {
+                    replayer.replay(portfolio, history.transactions, all, prices, history.leftOut).map {
                         it.copy(charted = it.valuationDate in dates || cached[it.valuationDate]?.charted == true)
                     }
                 snapshotCache.store(portfolio, snapshots)
@@ -147,7 +157,13 @@ class PerformanceService(
         val portfolio: Portfolio,
         val dates: List<LocalDate>,
         val cached: List<CachedSnapshot>,
-        var transactions: List<Trn>? = null
+        var history: History? = null
+    )
+
+    /** A portfolio's trns, and the holdings that growth leaves out for what they do not say. */
+    private class History(
+        val transactions: List<Trn>,
+        val leftOut: List<LeftOut>
     )
 
     private fun response(
@@ -155,10 +171,11 @@ class PerformanceService(
         snapshots: List<CachedSnapshot>,
         isShown: (LocalDate) -> Boolean = { true }
     ): PerformanceResponse {
+        val leftOut = snapshots.lastOrNull()?.leftOut.orEmpty()
         val series =
-            twrCalculator.calculateSeries(
-                snapshots.map { it.toValuation() }
-            )
+            twrCalculator
+                .calculateSeries(snapshots.map { it.toValuation() })
+                .map { growth -> growth.takeUnless { leftOut.isNotEmpty() && snapshots.none { it.holdsUnits } } }
         val dataPoints =
             snapshots
                 .zip(series)
@@ -177,11 +194,20 @@ class PerformanceService(
                         cumulativeDividends = snapshot.cumulativeDividends,
                         valueBeforeFlow = snapshot.valueBeforeFlow,
                         holdsUnits = snapshot.holdsUnits,
-                        growthValue = snapshot.growthValue
+                        growthValue = snapshot.growthValue,
+                        measuredValue = snapshot.measuredValue
                     )
                 }
         return PerformanceResponse(
-            PerformanceData(chart.portfolio.currency, dataPoints, chart.transactions?.firstOrNull()?.tradeDate)
+            PerformanceData(
+                chart.portfolio.currency,
+                dataPoints,
+                chart.history
+                    ?.transactions
+                    ?.firstOrNull()
+                    ?.tradeDate,
+                leftOut
+            )
         )
     }
 

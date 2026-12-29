@@ -1,5 +1,6 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.common.model.LeftOut
 import com.beancounter.position.irr.ValuationSnapshot
 import com.beancounter.position.performance.DaysBetween
 import java.math.BigDecimal
@@ -20,11 +21,15 @@ data class CachedSnapshot(
     /** Whether a holding was below nothing on this day or since the snapshot before it. */
     val owes: Boolean = false,
     /** False for a day between a chart's dates, valued for its growth alone; see [DaysBetween]. */
-    val charted: Boolean = true
+    val charted: Boolean = true,
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.measuredValue]. */
+    val measuredValue: BigDecimal? = marketValue,
+    /** The holdings left out of all but [marketValue], the same on every day of a series. */
+    val leftOut: List<LeftOut> = emptyList()
 ) {
     /** What growth is worked out from. */
     fun toValuation() =
-        ValuationSnapshot(valuationDate, marketValue, externalCashFlow, holdsUnits, valueBeforeFlow, growthValue)
+        ValuationSnapshot(valuationDate, measuredValue, externalCashFlow, holdsUnits, valueBeforeFlow, growthValue)
 }
 
 /** A portfolio's snapshots in one currency: a combined chart takes them in its own. */

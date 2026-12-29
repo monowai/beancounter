@@ -8,6 +8,7 @@ import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.merged
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.irr.GrowthChain
@@ -54,15 +55,23 @@ class AggregatePerformanceComposer(
             "Portfolios can only be added up on days that each of them is valued"
         }
         val totals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
-        val cumFactor = chainedFactors(perPortfolioDays, totals)
+        val leftOut = perPortfolio.flatMap { it.second.leftOut }.merged()
+        // With all that is held left out, there is nothing to have grown.
+        val isMeasured = leftOut.isEmpty() || totals.any { it.holdsUnits }
+        val cumFactor = if (isMeasured) chainedFactors(perPortfolioDays, totals) else totals.map { null }
 
-        val firstKnown = totals.firstOrNull { it.mv != null }
+        val firstKnown = totals.firstOrNull { it.mv != null && isMeasured }
         val points =
             dates.indices.filter { isShown(dates[it]) }.map { i ->
                 toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i])
             }
         return AggregatedPerformanceResponse(
-            AggregatedPerformanceData(currency = displayCurrency, series = points, xirr = xirr(perPortfolioDays))
+            AggregatedPerformanceData(
+                currency = displayCurrency,
+                series = points,
+                xirr = if (isMeasured) xirr(perPortfolioDays) else null,
+                leftOut = leftOut
+            )
         )
     }
 
@@ -76,7 +85,8 @@ class AggregatePerformanceComposer(
                     .map { p ->
                         DisplaySnapshot(
                             date = p.date,
-                            mv = p.marketValue,
+                            mv = p.measuredValue,
+                            marketValue = p.marketValue,
                             contrib = p.netContributions,
                             divs = p.cumulativeDividends,
                             beforeFlow = p.valueBeforeFlow,
@@ -90,6 +100,7 @@ class AggregatePerformanceComposer(
     private fun totalOf(onDay: List<DisplaySnapshot>) =
         AggregateRow(
             mv = onDay.map { it.mv }.sumKnown(),
+            marketValue = onDay.map { it.marketValue }.sumKnown(),
             contrib = onDay.map { it.contrib }.sumKnown(),
             divs = onDay.map { it.divs }.sumKnown(),
             holdsUnits = onDay.any { it.holdsUnits },
@@ -157,7 +168,7 @@ class AggregatePerformanceComposer(
                 cumFactor
                     ?.subtract(BigDecimal.ONE)
                     ?.setScale(AGGREGATE_RETURN_SCALE, RoundingMode.HALF_UP),
-            marketValue = row.mv?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+            marketValue = row.marketValue?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             netContributions = periodContrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             lifetimeContributions = row.contrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             cumulativeDividends = periodDivs?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
@@ -205,7 +216,9 @@ class AggregatePerformanceComposer(
 
     private data class DisplaySnapshot(
         val date: LocalDate,
+        /** What growth measures: [marketValue] without the holdings it leaves out. */
         val mv: BigDecimal?,
+        val marketValue: BigDecimal?,
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
         val beforeFlow: BigDecimal?,
@@ -215,6 +228,7 @@ class AggregatePerformanceComposer(
 
     private data class AggregateRow(
         val mv: BigDecimal?,
+        val marketValue: BigDecimal?,
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
         val holdsUnits: Boolean,

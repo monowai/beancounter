@@ -13,6 +13,7 @@ import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
@@ -138,7 +139,7 @@ class PerformanceFxRateTest {
     }
 
     @Test
-    fun `should not know what was paid in, nor the growth, from a purchase that kept no rate`() {
+    fun `should leave out of growth what was bought at a rate that is not known, and name it`() {
         // Bought for 200 NZD paid from outside: how many USD that was is not known.
         val unrated =
             buyFromNzdCash(today.minusMonths(3)).copy(
@@ -149,6 +150,29 @@ class PerformanceFxRateTest {
             )
         whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenReturn(TrnResponse(listOf(unrated)))
         whenever(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse())
+        whenever(fxRateService.getBulkRates(any(), any())).thenReturn(BulkFxResponse())
+
+        val data = performanceService.calculate(portfolio, 12).data
+
+        assertThat(data.leftOut).containsExactly(LeftOut.of(fund, LeftOut.Reason.NO_COST))
+        assertThat(data.series.map { it.netContributions }).allSatisfy { assertThat(it).isEqualByComparingTo("0") }
+        assertThat(data.series.last().growthOf1000).isNull()
+    }
+
+    @Test
+    fun `should not know what was paid in, nor the growth, from a deposit that kept no rate`() {
+        val deposit =
+            Trn(
+                trnType = TrnType.DEPOSIT,
+                asset = nzdCash,
+                tradeDate = today.minusMonths(3),
+                quantity = BigDecimal("200"),
+                tradeAmount = BigDecimal("200"),
+                tradeCurrency = NZD,
+                tradePortfolioRate = BigDecimal.ZERO,
+                portfolio = portfolio
+            )
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenReturn(TrnResponse(listOf(deposit)))
         whenever(fxRateService.getBulkRates(any(), any())).thenReturn(BulkFxResponse())
 
         val series = performanceService.calculate(portfolio, 12).data.series

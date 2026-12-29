@@ -13,6 +13,8 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.Totals
 import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.merged
+import com.beancounter.common.model.withKnownCost
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
@@ -45,6 +47,12 @@ private fun Positions.forgetValues(assets: List<Asset>) {
             if (!cashUtils.isCash(position.asset)) values.gainOnDay = null
         }
     }
+}
+
+/** The change on the day of a holding whose balance was stated on it is not known; see [Position.isRestatedOnDay]. */
+private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
+    isRestatedOnDay = lastDeals.any { it.date == date && it.isRestated && it.paid == null }
+    if (isRestatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
 }
 
 /**
@@ -85,18 +93,21 @@ class PositionValuationService(
             }
 
         val tradeCurrency = tradeCurrency(positions)
+        val asAtDate = dateUtils.getDate(positions.asAt)
         positions.forgetValues(positions.heldWithoutPrice(priceResponse))
         // Calculate market values only if we have prices
         // For sold-out positions (zero quantity), prices are filtered out but we still need
         // to calculate gains from realized gains and historical cash flows
         if (priceResponse.data.isNotEmpty()) {
-            priceResponse.data.forEach { marketValue.value(positions, it, fxResponse.data.rates) }
+            priceResponse.data.forEach { marketValue.value(positions, it, fxResponse.data.rates, asAtDate) }
         } else {
             logger.debug(
                 "No prices found on date {} - calculating gains from realized values only",
                 positions.asAt
             )
         }
+
+        positions.positions.values.forEach { it.forgetChangeWhenRestatedOn(asAtDate) }
 
         // Ensure gains are calculated for ALL positions, including those without market data
         // (e.g., closed positions where quantity = 0)
@@ -199,16 +210,17 @@ class PositionValuationService(
                 cash.knownIn(view) to others.knownIn(view)
             }
         val all = holdings.knownIn(view)
+        val measured = investments.withKnownCost(view)
         return Totals(
             currency,
             marketValue = all.total,
-            purchases = investments.sum { it.getMoneyValues(view).purchases },
-            sales = investments.sum { it.getMoneyValues(view).sales },
+            purchases = measured.sum { it.getMoneyValues(view).purchases },
+            sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
             cash = cash.total,
-            income = investments.sum { it.getMoneyValues(view).dividends },
-            gain = investments.sum { it.getMoneyValues(view).totalGain },
+            income = investments.sumOfKnown { it.getMoneyValues(view).dividends },
+            gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
-            leftOut = all.leftOut
+            leftOut = (all.leftOut + measured.leftOut).merged()
         )
     }
 

@@ -102,6 +102,21 @@ class MarketValueUpdateProducerTest {
     }
 
     @Test
+    fun `should send a value that counts a holding whose cost is not known`() {
+        val positions = Positions(testPortfolio)
+        val leftOut = LeftOut.of(TestHelpers.createTestAsset("NO_COST", "US"), LeftOut.Reason.NO_COST)
+        val total = Totals(testPortfolio.base, marketValue = BigDecimal.TEN, leftOut = listOf(leftOut))
+        positions.setTotal(Position.In.BASE, total)
+
+        marketValueUpdateProducer.publish(positions)
+
+        verify(streamBridge).send(
+            eq("portfolioMarketValue-out-0"),
+            ArgumentMatchers.argThat<Message<Portfolio>> { it.payload.marketValue.compareTo(BigDecimal.TEN) == 0 }
+        )
+    }
+
+    @Test
     fun `should send a return bc-data has no room for as unknown, not lose the update`() {
         val positions = Positions(testPortfolio)
         positions.setTotal(Position.In.BASE, Totals(testPortfolio.base, irr = BigDecimal("2.1E+12")))

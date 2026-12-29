@@ -2,6 +2,7 @@ package com.beancounter.common.model
 
 import com.beancounter.common.utils.Money
 import com.beancounter.common.utils.minusKnown
+import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
 import java.math.MathContext
 
@@ -93,6 +94,20 @@ data class MoneyValues(
         val relieved = costBasis?.multiply(disposed)?.divide(held, MathContext.DECIMAL128)
         costBasis = costBasis minusKnown relieved
         return relieved
+    }
+
+    /**
+     * Whether all that was paid in and came back is known. What cost and gain are worked out from is then
+     * known too, but for [marketValue].
+     */
+    @JsonIgnore
+    fun isCostKnown(): Boolean =
+        listOf(purchases, sales, costBasis, realisedGain, dividends, expenses).none { it == null }
+
+    /** Nothing is held any more: what is left of the cost was not returned, or more than it was. */
+    fun realiseCost() {
+        realisedGain = realisedGain minusKnown costBasis
+        costBasis = BigDecimal.ZERO
     }
 
     fun resetCosts() {

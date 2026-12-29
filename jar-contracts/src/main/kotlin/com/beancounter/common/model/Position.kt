@@ -91,9 +91,20 @@ class Position(
                 else -> return
             }
         val paid = trn.tradeAmount.multiply(direction) convertedAt trn.rateInto(In.TRADE, getMoneyValues(In.TRADE))
-        val deal = DayDeal(trn.tradeDate, trn.quantity.abs().multiply(direction), paid)
-        lastDeals = lastDeals.filter { it.date == trn.tradeDate } + deal
+        recordDeal(DayDeal(trn.tradeDate, trn.quantity.abs().multiply(direction), paid))
     }
+
+    fun recordDeal(deal: DayDeal) {
+        lastDeals = lastDeals.filter { it.date == deal.date } + deal
+    }
+
+    /** Whether a balance was stated on the day valued whose change can't be told apart in money and gain. */
+    @JsonIgnore
+    var isRestatedOnDay: Boolean = false
+
+    /** Whether money was paid in or out since a balance was last stated, or since the holding was opened. */
+    @JsonIgnore
+    var isMoneyMovedSinceStated: Boolean = false
 
     /** When the holding was held before, each time from its opening to its sell-out. */
     @JsonIgnore

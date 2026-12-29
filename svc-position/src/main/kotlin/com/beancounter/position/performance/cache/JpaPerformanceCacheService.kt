@@ -66,7 +66,9 @@ class JpaPerformanceCacheService(
                     valueBeforeFlow = snapshot.valueBeforeFlow,
                     growthValue = snapshot.growthValue,
                     owes = snapshot.owes,
-                    charted = snapshot.charted
+                    charted = snapshot.charted,
+                    measuredValue = snapshot.measuredValue,
+                    leftOut = snapshot.leftOut
                 ) ?: PerformanceSnapshotEntity(
                     id = keyGen.id,
                     portfolioId = key.portfolioId,
@@ -81,6 +83,8 @@ class JpaPerformanceCacheService(
                     growthValue = snapshot.growthValue,
                     owes = snapshot.owes,
                     charted = snapshot.charted,
+                    measuredValue = snapshot.measuredValue,
+                    leftOut = snapshot.leftOut,
                     createdAt = LocalDateTime.now(dateUtils.zoneId)
                 )
             }
@@ -128,6 +132,8 @@ class JpaPerformanceCacheService(
             valueBeforeFlow = valueBeforeFlow,
             growthValue = growthValue,
             owes = owes,
-            charted = charted
+            charted = charted,
+            measuredValue = measuredValue,
+            leftOut = leftOut
         )
 }

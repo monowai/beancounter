@@ -31,8 +31,17 @@ private fun MarketData.changeOnDay(): BigDecimal? =
  * What [position] gained on the day of this price. Units dealt in since are measured from the price paid
  * or to the price they fetched, those held before from the previous close. Null when that is not known.
  */
-private fun MarketData.gainOnDay(position: Position): BigDecimal? {
-    val deals = if (asset.market.code == TwrBoundary.PRIVATE_MARKET) emptyList() else position.dealsSince(priceDate)
+private fun MarketData.gainOnDay(
+    position: Position,
+    asAt: LocalDate
+): BigDecimal? {
+    val deals =
+        if (asset.market.code == TwrBoundary.PRIVATE_MARKET) {
+            // Its price is of the day its owner last valued it, however long ago.
+            position.dealsSince(asAt).filter { it.isRestated }
+        } else {
+            position.dealsSince(priceDate)
+        }
     val held = position.quantityValues.getTotal()
     val before = held.subtract(deals.sumOf { it.units })
     val valueBefore =
@@ -53,7 +62,8 @@ class MarketValue(
     fun value(
         positions: Positions,
         marketData: MarketData,
-        rates: Map<IsoCurrencyPair, FxRate>
+        rates: Map<IsoCurrencyPair, FxRate>,
+        asAt: LocalDate = marketData.priceDate
     ): Position {
         val asset = marketData.asset
         val position = positions.getOrCreate(asset)
@@ -78,6 +88,12 @@ class MarketValue(
                 isCash
             )
         }
+        if (!isCash) {
+            val gainOnDay = marketData.gainOnDay(position, asAt)
+            valuationContexts.forEach { (context, currency) ->
+                position.getMoneyValues(context).gainOnDay = gainOnDay convertedAt rate(tradeCurrency, currency, rates)
+            }
+        }
 
         return position
     }
@@ -96,7 +112,6 @@ class MarketValue(
         // From the price as quoted: priceData's converted unit price is rounded for display.
         val marketValue = mktData.close.multiply(total) convertedAt rate
         moneyValues.marketValue = marketValue
-        if (!isCash) moneyValues.gainOnDay = mktData.gainOnDay(position) convertedAt rate
 
         if (isCash) {
             moneyValues.realisedGain = BigDecimal.ZERO // Will figure this out later
@@ -107,14 +122,11 @@ class MarketValue(
             // marketValue + earmarked = nominal in the same currency.
             moneyValues.earmarked = mktData.close.multiply(position.earmarkedQuantity) convertedAt rate
         } else if (mktData.asset.assetCategory.id == "POLICY" &&
-            moneyValues.costBasis?.signum() == 0
+            moneyValues.costBasis?.signum() == 0 &&
+            moneyValues.purchases?.signum() == 0
         ) {
-            // Legacy composite/pension positions reached via DEPOSIT trns
-            // carry no cost basis (CashCost cost-tracking is disabled), so a
-            // straight MV-vs-cost calc would print a phantom 100% gain. Pin
-            // cost = MV for that case only. BalanceBehaviour pins cost on the
-            // first BALANCE snapshot, so subsequent snapshots fall through to
-            // gains.value below and the real gain/loss surfaces.
+            // Nothing was ever recorded as paid in, so a straight MV-vs-cost calc would
+            // print a phantom 100% gain. Pin cost = MV for that case only.
             moneyValues.costBasis = marketValue
             moneyValues.costValue = marketValue
             moneyValues.realisedGain = BigDecimal.ZERO

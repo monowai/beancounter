@@ -50,15 +50,15 @@ internal object DaysBetween {
         val date: LocalDate = onDay.first().valuationDate
         val owes = onDay.any { it.owes }
 
-        private val marketValue = onDay.map { it.marketValue }.sumKnown()
+        private val measured = onDay.map { it.measuredValue }.sumKnown()
 
         /** What growth takes the day at: a day money moved on has to be valued. */
         val value: BigDecimal? =
-            marketValue
+            measured
                 ?: onDay.map { it.growthValue }.sumKnown().takeIf { onDay.any { it.externalCashFlow?.signum() != 0 } }
 
         /** Whether [value] is that of an earlier day's prices. */
-        val isStandIn = marketValue == null && value != null
+        val isStandIn = measured == null && value != null
 
         /** Growth ends here, so no later day can change it. */
         val isNoStake = value != null && (value.signum() < 0 || (value.signum() == 0 && onDay.any { it.holdsUnits }))

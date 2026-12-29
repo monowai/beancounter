@@ -163,6 +163,26 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should name an account whose balance was stated again today, and count its value`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "37000")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "37000", *shares(portfolio to "37000"))
+        val restated = positions.positions.values.single()
+        restated.isRestatedOnDay = true
+        restated.getMoneyValues(Position.In.PORTFOLIO).gainOnDay = null
+        stubAggregated(listOf(portfolio), positions, "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        val named = LeftOut.of(restated.asset, LeftOut.Reason.NO_COST)
+        assertThat(result.totalValue).isEqualByComparingTo("37000")
+        assertThat(result.gainOnDay).isNull()
+        assertThat(result.leftOut).containsExactly(named)
+        assertThat(result.portfolios.single().value).isEqualByComparingTo("37000")
+        assertThat(result.portfolios.single().leftOut).containsExactly(named)
+    }
+
+    @Test
     fun `should convert today's cash flows when the aggregate reports in another currency`() {
         val portfolio = portfolio("p1", "USD", marketValue = "0")
         val positions =

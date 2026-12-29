@@ -103,12 +103,13 @@ class PricesOnDate internal constructor(
     /**
      * Total market value of [positions] in [currency]. For each position with
      * non-zero quantity: quantity * [unitValue]. Null when one of them has no price or rate: what the rest
-     * come to is not the portfolio's value. Assets outside the TWR boundary are left out; see
+     * come to is not the portfolio's value. Assets outside the TWR [boundary] are left out; see
      * [TwrBoundary.isExcluded].
      */
     fun marketValue(
         positions: Positions,
-        currency: Currency
+        currency: Currency,
+        boundary: TwrBoundary = this.boundary
     ): BigDecimal? =
         boundary
             .held(positions)
@@ -121,7 +122,8 @@ class PricesOnDate internal constructor(
      */
     fun growthValue(
         positions: Positions,
-        currency: Currency
+        currency: Currency,
+        boundary: TwrBoundary = this.boundary
     ): BigDecimal? =
         boundary
             .held(positions)

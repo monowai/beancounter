@@ -10,6 +10,7 @@ import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
@@ -202,7 +203,39 @@ class PerformancePrivateAssetTest {
     }
 
     @Test
-    fun `should show no return on an opted-in BALANCE pension without a contribution figure`() {
+    fun `should leave an opted-in pension out of growth when its balance changed with nothing recorded`() {
+        val pension = privateAsset("PENSION", category = "POLICY", included = true)
+        val share = privateAsset("SHARE", category = "Equity", included = true)
+        givenTrns(
+            balance(pension, today.minusMonths(14), "10000"),
+            deposit(today.minusMonths(7), "1000"),
+            buy(share, today.minusMonths(6), "1000"),
+            balance(pension, today.minusMonths(2), "11200")
+        )
+        givenPrices(pension to "1", share to "1200")
+
+        val data = performanceService.calculate(portfolio, 12).data
+
+        assertThat(data.leftOut)
+            .containsExactly(LeftOut(pension.id, pension.code, pension.name, LeftOut.Reason.NO_COST))
+        val last = data.series.last()
+        assertThat(last.marketValue).isEqualByComparingTo("12400")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0.2")
+        assertThat(last.netContributions).isEqualByComparingTo("1000")
+        // On every day, those before the balance changed included.
+        val before = data.series.last { it.date < today.minusMonths(7) }
+        assertThat(before.marketValue).isEqualByComparingTo("10000")
+        assertThat(before.netContributions).isEqualByComparingTo("0")
+
+        val together = performanceService.aggregate(listOf(portfolio), 12, USD).data
+        assertThat(together.leftOut).isEqualTo(data.leftOut)
+        assertThat(together.series.last().marketValue).isEqualByComparingTo("12400")
+        assertThat(together.series.last().cumulativeReturn).isEqualByComparingTo("0.2")
+        assertThat(together.series.last().investmentGain).isEqualByComparingTo("200")
+    }
+
+    @Test
+    fun `should not know the growth of a portfolio with nothing left to measure it on`() {
         val pension = privateAsset("PENSION", category = "POLICY", included = true)
         givenTrns(
             balance(pension, today.minusMonths(14), "10000"),
@@ -210,11 +243,42 @@ class PerformancePrivateAssetTest {
         )
         givenPrices(pension to "1")
 
-        val result = performanceService.calculate(portfolio, 12)
+        val alone =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+        val together = performanceService.aggregate(listOf(portfolio), 12, USD).data
 
-        val last = result.data.series.last()
-        assertThat(last.marketValue).isEqualByComparingTo("11200")
+        assertThat(alone.marketValue).isEqualByComparingTo("11200")
+        assertThat(alone.cumulativeReturn).isNull()
+        assertThat(together.series.last().marketValue).isEqualByComparingTo("11200")
+        assertThat(
+            listOf(together.series.last().cumulativeReturn, together.series.last().investmentGain, together.xirr)
+        ).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should take cash paid into an account left out of growth as money taken out`() {
+        val pension = privateAsset("PENSION", category = "POLICY", included = true)
+        givenTrns(
+            deposit(today.minusMonths(8), "1000"),
+            balance(pension, today.minusMonths(7), "10000"),
+            buy(pension, today.minusMonths(3), "400"),
+            balance(pension, today.minusMonths(2), "11200"),
+            balance(pension, today.minusMonths(1), "11300")
+        )
+        givenPrices(pension to "1")
+
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("11900")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+        assertThat(last.netContributions).isEqualByComparingTo("600")
     }
 
     @Test

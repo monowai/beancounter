@@ -187,12 +187,9 @@ class BalanceBehaviourTest {
     )
 
     @Test
-    fun `second BALANCE without a contribution tracks the balance so gain stays zero`() {
-        // A bare BALANCE snapshot carries no contribution info. The increase
-        // could be all contribution or all interest — unknowable — so cost
-        // tracks the balance and no phantom gain is reported. (Regression:
-        // pinning cost at the first snapshot turned every later contribution
-        // into "gain", producing absurd growth like +3340%.)
+    fun `second BALANCE without a contribution leaves the cost unknown`() {
+        // The increase could be all contribution or all interest, and nothing recorded says which. Cost
+        // that tracked the balance claimed it was all paid in.
         val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
         val cpfAsset = cpfPolicyAsset()
         val secondBalance = BigDecimal("260000.00")
@@ -202,12 +199,9 @@ class BalanceBehaviourTest {
         val position = accumulator.accumulate(balanceTrn(portfolio, cpfAsset, secondBalance), positions)
 
         assertThat(position.quantityValues.purchased).isEqualByComparingTo(secondBalance)
-        assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, secondBalance)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, secondBalance)
-        assertThat(position.getMoneyValues(Position.In.BASE))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, secondBalance)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, secondBalance)
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(listOf(it.costBasis, it.costValue, it.averageCost, it.purchases)).containsOnlyNulls()
+        }
     }
 
     @Test
@@ -242,7 +236,7 @@ class BalanceBehaviourTest {
         val positions = Positions(portfolio)
         val stated = LocalDate.of(2024, 1, 5)
 
-        listOf("100000", "100000", "130000", "120000").forEachIndexed { month, balance ->
+        listOf("100000", "100000").forEachIndexed { month, balance ->
             accumulator.accumulate(
                 balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal(balance))
                     .copy(tradeDate = stated.plusMonths(month.toLong())),
@@ -252,13 +246,27 @@ class BalanceBehaviourTest {
 
         val position = positions.positions.values.single()
         assertThat(position.moneyValues.values).allSatisfy {
-            assertThat(it.purchases).isEqualByComparingTo("130000")
-            assertThat(it.sales).isEqualByComparingTo("10000")
-            assertThat(it.costBasis).isEqualByComparingTo("120000")
+            assertThat(it.purchases).isEqualByComparingTo("100000")
+            assertThat(it.sales).isEqualByComparingTo("0")
+            assertThat(it.costBasis).isEqualByComparingTo("100000")
         }
-        // Each paid in or taken out on the day it was stated.
         assertThat(position.periodicCashFlows.cashFlows.map { it.date.toString() to it.amount.toInt() })
-            .containsExactly("2024-01-05" to -100000, "2024-03-05" to -30000, "2024-04-05" to 10000)
+            .containsExactly("2024-01-05" to -100000)
+    }
+
+    @Test
+    fun `should not know what was withdrawn when a lower balance is stated despite a contribution figure`() {
+        val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
+        val positions = Positions(portfolio)
+
+        accumulator.accumulate(balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("250000")), positions)
+        val lower = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("240000"), contribution = BigDecimal("8000"))
+        val position = accumulator.accumulate(lower, positions)
+
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.costBasis).isNull()
+            assertThat(it.sales).isEqualByComparingTo("0")
+        }
     }
 
     @Test

@@ -249,6 +249,29 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should take its share of the cost out with a withdrawal`() {
+        val all = arrayOf(stated("100000", 0), trn(TrnType.DEPOSIT, "20000", 3), stated("200000", 6))
+        val values = valuedWith(*all, trn(TrnType.WITHDRAWAL, "50000", 9, units = "-50000")).pension
+
+        assertThat(values.purchases).isEqualByComparingTo("120000")
+        assertThat(values.sales).isEqualByComparingTo("50000")
+        assertThat(values.costBasis).isEqualByComparingTo("90000")
+        assertThat(values.realisedGain).isEqualByComparingTo("20000")
+        assertThat(values.totalGain).isEqualByComparingTo("80000")
+    }
+
+    @Test
+    fun `should owe what more is taken from a loan`() {
+        val values =
+            valuedWith(stated("-1000", 0), trn(TrnType.WITHDRAWAL, "500", 3, units = "-500")).pension
+
+        assertThat(values.marketValue).isEqualByComparingTo("-1500")
+        assertThat(values.costBasis).isEqualByComparingTo("-1500")
+        assertThat(values.sales).isEqualByComparingTo("1500")
+        assertThat(values.totalGain).isEqualByComparingTo("0")
+    }
+
+    @Test
     fun `should take the units of a balance whose amount was not stated`() {
         val values = valuedWith(trn(TrnType.BALANCE, "0", 0, units = "100000")).pension
 

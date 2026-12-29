@@ -10,6 +10,7 @@ import com.beancounter.common.model.cashRateFor
 import com.beancounter.common.model.isReversal
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import com.beancounter.position.marketvalue.CashCost
@@ -75,21 +76,48 @@ class CashAccumulator(
                 movement.trn.portfolio,
                 movement.position
             )
-        val costBefore = moneyValues.costBasis
         val rate = movement.trn.cashRateFor(pool, moneyValues)
-        cashCost.value(
-            moneyValues,
-            movement.cashPosition,
-            movement.signedQuantity,
-            rate,
-            credits = TrnType.isCashCredited(movement.trn.trnType)
-        )
         if (movement.applySnapshot) {
-            // A non-cash account is paid into and out of at cost, which CashCost keeps none of.
-            moneyValues.costBasis = costBefore plusKnown (movement.signedQuantity convertedAt rate)
-            if (!movement.cashPosition.quantityValues.hasPosition()) moneyValues.realiseCost()
-            averageCost.restate(movement.cashPosition, moneyValues)
+            moveAccount(moneyValues, movement, movement.signedQuantity convertedAt rate)
+        } else {
+            cashCost.value(
+                moneyValues,
+                movement.cashPosition,
+                movement.signedQuantity,
+                rate,
+                credits = TrnType.isCashCredited(movement.trn.trnType)
+            )
         }
+    }
+
+    /**
+     * Pays [amount] into an account that is not cash, or out of it when negative. What is taken out of what is held
+     * takes its share of the cost with it, as a sale does. What is taken beyond that is owed, at what it came to.
+     */
+    private fun moveAccount(
+        values: MoneyValues,
+        movement: CashMovement,
+        amount: BigDecimal?
+    ) {
+        val units = movement.signedQuantity
+        val held = movement.cashPosition.quantityValues.getTotal() - units
+        when {
+            TrnType.isCashCredited(movement.trn.trnType) -> {
+                values.purchases = values.purchases plusKnown amount
+                values.costBasis = values.costBasis plusKnown amount
+            }
+            units.abs() <= held -> {
+                values.sales = values.sales minusKnown amount
+                val relieved = values.relieveCost(units.abs(), held)
+                values.realisedGain = values.realisedGain minusKnown (relieved plusKnown amount)
+            }
+            else -> {
+                values.sales = values.sales minusKnown amount
+                values.costBasis = values.costBasis plusKnown amount
+            }
+        }
+        if (!movement.cashPosition.quantityValues.hasPosition()) values.realiseCost()
+        averageCost.restate(movement.cashPosition, values)
     }
 }
 

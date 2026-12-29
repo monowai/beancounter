@@ -93,17 +93,18 @@ class HoldingsChange(
             log.debug("Change unknown: no close for {} holdings at {}", priced.size, since)
             return null
         }
-        val rates = ratesOn(priced, since)
+        // What had no close then moves nothing, and what is worth nothing now needs no rate to say so.
+        val moved = priced.filter { it.valueNow.signum() != 0 && it.asset.id in closes }
+        val rates = ratesOn(moved, since)
         return when (rates) {
             null -> {
                 null
             }
             else -> {
-                priced.fold(BigDecimal.ZERO) { acc, holding ->
-                    val closeThen = closes[holding.asset.id] ?: return@fold acc
+                moved.fold(BigDecimal.ZERO) { acc, holding ->
                     val valueThen =
                         holding.valueNow
-                            .multiply(closeThen.multiply(rates.getValue(holding.pair)))
+                            .multiply(closes.getValue(holding.asset.id).multiply(rates.getValue(holding.pair)))
                             .divide(holding.closeNow, RATIO_SCALE, RoundingMode.HALF_UP)
                     acc.add(holding.valueNow.subtract(valueThen))
                 }

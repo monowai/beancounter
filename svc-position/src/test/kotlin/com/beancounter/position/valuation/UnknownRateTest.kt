@@ -187,6 +187,33 @@ class UnknownRateTest {
     }
 
     @Test
+    fun `should need no rate for what is worth nothing, nor for a cost, gain or flow of nothing`() {
+        val worthless = trn(TrnType.BUY, "0", "0", date = VALUED_ON)
+        val drawn = listOf(euros(TrnType.DEPOSIT, "500"), euros(TrnType.WITHDRAWAL, "500"))
+        val local = Asset(code = "LOCAL", id = "LOCAL", name = "Local", market = Market("NZX", currencyId = NZD.code))
+        val held = trn(TrnType.BUY, "800", "1").copy(asset = local, tradeCurrency = NZD)
+
+        val prices = mapOf(shares to "0", local to "100", euros to "1")
+
+        val valued = valued(portfolio, drawn + worthless + held, prices)
+
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(total.leftOut).isEmpty()
+        assertThat(total.marketValue).isEqualByComparingTo("1000")
+        assertThat(total.gain).isEqualByComparingTo("200")
+        assertThat(valued.flowsOnDay.isZero()).isTrue()
+        with(valued.sharesIn(Position.In.PORTFOLIO)) {
+            assertThat(listOf(marketValue, costValue, unrealisedGain, totalGain, gainOnDay, weight))
+                .allSatisfy { assertThat(it).isEqualByComparingTo("0") }
+        }
+
+        // What it cost is lost, at the rate of the day it was paid.
+        val lost = valued(portfolio, listOf(trn(TrnType.BUY, "1000", "1.50"), held), prices)
+        assertThat(lost.totals.getValue(Position.In.PORTFOLIO).leftOut).isEmpty()
+        assertThat(lost.sharesIn(Position.In.PORTFOLIO).totalGain).isEqualByComparingTo("-1500")
+    }
+
+    @Test
     fun `should lose only the total of the view that can't convert an overdrawn account`() {
         val inUsdBase = Portfolio("P", currency = NZD, base = USD)
         val trns =

@@ -705,6 +705,28 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should need no rate of a week before for what is worth nothing now or had no close then`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "1150")
+        val pounds = MoneyValues(Currency("GBP")).apply { priceData = PriceData().apply { close = BigDecimal("50") } }
+        val abroad = { code: String, value: String ->
+            held(code, portfolio, value, closeNow = "50").apply { moneyValues[Position.In.TRADE] = pounds }
+        }
+        val priced = held("still-held", portfolio, marketValue = "1100", closeNow = "110")
+        val sold = abroad("sold-out", "0")
+        val newer = abroad("listed-since", "50")
+        stubAggregated(
+            listOf(portfolio),
+            positions(portfolio, "SGD", totalMarketValue = "1150", priced, sold, newer),
+            "SGD"
+        )
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubWeekAgoCloses(priced to "100", sold to "40")
+        stubRateOn(WEEK_AGO, "1")
+
+        assertThat(netWorthService.calculate(listOf(portfolio), asAt, "SGD").weekChange).isEqualByComparingTo("100.00")
+    }
+
+    @Test
     fun `should report the 7 day change as unknown when the week ago prices cannot be read`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "1100")
         val position = held("week-outage", portfolio, marketValue = "1100", closeNow = "110")

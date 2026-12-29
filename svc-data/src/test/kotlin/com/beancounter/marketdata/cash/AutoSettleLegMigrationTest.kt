@@ -21,7 +21,7 @@ class AutoSettleLegMigrationTest {
     private val settled = LocalDate.of(2026, 3, 10)
 
     private val statements: List<String> by lazy {
-        val resource = ClassPathResource("db/migration/V70__auto_settle_legs_of_one_trade.sql")
+        val resource = ClassPathResource("db/migration/V71__auto_settle_legs_of_one_trade.sql")
         assertThat(resource.exists()).isTrue()
         resource.inputStream
             .bufferedReader(StandardCharsets.UTF_8)

@@ -3,6 +3,7 @@ package com.beancounter.position.accumulation
 import com.beancounter.auth.TokenService
 import com.beancounter.client.FxService
 import com.beancounter.common.contracts.BulkFxRequest
+import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.FxRate
@@ -36,15 +37,7 @@ internal class MarketRates(
     }
 
     private fun stored(needed: Set<DayPair>): Map<DayPair, BigDecimal> {
-        val dates = needed.map { it.first }.distinct().sorted()
-        val request =
-            BulkFxRequest(
-                startDate = dates.first().toString(),
-                endDate = dates.last().toString(),
-                pairs = needed.map { it.second }.toSet(),
-                dates = dates.map { it.toString() }
-            )
-        val found = fxService.getBulkRates(request, tokenService.bearerToken).data
+        val found = onDays(needed.map { it.second }.toSet(), needed.map { it.first }.distinct().sorted())
         return needed
             .mapNotNull { day ->
                 found[day.first.toString()]
@@ -52,6 +45,24 @@ internal class MarketRates(
                     ?.get(day.second)
                     ?.let { day to it.rate }
             }.toMap()
+    }
+
+    /**
+     * The stored rates of [pairs] on each of [dates], which are in order; by ISO date. The dates go along, as
+     * bc-data would load every rate between the first and the last without them, and ran out of memory on ten years.
+     */
+    fun onDays(
+        pairs: Set<IsoCurrencyPair>,
+        dates: List<LocalDate>
+    ): Map<String, FxPairResults> {
+        val request =
+            BulkFxRequest(
+                startDate = dates.first().toString(),
+                endDate = dates.last().toString(),
+                pairs = pairs,
+                dates = dates.map { it.toString() }
+            )
+        return fxService.getBulkRates(request, tokenService.bearerToken).data
     }
 
     fun on(

@@ -6,6 +6,7 @@ import com.beancounter.client.services.PriceService
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.performance.cache.NoOpPerformanceCacheService
@@ -32,7 +33,7 @@ internal fun performanceService(
             PerformanceInputs(
                 trnService,
                 priceService,
-                fxRateService,
+                TradeDayRates(fxRateService, tokenService),
                 tokenService,
                 boundary
             ),

@@ -2,6 +2,7 @@ package com.beancounter.position.accumulation
 
 import com.beancounter.auth.TokenService
 import com.beancounter.client.FxService
+import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Portfolio
@@ -45,6 +46,12 @@ class TradeDayRates(
             view to if (trns.areKeptAs(view)) trns else trns.map { it.restated(view, rates) }
         }
     }
+
+    /** The market's rates of [pairs] on each of [dates], which are in order; by ISO date. */
+    fun onDays(
+        pairs: Set<IsoCurrencyPair>,
+        dates: List<LocalDate>
+    ): Map<String, FxPairResults> = if (pairs.isEmpty()) emptyMap() else market.onDays(pairs, dates)
 
     private fun List<Trn>.areKeptAs(view: Portfolio) =
         all { it.portfolio.currency.code == view.currency.code && it.portfolio.base.code == view.base.code }

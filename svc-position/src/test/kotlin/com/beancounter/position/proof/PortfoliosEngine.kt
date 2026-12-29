@@ -114,7 +114,13 @@ class PortfoliosEngine {
         )
     private val performanceService =
         PerformanceService(
-            PerformanceInputs(served.trns, served.prices, served.fx, tokenService, boundary),
+            PerformanceInputs(
+                served.trns,
+                served.prices,
+                TradeDayRates(served.fx, tokenService),
+                tokenService,
+                boundary
+            ),
             SnapshotReplayer(accumulator, boundary),
             PerformanceSnapshotCache(NoOpPerformanceCacheService()),
             TwrCalculator(),

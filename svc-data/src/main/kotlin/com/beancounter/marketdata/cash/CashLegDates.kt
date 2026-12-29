@@ -37,8 +37,8 @@ class CashLegDates(
      * Puts the legs already posted on the days they have now that [balance] is recorded. Only those
      * of trades it falls between the trade date and the settle date of can change.
      *
-     * A funding account can be another owner's, whose balance never changes an entry in a portfolio
-     * that is not theirs. The trade's side then keeps its day; each account still ends up right.
+     * An older pair can have a half in another owner's portfolio. A balance never changes an entry
+     * in a portfolio of another owner, so that half keeps its day; each account still ends up right.
      */
     fun follow(balance: Trn): AutoSettleResult {
         val trades =

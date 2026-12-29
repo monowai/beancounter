@@ -229,7 +229,7 @@ class CashAutoSettleService(
     /**
      * Whether [legs] follow [trade], whoever changes it, to be saved as [after] (itself when only its
      * status changes or it is deleted). They do while the pair was posted for it where it is now, and
-     * the owner of that portfolio may still use each portfolio a leg is in. A trade that moves to
+     * each portfolio a leg is in has the same owner. A trade that moves to
      * another portfolio, or is edited to one that posts no cash, does not take them along.
      */
     fun follow(

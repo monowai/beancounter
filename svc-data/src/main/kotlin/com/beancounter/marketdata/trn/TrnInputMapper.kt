@@ -64,7 +64,7 @@ class TrnInputMapper(
 
         // Preserve existing cashAsset if no new one is provided (similar to broker handling), unless
         // the edit made it a type that moves no cash: it would stay on the account's ladder.
-        val cashAsset =
+        val account =
             selfSettleAsset(trnInput, asset, existing)
                 ?: cashTrnServices.getCashAsset(
                     trnInput.trnType,
@@ -73,6 +73,8 @@ class TrnInputMapper(
                     portfolio.owner.id,
                     broker?.id
                 ) ?: existing?.cashAsset?.takeIf { TrnType.isCashImpacted(trnInput.trnType) }
+        // Also one kept from before: the edit can have moved the trade to another owner's portfolio.
+        val cashAsset = account?.let { CashTrnServices.requireOwned(it, portfolio.owner.id) }
         val cashCurrency = cashAsset?.let { resolveCashCurrency(trnInput, it, existing) }
         val tradeAmount = tradeCalculator.amount(trnInput)
         val tradeCashRate = tradeCalculator.cashFxRate(tradeAmount, trnInput)

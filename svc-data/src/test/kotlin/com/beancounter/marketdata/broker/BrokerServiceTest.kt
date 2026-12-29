@@ -86,6 +86,26 @@ internal class BrokerServiceTest {
     }
 
     @Test
+    fun `should refuse a settlement account of another user`() {
+        val other = SystemUser(id = "broker-cash-other", email = "broker-cash-other@test.com")
+        mockAuthConfig.login(other, systemUserService)
+        val theirs = settlementAsset(other, "BROKER-OTHER-CASH")
+        val owner = SystemUser(id = "broker-cash-owner", email = "broker-cash-owner@test.com")
+        mockAuthConfig.login(owner, systemUserService)
+        val broker = brokerService.create(Broker(name = "Mine", owner = owner))
+        val accounts = mapOf(USD.code to theirs.id)
+
+        assertThatThrownBy {
+            brokerService.update(broker.id, owner, BrokerInput(name = "Mine", settlementAccounts = accounts))
+        }.isInstanceOf(BusinessException::class.java)
+            .hasMessage("Settlement account not found: ${theirs.id}")
+        assertThatThrownBy {
+            brokerService.create(Broker(name = "Second", owner = owner), accounts)
+        }.isInstanceOf(BusinessException::class.java)
+            .hasMessage("Settlement account not found: ${theirs.id}")
+    }
+
+    @Test
     fun `should create a broker as active`() {
         val owner = SystemUser(id = "broker-active-owner", email = "broker-active-owner@test.com")
         mockAuthConfig.login(owner, systemUserService)

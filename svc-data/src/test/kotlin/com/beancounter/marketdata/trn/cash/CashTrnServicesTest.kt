@@ -344,6 +344,27 @@ internal class CashTrnServicesTest {
     }
 
     @Test
+    fun `should settle to the balance of a currency whoever's request created it`() {
+        val balance = usdCashBalance.copy(systemUser = SystemUser(id = "someone-else"))
+        Mockito.`when`(assetService.findOrCreate(AssetInput("CASH", USD.code))).thenReturn(balance)
+
+        assertThat(cashTrnServices.getCashAsset(TrnType.BUY, null, USD.code, systemUser.id)).isEqualTo(balance)
+    }
+
+    @Test
+    fun `should refuse a broker's settlement account that is another user's`() {
+        Mockito
+            .`when`(brokerSettlementAccountRepository.findByBrokerIdAndCurrencyCode(broker.id, USD.code))
+            .thenReturn(ibrkSettlement.copy(account = ownedAccount(SystemUser(id = "someone-else"))))
+
+        assertThatThrownBy {
+            cashTrnServices.getCashAsset(TrnType.BUY, null, USD.code, systemUser.id, broker.id)
+        }.isInstanceOf(NotFoundException::class.java)
+            .hasMessageContaining("Cash account not found")
+        Mockito.verifyNoInteractions(assetService)
+    }
+
+    @Test
     fun `should refuse a private account named by id when no owner is known`() {
         val theirs = ownedAccount(SystemUser(id = "someone-else"))
         Mockito.`when`(assetFinder.findOrNull(theirs.id)).thenReturn(theirs)

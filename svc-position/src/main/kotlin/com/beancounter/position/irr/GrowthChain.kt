@@ -24,6 +24,8 @@ internal class GrowthDay(
     val isUnpaid: Boolean = false
 )
 
+private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?.signum() == 0
+
 /**
  * Links the growth of one valued day to the next, starting at 1 with the first value that is known: what was
  * held before the money that moved that day, or else the day's own.
@@ -38,8 +40,8 @@ internal class GrowthDay(
  * count. It goes on from what it was at the close of the first day that money comes in from outside and leaves
  * something above nothing.
  *
- * With a stake, less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares bought from a
- * cash account no deposit was recorded in. A stake that falls to nothing is lost, and stays lost.
+ * With a stake, less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares
+ * bought from a cash account no deposit was recorded in. A stake that falls to nothing is lost, and stays lost.
  */
 internal class GrowthChain {
     /** Null once growth could not be measured: nothing later can be linked to the start. */
@@ -62,14 +64,21 @@ internal class GrowthChain {
         if (value == null && lastKnown?.signum() == 0) lastKnown = null
         if (lastKnown == null && value != null) day.startsFrom?.let(::startFrom)
         if (!isMeasurable(day, value) || day.flow == null) factor = null
+        grow(day, value)
+        if (value?.signum() == 0 && !day.holdsUnits && !isLost) hasStake = false
+        return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing(value) && !isLost) factor = null }
+    }
+
+    private fun grow(
+        day: GrowthDay,
+        value: BigDecimal?
+    ) {
         lastKnown?.let { from ->
             val flow = day.flow ?: BigDecimal.ZERO
             beforeFlow(day, flow, from, value)?.let(::growTo)
             flowsSince = flowsSince.add(flow)
         }
         value?.let { if (lastKnown == null) startFrom(it) else growTo(it) }
-        if (value?.signum() == 0 && !day.holdsUnits && !isLost) hasStake = false
-        return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing(value) && !isLost) factor = null }
     }
 
     private fun waitsOn(
@@ -112,8 +121,6 @@ internal class GrowthChain {
     private val GrowthDay.startsFrom get() = valueBeforeFlow?.takeIf { flow?.signum() != 0 || it.signum() == 0 }
 
     private val isLost get() = factor?.signum() == 0
-
-    private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?.signum() == 0
 
     private fun isMeasurable(
         day: GrowthDay,

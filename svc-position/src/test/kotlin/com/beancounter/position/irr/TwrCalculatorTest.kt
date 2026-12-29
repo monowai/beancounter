@@ -299,7 +299,7 @@ class TwrCalculatorTest {
                 "3" to "0",
                 "103" to "100",
                 "106.09" to "0"
-            ).mapIndexed { day, it -> it.copy(holdsUnits = day != 2) }
+            ).mapIndexed { day, snapshot -> snapshot.copy(holdsUnits = day != 2) }
 
         assertThat(growth(days)).containsExactly(1000.0, 1500.0, 1500.0, null, null, 1500.0, 1545.0)
     }

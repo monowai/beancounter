@@ -60,8 +60,7 @@ class HoldingCycleReturnTest {
     private fun alone(
         trns: List<Trn>,
         asset: Asset = account
-    ): MoneyValues =
-        valued(portfolio, trns, mapOf(asset to "1")).getOrThrow(asset).getMoneyValues(Position.In.TRADE)
+    ): MoneyValues = valued(portfolio, trns, mapOf(asset to "1")).getOrThrow(asset).getMoneyValues(Position.In.TRADE)
 
     private val soldOut = listOf(trn(TrnType.BUY, "1000", longAgo), trn(TrnType.SELL, "1000", longAgo.plusDays(30)))
 

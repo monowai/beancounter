@@ -63,10 +63,15 @@ private fun MarketData.gainOfSoldOut(
     asAt: LocalDate
 ): BigDecimal? =
     when {
-        position.dealsSince(asAt.minusDays(DateUtils.MAX_CARRIED_DAYS)).isEmpty() -> BigDecimal.ZERO
-        priceDate < asAt && position.dealsSince(asAt).isNotEmpty() ->
+        position.dealsSince(asAt.minusDays(DateUtils.MAX_CARRIED_DAYS)).isEmpty() -> {
+            BigDecimal.ZERO
+        }
+        priceDate < asAt && position.dealsSince(asAt).isNotEmpty() -> {
             gainSince(asAt, position, close.takeUnless { isTooOldFor(asAt) })
-        else -> gainSince(priceDate, position, previousPriceFor(asAt))
+        }
+        else -> {
+            gainSince(priceDate, position, previousPriceFor(asAt))
+        }
     }
 
 private fun MarketData.gainSince(

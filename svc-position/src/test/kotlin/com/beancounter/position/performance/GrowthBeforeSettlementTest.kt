@@ -61,10 +61,19 @@ class GrowthBeforeSettlementTest {
                 )
             }
         }
+
     /** A new one each time, with nothing cached. */
     private fun service() =
         performanceService(
-            trnService = mock<TrnService> { on { query(any<Portfolio>(), any()) } doAnswer { trnsOf(it.getArgument(0)) } },
+            trnService =
+                mock<TrnService> {
+                    on {
+                        query(
+                            any<Portfolio>(),
+                            any()
+                        )
+                    } doAnswer { trnsOf(it.getArgument(0)) }
+                },
             accumulator =
                 Accumulator(
                     CashAccumulator(CurrencyResolver()).let {
@@ -120,10 +129,16 @@ class GrowthBeforeSettlementTest {
     )
 
     private fun alone() =
-        service().calculate(portfolio, 12).data.series.associate { it.date to it.growthOf1000 }
+        service()
+            .calculate(portfolio, 12)
+            .data.series
+            .associate { it.date to it.growthOf1000 }
 
     private fun together(vararg portfolios: Portfolio) =
-        service().aggregate(portfolios.toList(), 12, USD).data.series.associate { it.date to it.growthOf1000 }
+        service()
+            .aggregate(portfolios.toList(), 12, USD)
+            .data.series
+            .associate { it.date to it.growthOf1000 }
 
     @Test
     fun `should start growth on the day the first purchase is paid for`() {

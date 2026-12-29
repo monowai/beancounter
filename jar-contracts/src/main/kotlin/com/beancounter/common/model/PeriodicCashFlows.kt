@@ -5,6 +5,15 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.SortedMap
 
+/** A cash flow holds some 16 digits: less than this share of the money moved is not money. */
+private val LEAST_SHARE = BigDecimal("1e-14")
+
+private fun net(amounts: List<BigDecimal>): BigDecimal {
+    val net = amounts.sumOf { it }
+    val trace = amounts.sumOf { it.abs() }.multiply(LEAST_SHARE)
+    return if (net.abs() <= trace) BigDecimal.ZERO else net
+}
+
 /**
  * Cash flows from transactions and positions, every one in the same currency.
  */
@@ -150,12 +159,6 @@ class PeriodicCashFlows {
             .mapValues { (_, flows) -> net(flows.map { BigDecimal.valueOf(it.amount) }) }
             .toSortedMap()
 
-    private fun net(amounts: List<BigDecimal>): BigDecimal {
-        val net = amounts.sumOf { it }
-        val trace = amounts.sumOf { it.abs() }.multiply(LEAST_SHARE)
-        return if (net.abs() <= trace) BigDecimal.ZERO else net
-    }
-
     /** Every cash flow the asset has had: closed cycles, then the current one. */
     fun lifetime(): PeriodicCashFlows =
         PeriodicCashFlows().also {
@@ -171,10 +174,5 @@ class PeriodicCashFlows {
         recorded.clear()
         unknownBefore.add(unknown.toList())
         unknown.clear()
-    }
-
-    companion object {
-        /** A cash flow holds some 16 digits: less than this share of the money moved is not money. */
-        private val LEAST_SHARE = BigDecimal("1e-14")
     }
 }

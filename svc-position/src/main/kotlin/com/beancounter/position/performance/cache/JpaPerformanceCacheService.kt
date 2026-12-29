@@ -77,7 +77,18 @@ class JpaPerformanceCacheService(
                 ).associateBy { it.valuationDate }
         val toSave =
             snapshots.map { snapshot ->
-                existingByDate[snapshot.valuationDate]?.copy(
+                val stored =
+                    existingByDate[snapshot.valuationDate]
+                        ?: PerformanceSnapshotEntity(
+                            id = keyGen.id,
+                            portfolioId = key.portfolioId,
+                            currency = key.currency,
+                            valuationDate = snapshot.valuationDate,
+                            marketValue = null,
+                            alsoLeftOut = key.alsoLeftOut,
+                            createdAt = LocalDateTime.now(dateUtils.zoneId)
+                        )
+                stored.copy(
                     marketValue = snapshot.marketValue,
                     externalCashFlow = snapshot.externalCashFlow,
                     netContributions = snapshot.netContributions,
@@ -92,27 +103,6 @@ class JpaPerformanceCacheService(
                     measuredValue = snapshot.measuredValue,
                     leftOut = snapshot.leftOut,
                     assetIds = snapshot.assetIds.joinToString(",")
-                ) ?: PerformanceSnapshotEntity(
-                    id = keyGen.id,
-                    portfolioId = key.portfolioId,
-                    currency = key.currency,
-                    valuationDate = snapshot.valuationDate,
-                    marketValue = snapshot.marketValue,
-                    externalCashFlow = snapshot.externalCashFlow,
-                    netContributions = snapshot.netContributions,
-                    cumulativeDividends = snapshot.cumulativeDividends,
-                    cumulativeIncome = snapshot.cumulativeIncome,
-                    holdsUnits = snapshot.holdsUnits,
-                    valueBeforeFlow = snapshot.valueBeforeFlow,
-                    growthValue = snapshot.growthValue,
-                    owes = snapshot.owes,
-                    isUnpaid = snapshot.isUnpaid,
-                    charted = snapshot.charted,
-                    measuredValue = snapshot.measuredValue,
-                    leftOut = snapshot.leftOut,
-                    alsoLeftOut = key.alsoLeftOut,
-                    assetIds = snapshot.assetIds.joinToString(","),
-                    createdAt = LocalDateTime.now(dateUtils.zoneId)
                 )
             }
         repository.saveAll(toSave)

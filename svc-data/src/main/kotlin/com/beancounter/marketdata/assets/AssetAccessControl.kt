@@ -1,12 +1,15 @@
 package com.beancounter.marketdata.assets
 
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.exception.NotFoundException
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.TrnRepository
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 
 /**
@@ -16,6 +19,7 @@ import org.springframework.stereotype.Service
  * user holding an ACTIVE portfolio share over a portfolio with transactions
  * for the asset ([verifyReadAccess]) — this is what lets a shared-plan
  * viewer resolve pension/policy configs without owning the asset.
+ * Lists, searches and changes take public assets and the caller's own ([isPublicOrOwn]).
  */
 @Service
 class AssetAccessControl(
@@ -43,11 +47,42 @@ class AssetAccessControl(
      */
     fun verifyReadAccess(assetId: String) {
         val user = activeUser()
-        val asset = findAsset(assetId)
-        if (asset.systemUser?.id == user.id) return
-        if (hasSharedPortfolioReadAccess(assetId, user)) return
-        throw BusinessException("Asset not accessible to current user")
+        if (!isOpenTo(findAsset(assetId), user)) {
+            throw BusinessException("Asset not accessible to current user")
+        }
     }
+
+    /**
+     * Whether [asset] is public or the caller's own. A service token, and work with no caller such as a price
+     * refresh or an import from the queue, may use any.
+     */
+    fun isPublicOrOwn(asset: Asset): Boolean =
+        asset.systemUser == null ||
+            SecurityContextHolder.getContext().authentication == null ||
+            systemUserService.isServiceAccount() ||
+            asset.systemUser?.id == systemUserService.getActiveUser()?.id
+
+    /** Whether [asset], looked up by its code, may be answered: public, the caller's own or shared with them. */
+    fun mayRead(asset: Asset): Boolean =
+        isPublicOrOwn(asset) || systemUserService.getActiveUser()?.let { isOpenTo(asset, it) } == true
+
+    /** Refuses a change to another user's asset. */
+    fun verifyPublicOrOwn(asset: Asset) {
+        if (!isPublicOrOwn(asset)) throw BusinessException(NOT_OWNED)
+    }
+
+    /** Refuses a user who names anyone but themselves as the owner of an asset; a service token may name any. */
+    fun verifyOwnerNamed(ownerId: String) {
+        if (ownerId.isBlank() || systemUserService.isServiceAccount()) return
+        if (ownerId != systemUserService.getOrThrow().id) {
+            throw ForbiddenException("An asset can only be made for yourself.")
+        }
+    }
+
+    private fun isOpenTo(
+        asset: Asset,
+        user: SystemUser
+    ): Boolean = asset.systemUser?.id == user.id || hasSharedPortfolioReadAccess(asset, user)
 
     private fun activeUser(): SystemUser =
         systemUserService.getActiveUser()
@@ -58,8 +93,9 @@ class AssetAccessControl(
             NotFoundException("Asset not found: $assetId")
         }
 
+    /** Only the owner's portfolios open their asset: anyone can record another's asset in a portfolio they share. */
     private fun hasSharedPortfolioReadAccess(
-        assetId: String,
+        asset: Asset,
         user: SystemUser
     ): Boolean {
         val sharedPortfolioIds =
@@ -67,14 +103,16 @@ class AssetAccessControl(
                 .findBySharedWithAndStatus(
                     user,
                     ShareStatus.ACTIVE
-                ).mapNotNull { it.portfolio?.id }
+                ).mapNotNull { it.portfolio }
+                .filter { it.owner.id == asset.systemUser?.id }
+                .map { it.id }
                 .toSet()
         if (sharedPortfolioIds.isEmpty()) return false
         val assetIdsInSharedPortfolios =
             trnRepository
                 .findDistinctAssetIdsByPortfolioIds(sharedPortfolioIds)
                 .toSet()
-        return assetId in assetIdsInSharedPortfolios
+        return asset.id in assetIdsInSharedPortfolios
     }
 
     companion object {

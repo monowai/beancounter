@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -42,6 +43,7 @@ class ClassificationRefreshServiceTest {
     ) = ClassificationRefreshService(
         assetRepository,
         enricher,
+        mock { on { isPublicOrOwn(any()) } doReturn true },
         staleAfterDays = 7,
         batchLimit = batchLimit
     )

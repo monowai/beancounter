@@ -24,7 +24,8 @@ import java.util.Locale
 class AssetFinder(
     private val assetRepository: AssetRepository,
     private val marketService: MarketService,
-    private val assetCategoryConfig: AssetCategoryConfig
+    private val assetCategoryConfig: AssetCategoryConfig,
+    private val assetAccessControl: AssetAccessControl
 ) {
     /**
      * Find an asset by its ID.
@@ -62,6 +63,9 @@ class AssetFinder(
      * `marketService.getMarket`, which contradicted the contract below and poisoned the
      * caller's transaction on the way out (#1088).
      *
+     * A private asset's code starts with its owner's id, so a caller who names no owner can ask for anyone's.
+     * One they may not read is not found.
+     *
      * @param assetInput the asset input containing market and code information
      * @return the found asset or null if not found
      */
@@ -71,8 +75,9 @@ class AssetFinder(
 
         // Search Local
         val market = marketService.getMarketOrNull(marketCode) ?: return null
+        val isPrivate = market.code == PrivateMarketEnricher.ID
         val findCode =
-            if (market.code == PrivateMarketEnricher.ID) {
+            if (isPrivate) {
                 PrivateMarketEnricher.parseCode(SystemUser(assetInput.owner), code)
             } else {
                 code.uppercase(Locale.getDefault())
@@ -83,7 +88,8 @@ class AssetFinder(
             .findByMarketCodeAndCode(
                 marketCode.uppercase(Locale.getDefault()),
                 findCode
-            ).orElse(null)
+            ).filter { !isPrivate || assetInput.owner.isNotBlank() || assetAccessControl.mayRead(it) }
+            .orElse(null)
     }
 
     /**

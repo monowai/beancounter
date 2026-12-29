@@ -129,20 +129,26 @@ class UnknownFiguresTest {
     }
 
     @Test
-    fun `should total the cash and the holdings each on its own`() {
-        val account =
-            holding(
-                TestHelpers.createTestAsset("USD", "CASH").apply {
-                    assetCategory =
-                        AssetCategory(AssetCategory.CASH, "Cash")
-                },
-                "250",
-                "250"
-            )
-        val onAccount = TestHelpers.createTestMarketData(account.asset, BigDecimal.ONE)
+    fun `should count interest on cash as income`() {
+        val account = cash("250").also { it.moneyValues.values.forEach { values -> values.dividends = BigDecimal("30") } }
+        val share = holding(priced, "10", "1000")
+        share.moneyValues.values.forEach { it.dividends = BigDecimal("12") }
 
         val total =
-            valued(onAccount, holdings = listOf(account, holding(missing, "5", "500")))
+            valued(priceOfPriced, onAccount(account), holdings = listOf(account, share))
+                .totals
+                .getValue(Position.In.PORTFOLIO)
+
+        assertThat(total.income).isEqualByComparingTo("42")
+        assertThat(total.gain).isEqualByComparingTo("212")
+    }
+
+    @Test
+    fun `should total the cash and the holdings each on its own`() {
+        val account = cash("250")
+
+        val total =
+            valued(onAccount(account), holdings = listOf(account, holding(missing, "5", "500")))
                 .totals
                 .getValue(Position.In.PORTFOLIO)
 
@@ -293,6 +299,14 @@ class UnknownFiguresTest {
         costBasis = cost
         costValue = cost
     }
+
+    private fun cash(balance: String): Position {
+        val account = TestHelpers.createTestAsset("USD", "CASH")
+        account.assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+        return holding(account, balance, balance)
+    }
+
+    private fun onAccount(account: Position) = TestHelpers.createTestMarketData(account.asset, BigDecimal.ONE)
 
     private fun price(
         asset: Asset,

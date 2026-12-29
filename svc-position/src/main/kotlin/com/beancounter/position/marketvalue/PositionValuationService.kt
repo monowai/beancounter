@@ -217,7 +217,7 @@ class PositionValuationService(
             purchases = measured.sum { it.getMoneyValues(view).purchases },
             sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
             cash = cash.total,
-            income = investments.sumOfKnown { it.getMoneyValues(view).dividends },
+            income = all.sumOfKnown { it.getMoneyValues(view).dividends },
             gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
             leftOut = (all.leftOut + measured.leftOut).merged()

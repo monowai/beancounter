@@ -110,9 +110,9 @@ class Position(
      */
     var restatedOnDay: Boolean = false
 
-    /** Whether money was paid in or out since a balance was last stated, or since the holding was opened. */
+    /** The last day money was paid in or out since a balance was last stated, or since the holding was opened. */
     @JsonIgnore
-    var isMoneyMovedSinceStated: Boolean = false
+    var moneyMovedOn: LocalDate? = null
 
     /** When the holding was held before, each time from its opening to its sell-out. */
     @JsonIgnore

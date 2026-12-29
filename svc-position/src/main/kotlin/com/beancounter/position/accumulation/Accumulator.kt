@@ -98,7 +98,7 @@ class Accumulator(
             position.recordCashFlow(trn)
         }
         position.recordDeal(trn)
-        if (trn.trnType in paidInOrOut) position.isMoneyMovedSinceStated = true
+        if (trn.trnType in paidInOrOut) position.moneyMovedOn = trn.tradeDate
 
         trackBrokers(position, trn)
 

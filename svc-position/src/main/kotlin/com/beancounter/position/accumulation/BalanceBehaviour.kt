@@ -56,8 +56,13 @@ class BalanceBehaviour(
             }
         } else {
             // The same balance stated again says nothing new of what was paid in or gained.
-            if (moved.signum() != 0) restate(trn, position, held, moved)
-            position.isMoneyMovedSinceStated = false
+            if (moved.signum() != 0) {
+                restate(trn, position, held, moved)
+            } else if (position.moneyMovedOn == trn.tradeDate && position.dateValues.opened != trn.tradeDate) {
+                // It is another balance than before the day, so its change is of more than this day.
+                position.recordDeal(DayDeal(trn.tradeDate, moved, paid = null, isRestated = true))
+            }
+            position.moneyMovedOn = null
         }
         return position
     }
@@ -123,5 +128,5 @@ class BalanceBehaviour(
      * told from a gain, nor a withdrawal from a loss. What the asset's config says is paid in regularly is a
      * plan, and no record that it was.
      */
-    private fun Position.paidInSinceStated(): BigDecimal? = BigDecimal.ZERO.takeIf { isMoneyMovedSinceStated }
+    private fun Position.paidInSinceStated(): BigDecimal? = BigDecimal.ZERO.takeIf { moneyMovedOn != null }
 }

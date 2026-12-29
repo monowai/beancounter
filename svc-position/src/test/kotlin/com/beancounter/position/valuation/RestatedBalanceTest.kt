@@ -19,6 +19,7 @@ import com.beancounter.position.irr.valued
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
 
@@ -277,6 +278,19 @@ class RestatedBalanceTest {
 
         assertThat(corrected.costBasis).isEqualByComparingTo("1500")
         assertThat(corrected).usingRecursiveComparison().isEqualTo(valuedWith(stated("1500", 0)).pension)
+    }
+
+    @ParameterizedTest
+    @CsvSource("ADD, 120000", "ADD, 125000", "BUY, 120000", "BUY, 125000", "DEPOSIT, 120000", "DEPOSIT, 125000")
+    fun `should not know the change of a day a balance was stated on, with money recorded that day too`(
+        type: TrnType,
+        balance: String
+    ) {
+        val today = { type: TrnType, amount: String -> trn(type, amount, 0).copy(tradeDate = VALUED_ON) }
+        val valued = valuedWith(stated("100000", 0), today(type, "20000"), today(TrnType.BALANCE, balance))
+
+        assertThat(valued.pension.gainOnDay).isNull()
+        assertThat(valued.total.leftOut.map { it.reason }).containsExactly(LeftOut.Reason.NO_COST)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.beancounter.position.performance
 
 import com.beancounter.common.model.Asset
-import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
@@ -18,13 +17,13 @@ import org.springframework.stereotype.Component
  */
 @Component
 class TwrBoundary internal constructor(
-    private val leftOut: Set<String>,
+    private val leavesOut: (Asset) -> Boolean,
     private val includesAll: Boolean = false,
     /** The trades one portfolio pays or is paid for in another inside the same line: that money never crosses it. */
     internal val transfers: Set<String> = emptySet()
 ) {
     @Autowired
-    constructor() : this(emptySet())
+    constructor() : this({ false })
 
     private val cashUtils = CashUtils()
 
@@ -35,7 +34,7 @@ class TwrBoundary internal constructor(
      * One whose cost is not known is out as well: a balance that rose may have been paid in or earned.
      */
     fun isExcluded(asset: Asset): Boolean =
-        asset.id in leftOut || (
+        leavesOut(asset) || (
             !includesAll &&
                 asset.market.code == PRIVATE_MARKET &&
                 !cashUtils.isCash(asset) &&
@@ -122,17 +121,19 @@ class TwrBoundary internal constructor(
         const val PRIVATE_MARKET = "PRIVATE"
 
         /** The edge of a whole portfolio, whatever it holds. */
-        internal val EVERYTHING = TwrBoundary(emptySet(), includesAll = true)
+        internal val EVERYTHING = TwrBoundary({ false }, includesAll = true)
     }
 }
 
-/** This line, with the assets [leftOut] names on the outside too, and what is paid for [transfers] inside. */
+/** The assets held that this line leaves out. */
+internal fun TwrBoundary.leftOutHeld(positions: Positions): Set<String> =
+    positions.positions.values
+        .filter { it.quantityValues.hasPosition() && isExcluded(it.asset) }
+        .map { it.asset.id }
+        .toSet()
+
+/** This line, with what [isLeftOut] on the outside too, and what is paid for [transfers] inside. */
 internal fun TwrBoundary.leavingOut(
-    leftOut: List<LeftOut>,
-    transfers: Set<String> = emptySet()
-): TwrBoundary =
-    if (leftOut.isEmpty() && transfers.isEmpty()) {
-        this
-    } else {
-        TwrBoundary(leftOut.map { it.assetId }.toSet(), transfers = transfers)
-    }
+    transfers: Set<String> = emptySet(),
+    isLeftOut: (Asset) -> Boolean
+): TwrBoundary = TwrBoundary({ isExcluded(it) || isLeftOut(it) }, includesAll = true, transfers = transfers)

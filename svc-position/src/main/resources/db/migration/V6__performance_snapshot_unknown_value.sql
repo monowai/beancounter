@@ -30,22 +30,23 @@ ALTER TABLE performance_snapshot ADD COLUMN charted BOOLEAN NOT NULL DEFAULT TRU
 
 -- Growth leaves out a holding whose cost is not known, while its value stays in market_value.
 ALTER TABLE performance_snapshot ADD COLUMN measured_value DECIMAL(38, 12);
-ALTER TABLE performance_snapshot ADD COLUMN left_out TEXT NOT NULL DEFAULT '[]';
 
 -- Dividends and other income together, null when not known. The rows above are gone, so none has it missing.
 ALTER TABLE performance_snapshot ADD COLUMN cumulative_income DECIMAL(38, 12);
 
--- What the series is about, on its last day alone: tells which portfolios hold what another leaves out.
-ALTER TABLE performance_snapshot ADD COLUMN asset_ids TEXT NOT NULL DEFAULT '';
+-- What the series is about, on its last day alone: tells from which day on a chart leaves out what, and which
+-- portfolios hold what another leaves out.
+ALTER TABLE performance_snapshot ADD COLUMN assets TEXT NOT NULL DEFAULT '[]';
 
 -- Growth waits while units are held that no money ever came in for.
 ALTER TABLE performance_snapshot ADD COLUMN is_unpaid BOOLEAN NOT NULL DEFAULT FALSE;
+-- It starts once money came in, though that may be spent by then.
+ALTER TABLE performance_snapshot ADD COLUMN is_paid_into BOOLEAN NOT NULL DEFAULT FALSE;
+-- With nothing held but what growth leaves out, there is no growth to tell of that day.
+ALTER TABLE performance_snapshot ADD COLUMN left_out_held TEXT NOT NULL DEFAULT '';
 
 -- What holdings with an entry of no known rate earned is not in the sums above.
 ALTER TABLE performance_snapshot ADD COLUMN income_apart TEXT NOT NULL DEFAULT '[]';
-
--- Cash that earned nothing is known to have earned nothing, whatever else is left out.
-ALTER TABLE performance_snapshot ADD COLUMN cash_ids TEXT NOT NULL DEFAULT '';
 
 -- Money for a trade in another portfolio stays inside a chart of the two, so it needs no rate there.
 ALTER TABLE performance_snapshot ADD COLUMN unrated_transfers TEXT NOT NULL DEFAULT '';

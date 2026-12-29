@@ -23,8 +23,8 @@ data class PerformanceDataPoint(
     @get:Money
     val marketValue: BigDecimal? = BigDecimal.ZERO,
     /**
-     * Null from the first day money moved at a rate that is not known. Null on every day, as [cumulativeDividends]
-     * and [cumulativeIncome] are, when [PerformanceData.leftOut] names all that was ever held.
+     * Null from the first day money moved at a rate that is not known. Null too, as [cumulativeDividends]
+     * and [cumulativeIncome] are, on a day when all that was ever held by then is left out.
      */
     @get:Money
     val netContributions: BigDecimal? = BigDecimal.ZERO,
@@ -66,6 +66,15 @@ data class PerformanceDataPoint(
     @JsonIgnore
     val isUnpaid: Boolean = false,
     /**
+     * Whether money came in from outside since the portfolio last held nothing after holding something, be it
+     * spent by now. Kept from clients like [valueBeforeFlow].
+     */
+    @JsonIgnore
+    val isPaidInto: Boolean = false,
+    /** The assets held that growth leaves out. Kept from clients like [valueBeforeFlow]. */
+    @JsonIgnore
+    val leftOutHeld: Set<String> = emptySet(),
+    /**
      * What holdings with an entry of no known rate earned so far; the sums above are without it. Kept from
      * clients like [valueBeforeFlow].
      */
@@ -79,22 +88,17 @@ data class PerformanceData(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val firstTradeDate: LocalDate? = null,
     /**
-     * Holdings that growth and contributions leave out on every day, as what they cost is not known. Their
-     * value is in [PerformanceDataPoint.marketValue]. When nothing is left to measure, those their owner keeps
-     * out of performance are named too, as [LeftOut.Reason.NOT_MEASURED].
+     * Holdings that growth and contributions leave out from the day what they cost is not known, until they are
+     * sold out. Days before that keep them. Their value is in [PerformanceDataPoint.marketValue]. When they were
+     * all there was on a day, those their owner keeps out of performance are named too, as
+     * [LeftOut.Reason.NOT_MEASURED].
      */
     val leftOut: List<LeftOut> = emptyList(),
     /**
-     * Holdings and accounts that the dividend and income lines leave out on every day, as something they earned
-     * in that time has no known rate. Growth counts them, unless [leftOut] names them too.
+     * Holdings and accounts that the dividend and income lines leave out from the day they earned something at a
+     * rate that is not known. Growth counts them, unless [leftOut] names them too.
      */
-    val incomeLeftOut: List<LeftOut> = emptyList(),
-    /** The assets that are charted or left out, but for cash. Kept from clients. */
-    @JsonIgnore
-    val assetIds: Set<String> = emptySet(),
-    /** The accounts in cash that are charted. Kept from clients. */
-    @JsonIgnore
-    val cashIds: Set<String> = emptySet()
+    val incomeLeftOut: List<LeftOut> = emptyList()
 )
 
 data class PerformanceResponse(

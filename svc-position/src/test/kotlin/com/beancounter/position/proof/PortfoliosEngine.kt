@@ -42,6 +42,7 @@ import com.beancounter.position.marketvalue.ValuationDataSource
 import com.beancounter.position.networth.HoldingsChange
 import com.beancounter.position.networth.NetWorthService
 import com.beancounter.position.performance.AggregatePerformanceComposer
+import com.beancounter.position.performance.ChartValuer
 import com.beancounter.position.performance.PerformanceInputs
 import com.beancounter.position.performance.PerformanceService
 import com.beancounter.position.performance.SnapshotReplayer
@@ -114,15 +115,17 @@ class PortfoliosEngine {
         )
     private val performanceService =
         PerformanceService(
-            PerformanceInputs(
-                served.trns,
-                served.prices,
-                TradeDayRates(served.fx, tokenService),
-                tokenService,
-                boundary
+            ChartValuer(
+                PerformanceInputs(
+                    served.trns,
+                    served.prices,
+                    TradeDayRates(served.fx, tokenService),
+                    tokenService,
+                    boundary
+                ),
+                SnapshotReplayer(accumulator, boundary),
+                PerformanceSnapshotCache(NoOpPerformanceCacheService())
             ),
-            SnapshotReplayer(accumulator, boundary),
-            PerformanceSnapshotCache(NoOpPerformanceCacheService()),
             TwrCalculator(),
             AggregatePerformanceComposer(irrCalculator),
             today

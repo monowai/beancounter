@@ -1,8 +1,9 @@
 package com.beancounter.position.performance.cache
 
 import com.beancounter.common.contracts.IncomeApart
-import com.beancounter.common.model.LeftOut
+import com.beancounter.position.irr.Funding
 import com.beancounter.position.irr.ValuationSnapshot
+import com.beancounter.position.performance.ChartedAsset
 import com.beancounter.position.performance.DaysBetween
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -25,15 +26,11 @@ data class CachedSnapshot(
     val charted: Boolean = true,
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.measuredValue]. */
     val measuredValue: BigDecimal? = marketValue,
-    /** The holdings left out of all but [marketValue], the same on every day of a series. */
-    val leftOut: List<LeftOut> = emptyList(),
     /**
-     * The assets a series measures or leaves out, on its last day alone: a combined chart leaves out what any
-     * of its portfolios does, and finds those that hold it by this.
+     * The assets of the portfolio, on the last day of a series alone: they tell what a chart leaves out from
+     * which day on, and a combined one which of its portfolios hold that.
      */
-    val assetIds: Set<String> = emptySet(),
-    /** The accounts in cash a series measures, on its last day alone. */
-    val cashIds: Set<String> = emptySet(),
+    val assets: List<ChartedAsset> = emptyList(),
     /**
      * The trades up to this day that money moved for between this portfolio and another, at a rate that is not
      * known: in a chart with that other one none of it came or went.
@@ -43,6 +40,10 @@ data class CachedSnapshot(
     val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.isUnpaid]. */
     val isUnpaid: Boolean = false,
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.isPaidInto]. */
+    val isPaidInto: Boolean = false,
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.leftOutHeld]. */
+    val leftOutHeld: Set<String> = emptySet(),
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.incomeApart]. */
     val incomeApart: List<IncomeApart> = emptyList()
 ) {
@@ -55,7 +56,7 @@ data class CachedSnapshot(
             holdsUnits = holdsUnits,
             valueBeforeFlow = valueBeforeFlow,
             growthValue = growthValue,
-            isUnpaid = isUnpaid
+            funding = Funding(isUnpaid, isPaidInto)
         )
 }
 

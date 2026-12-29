@@ -11,7 +11,7 @@ import java.math.MathContext
  * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
  *   have cost nothing: it is then the value less the flow.
  * @param holdsUnits whether anything is held, cash included, whatever it adds up to
- * @param isUnpaid whether units are held, or were when the day began, that no money ever came in for
+ * @param funding what is known of the money that came in
  * @param growthValue [value], or what stands in for it on a day money moved: a holding without a price
  *   at its own last known one. Null when a holding never had one.
  */
@@ -21,10 +21,44 @@ internal class GrowthDay(
     val valueBeforeFlow: BigDecimal?,
     val holdsUnits: Boolean,
     val growthValue: BigDecimal? = value,
-    val isUnpaid: Boolean = false
+    val funding: Funding = Funding()
 )
 
+/**
+ * @param isUnpaid whether units are held, or were when the day began, that no money ever came in for
+ * @param isPaidInto whether money came in since there was last nothing left of a stake, be it spent by now
+ */
+data class Funding(
+    val isUnpaid: Boolean = false,
+    val isPaidInto: Boolean = false
+)
+
+private val GrowthDay.isPaidInto get() = funding.isPaidInto || flow == null || flow.signum() > 0
+
 private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?.signum() == 0
+
+/** Whether [value] can be linked to what was before it; units worth nothing only at the [isEnd] of a stake. */
+private fun GrowthDay.isMeasurable(
+    value: BigDecimal?,
+    isEnd: Boolean
+) = if (addsUpToNothing(value)) isEnd else value == null || value.signum() >= 0
+
+/** Days of a chart measured without the same holdings; of these it takes those from the one at [from] on. */
+data class GrowthRun<T>(
+    val from: Int,
+    val days: List<T>
+)
+
+/** The growth of each day of these runs. Where one takes over, growth goes on from where it was the day before. */
+internal fun List<GrowthRun<GrowthDay>>.linked(): List<BigDecimal?> {
+    val chain = GrowthChain()
+    return flatMapIndexed { index, run ->
+        val before = run.from - 1
+        if (index > 0) chain.goOnWith(this[index - 1].days[before].growthValue, run.days[before].growthValue)
+        val end = getOrNull(index + 1)?.from ?: run.days.size
+        run.days.subList(run.from, end).map(chain::next)
+    }
+}
 
 /**
  * Links the growth of one valued day to the next, starting at 1 at the close of the first day whose value is known.
@@ -38,8 +72,8 @@ private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?
  *
  * While there is no stake, at the start or once all of it was taken out, growth waits: shares that are paid for
  * days after they were bought are held against as much debt until then, and what they did in that time does not
- * count. It goes on from what it was at the close of the first day that money comes in from outside and leaves
- * something above nothing. What was dealt in but gone by the end of the day, or only cost something, was never a
+ * count. It goes on from what it was at the first close above nothing once money came in from outside, be that
+ * spent before. What was dealt in but gone by the end of the day, or only cost something, was never a
  * stake: there is no growth to show until there is one.
  *
  * With a stake, less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares
@@ -56,19 +90,47 @@ internal class GrowthChain {
     private var hadStake = false
     private var isWaiting = false
 
-    /** Whether money came in while it waited, on a day that has no value to start with. */
-    private var isPaidUnseen = false
+    /** Whether money came in since there was last nothing left of a stake. */
+    private var isPaid = false
 
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
         val value = day.measuredValue
+        isPaid = isPaid || day.isPaidInto
         if (waitsOn(day, value)) return startOrWait(day, value)
         // What came into an empty portfolio on a day without a price starts it anew on the first that has one.
         if (value == null && lastKnown?.signum() == 0) lastKnown = null
-        if (!isMeasurable(day, value) || day.flow == null) factor = null
+        val isEnd = isLost || (lastKnown?.signum() ?: 0) > 0
+        if (!day.isMeasurable(value, isEnd) || day.flow == null) factor = null
         grow(day, value)
-        if (value?.signum() == 0 && !day.holdsUnits && !isLost) hasStake = false
-        return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing(value) && !isLost) factor = null }
+        return factor.takeIf { day.value != null }.also { if (value?.signum() == 0 && !isLost) endOn(day) }
+    }
+
+    /** Nothing is left at the end of [day]; units worth nothing are no stake that anything can be linked to. */
+    private fun endOn(day: GrowthDay) {
+        if (day.holdsUnits) {
+            factor = null
+        } else {
+            if (hasStake) isPaid = false
+            hasStake = false
+        }
+    }
+
+    /**
+     * Growth is that of other holdings from the next day on. By the end of the last day those so far had come to
+     * [soFar], and the others to [others].
+     */
+    fun goOnWith(
+        soFar: BigDecimal?,
+        others: BigDecimal?
+    ) {
+        soFar?.let(::growTo)
+        lastKnown = others.takeUnless { isWaiting }
+        flowsSince = BigDecimal.ZERO
+        isWaiting = isWaiting || others?.signum() == -1
+        hasStake = !isWaiting && others?.signum() == 1
+        hadStake = hadStake || hasStake
+        isPaid = false
     }
 
     private fun grow(
@@ -88,7 +150,7 @@ internal class GrowthChain {
         value: BigDecimal?
     ): Boolean {
         val isNoStake = value != null && (value.signum() < 0 || day.addsUpToNothing(value))
-        val isUnmeasured = day.flow == null || day.isUnpaid || isNoStake
+        val isUnmeasured = day.flow == null || day.funding.isUnpaid || isNoStake
         return !hasStake && (isWaiting || isUnmeasured || day.cameFromNothing(value))
     }
 
@@ -117,8 +179,6 @@ internal class GrowthChain {
         flowsSince = BigDecimal.ZERO
         // What was owed is paid and nothing is left: growth is what it was when all was taken out.
         val isSettled = hadStake && value?.signum() == 0 && !day.holdsUnits
-        val isPaid = isPaidUnseen || day.flow == null || day.flow.signum() > 0
-        isPaidUnseen = isPaid && value == null
         isWaiting = !isSettled && (!isPaid || value == null || value.signum() <= 0)
         if (value == null || isWaiting) return null
         startFrom(value)
@@ -130,15 +190,6 @@ internal class GrowthChain {
         get() = value ?: growthValue.takeIf { flow?.signum() != 0 && (lastKnown?.signum() ?: 0) != 0 }
 
     private val isLost get() = factor?.signum() == 0
-
-    private fun isMeasurable(
-        day: GrowthDay,
-        value: BigDecimal?
-    ): Boolean =
-        when {
-            day.addsUpToNothing(value) -> isLost || (lastKnown?.signum() ?: 0) > 0
-            else -> value == null || value.signum() >= 0
-        }
 
     /** What was held before the day's flow; null when there was none, or it is not known. */
     private fun beforeFlow(
@@ -164,15 +215,13 @@ internal class GrowthChain {
         val growth =
             when {
                 value.signum() < 0 || from.signum() < 0 -> null
-                from.signum() == 0 -> BigDecimal.ONE.takeIf { isPaidFor(value) }
+                from.signum() == 0 -> BigDecimal.ONE.takeIf { value.signum() == 0 || flowsSince.signum() > 0 }
                 flowsSince.signum() < 0 -> value.subtract(flowsSince).divide(from, MC)
                 else -> value.divide(from.add(flowsSince), MC)
             }
         factor = growth?.let { factor?.multiply(it, MC) }
         startFrom(value)
     }
-
-    private fun isPaidFor(value: BigDecimal) = value.signum() == 0 || flowsSince.signum() > 0
 
     private fun startFrom(value: BigDecimal) {
         hasStake = hasStake || value.signum() > 0

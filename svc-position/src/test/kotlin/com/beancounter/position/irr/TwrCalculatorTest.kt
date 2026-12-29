@@ -290,7 +290,7 @@ class TwrCalculatorTest {
             ValuationSnapshot(LocalDate.of(2024, 1, 2), null, holdsUnits = true, valueBeforeFlow = BigDecimal.ZERO)
         val priced = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("150"), holdsUnits = true)
         val paid = priced.copy(LocalDate.of(2024, 1, 4), BigDecimal("250"), BigDecimal("100"))
-        val unpaid = listOf(held, priced).map { it.copy(isUnpaid = true) }
+        val unpaid = listOf(held, priced).map { it.copy(funding = Funding(isUnpaid = true)) }
 
         assertThat(growth(unpaid + paid)).containsExactly(null, null, 1000.0)
         assertThat(growth(snapshots("0" to "0") + held + priced + paid)).containsExactly(1000.0, null, null, 1000.0)

@@ -6,26 +6,55 @@ import com.beancounter.common.contracts.PerformanceData
 import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.merged
+import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
 import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
- * The dividend and income lines of [charts], valued on the same days, together. A holding with an entry in the
- * charted time whose rate is not known is left out of the line on every day, so the line of the others stays
- * known. In several portfolios it is left out of all of them, as the totals do.
+ * One portfolio's part in a chart that leaves out the same holdings on every day.
+ *
+ * @param measuredFrom the day from which there is something of each asset, or account in cash, that it measures
+ * @param leftOutFrom the day from which there is something that it leaves out as its cost is not known
+ */
+class ChartPart(
+    val data: PerformanceData,
+    val measuredFrom: Map<String, LocalDate> = emptyMap(),
+    val cashFrom: Map<String, LocalDate> = emptyMap(),
+    val leftOutFrom: LocalDate? = null
+)
+
+/** The [parts] of a chart, which count from the day [from] on, until another of these does. */
+class ChartRun(
+    val from: LocalDate,
+    val parts: List<ChartPart>
+)
+
+/**
+ * The dividend and income lines of [parts], valued on the same days, together. From an entry in the charted time
+ * on whose rate is not known its holding is left out of the line, so the line of the others stays known. In
+ * several portfolios it is left out of all of them, as the totals do.
  *
  * @param isSinceStart whether the lines start with the chart, so what was earned before it does not matter
  */
 internal class IncomeLines(
-    private val charts: List<PerformanceData>,
+    parts: List<ChartPart>,
+    private val chartDays: ChartDays,
     private val isSinceStart: Boolean
 ) {
-    private val days = charts.map { it.series }.filter { it.isNotEmpty() }
+    private val parts = parts.filter { it.data.series.isNotEmpty() }
+    private val dates =
+        this.parts
+            .firstOrNull()
+            ?.data
+            ?.series
+            .orEmpty()
+            .map { it.date }
     private val dividendLine = Line({ it.cumulativeDividends }, { it.dividends })
     private val incomeLine = Line({ it.cumulativeIncome }, { it.income })
 
-    /** What either line leaves out. */
-    val leftOut: List<LeftOut> = (dividendLine.leftOut + incomeLine.leftOut).merged()
+    /** What either line leaves out on [day]. */
+    fun leftOutOn(day: Int): List<LeftOut> = (dividendLine.leftOutOn(day) + incomeLine.leftOutOn(day)).merged()
 
     fun dividends(day: Int): BigDecimal? = dividendLine.on(day)
 
@@ -35,29 +64,44 @@ internal class IncomeLines(
         private val counted: (PerformanceDataPoint) -> BigDecimal?,
         private val apart: (IncomeApart) -> Earned
     ) {
-        val leftOut: List<LeftOut> = days.flatMap(::unknownIn).merged()
+        fun leftOutOn(day: Int): List<LeftOut> = parts.flatMap { unknownIn(it.data.series, day) }.merged()
 
-        /** With every holding and account left out, what was earned is not known. */
-        private val isKnown: Boolean by lazy {
-            val without = (charts.flatMap { it.leftOut } + leftOut).map { it.assetId }.toSet()
-            without.isEmpty() ||
-                charts.any { chart -> chart.assetIds.any { it !in without } || chart.countsCashBeside(without) } ||
-                days
-                    .firstOrNull()
-                    .orEmpty()
-                    .indices
-                    .any { sumOn(it)?.signum() != 0 }
+        fun on(day: Int): BigDecimal? {
+            val without = leftOutOn(day).map { it.assetId }.toSet()
+            if (!isKnownOn(day, without)) return null
+            val soFar = sumOn(day, without)
+            return if (isSinceStart) soFar minusKnown sumOn(0, without) else soFar
         }
 
-        private fun PerformanceData.countsCashBeside(without: Set<String>) =
-            cashIds.any { it !in without } && series.any { it.holdsUnits }
+        /** With every holding and account so far left out, what was earned is not known. */
+        private fun isKnownOn(
+            day: Int,
+            without: Set<String>
+        ): Boolean {
+            val date = dates[day]
+            val leavesOut = without.isNotEmpty() || chartDays.heldLeftOutBy(day) || parts.any { it.leavesOutBy(date) }
+            return !leavesOut ||
+                parts.any { it.measuresBeside(without, date) } ||
+                (0..day).any { sumOn(it, without)?.signum() != 0 }
+        }
 
-        fun on(day: Int): BigDecimal? = if (isKnown) sumOn(day) else null
+        private fun ChartPart.leavesOutBy(date: LocalDate) = leftOutFrom != null && leftOutFrom <= date
 
-        private fun unknownIn(series: List<PerformanceDataPoint>): List<LeftOut> {
+        private fun ChartPart.measuresBeside(
+            without: Set<String>,
+            date: LocalDate
+        ): Boolean {
+            val isCounted = { from: Map.Entry<String, LocalDate> -> from.value <= date && from.key !in without }
+            return measuredFrom.any(isCounted) ||
+                (cashFrom.any(isCounted) && data.series.any { it.date <= date && it.holdsUnits })
+        }
+
+        private fun unknownIn(
+            series: List<PerformanceDataPoint>,
+            day: Int
+        ): List<LeftOut> {
             val before = if (isSinceStart) series.first().unrated() else emptyMap()
-            return series
-                .last()
+            return series[day]
                 .incomeApart
                 .filter { apart(it).unrated > (before[it.asset.assetId] ?: 0) }
                 .map { it.asset }
@@ -65,13 +109,14 @@ internal class IncomeLines(
 
         private fun PerformanceDataPoint.unrated() = incomeApart.associate { it.asset.assetId to apart(it).unrated }
 
-        private fun sumOn(day: Int): BigDecimal? {
-            val without = leftOut.map { it.assetId }.toSet()
-            return days
-                .flatMap { series ->
-                    val point = series[day]
+        private fun sumOn(
+            day: Int,
+            without: Set<String>
+        ): BigDecimal? =
+            parts
+                .flatMap { part ->
+                    val point = part.data.series[day]
                     point.incomeApart.filter { it.asset.assetId !in without }.map { apart(it).amount } + counted(point)
                 }.sumKnown()
-        }
     }
 }

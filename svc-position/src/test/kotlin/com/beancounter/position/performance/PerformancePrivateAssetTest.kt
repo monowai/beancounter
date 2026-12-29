@@ -273,17 +273,20 @@ class PerformancePrivateAssetTest {
             .containsExactly(LeftOut(pension.id, pension.code, pension.name, LeftOut.Reason.NO_COST))
         val last = data.series.last()
         assertThat(last.marketValue).isEqualByComparingTo("12400")
-        assertThat(last.cumulativeReturn).isEqualByComparingTo("0.2")
+        // 11,000 grew to 11,200 with the pension, and the share is worth what it was then.
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0.018182")
         assertThat(last.netContributions).isEqualByComparingTo("1000")
-        // On every day, those before the balance changed included.
+        // A day is told by what was entered up to it: before the balance changed, its cost was known.
         val before = data.series.last { it.date < today.minusMonths(7) }
         assertThat(before.marketValue).isEqualByComparingTo("10000")
-        assertThat(before.netContributions).isEqualByComparingTo("0")
+        assertThat(before.netContributions).isEqualByComparingTo("10000")
 
         val together = performanceService.aggregate(listOf(portfolio), 12, USD).data
         assertThat(together.leftOut).isEqualTo(data.leftOut)
         assertThat(together.series.last().marketValue).isEqualByComparingTo("12400")
-        assertThat(together.series.last().cumulativeReturn).isEqualByComparingTo("0.2")
+        assertThat(
+            together.series.last().cumulativeReturn
+        ).isCloseTo(BigDecimal("0.018182"), Offset.offset(BigDecimal("0.000001")))
         assertThat(together.series.last().investmentGain).isEqualByComparingTo("200")
     }
 
@@ -330,7 +333,8 @@ class PerformancePrivateAssetTest {
                 .last()
 
         assertThat(last.marketValue).isEqualByComparingTo("11900")
-        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+        // 11,000 grew to 11,800 while the cost of the pension was known; the cash since then did not.
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0.072727")
         assertThat(last.netContributions).isEqualByComparingTo("600")
     }
 
@@ -363,8 +367,10 @@ class PerformancePrivateAssetTest {
                 .data.series
                 .last()
 
+        // Until its cost was unknown the account was in: 1,300 and the 60 grew to 2,300. After that only cash is.
+        val grown = if (type == TrnType.DEPOSIT) 1691.1765 else 1854.8387
         assertThat(listOf(alone.growthOf1000, together.growthOf1000)).allSatisfy {
-            assertThat(it).isEqualByComparingTo("1000")
+            assertThat(it?.toDouble()).isCloseTo(grown, Offset.offset(0.001))
         }
         assertThat(listOf(alone.netContributions, together.netContributions)).allSatisfy {
             assertThat(it).isEqualByComparingTo("300")

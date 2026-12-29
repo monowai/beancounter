@@ -23,8 +23,7 @@ data class ValuationSnapshot(
     val holdsUnits: Boolean = false,
     val valueBeforeFlow: BigDecimal? = null,
     val growthValue: BigDecimal? = marketValue,
-    /** See [GrowthDay.isUnpaid]. */
-    val isUnpaid: Boolean = false
+    val funding: Funding = Funding()
 )
 
 /**
@@ -51,7 +50,9 @@ class TwrCalculator {
      */
     fun calculate(snapshots: List<ValuationSnapshot>): BigDecimal? {
         if (snapshots.size < 2) return BigDecimal.ZERO
-        return factors(snapshots).last()?.subtract(BigDecimal.ONE)?.setScale(RESULT_SCALE, RoundingMode.HALF_UP)
+        return factors(
+            listOf(GrowthRun(0, snapshots))
+        ).last()?.subtract(BigDecimal.ONE)?.setScale(RESULT_SCALE, RoundingMode.HALF_UP)
     }
 
     /**
@@ -63,24 +64,25 @@ class TwrCalculator {
      *   follows would have no start to compare with.
      */
     fun calculateSeries(snapshots: List<ValuationSnapshot>): List<BigDecimal?> =
-        factors(snapshots).map { it?.multiply(GROWTH_BASE, MC) }
+        calculateRuns(listOf(GrowthRun(0, snapshots)))
+
+    /** [calculateSeries] of days whose holdings are not measured alike throughout; see [GrowthRun]. */
+    fun calculateRuns(runs: List<GrowthRun<ValuationSnapshot>>): List<BigDecimal?> =
+        factors(runs).map { it?.multiply(GROWTH_BASE, MC) }
 
     /** The chain-linked growth factor at each snapshot, starting at 1. */
-    private fun factors(snapshots: List<ValuationSnapshot>): List<BigDecimal?> {
-        val chain = GrowthChain()
-        return snapshots.map {
-            chain.next(
-                GrowthDay(
-                    value = it.marketValue,
-                    flow = it.externalCashFlow,
-                    valueBeforeFlow = it.valueBeforeFlow,
-                    holdsUnits = it.holdsUnits,
-                    growthValue = it.growthValue,
-                    isUnpaid = it.isUnpaid
-                )
-            )
-        }
-    }
+    private fun factors(runs: List<GrowthRun<ValuationSnapshot>>): List<BigDecimal?> =
+        runs.map { run -> GrowthRun(run.from, run.days.map { it.toGrowthDay() }) }.linked()
+
+    private fun ValuationSnapshot.toGrowthDay() =
+        GrowthDay(
+            value = marketValue,
+            flow = externalCashFlow,
+            valueBeforeFlow = valueBeforeFlow,
+            holdsUnits = holdsUnits,
+            growthValue = growthValue,
+            funding = funding
+        )
 
     companion object {
         private const val RESULT_SCALE = 6

@@ -21,12 +21,17 @@ private data class Reversible(
     val amount: BigDecimal
 )
 
-private fun pairsTakenBack(trns: Collection<Trn>): Set<Trn> {
-    if (trns.none { it.isReversal }) return emptySet()
-    val taken = Collections.newSetFromMap(IdentityHashMap<Trn, Boolean>())
-    pairsOf(trns).forEach { (entry, reversal) -> taken.addAll(listOf(entry, reversal)) }
-    return taken
-}
+private fun pairsTakenBack(trns: Collection<Trn>): Set<Trn> =
+    if (trns.none { it.isReversal }) emptySet() else bothOf(pairsOf(trns))
+
+/** The entries that another of the same day takes back, and those that do so: no money was ever moved by them. */
+fun Collection<Trn>.takenBackSameDay(): Set<Trn> =
+    if (none { it.isReversal }) emptySet() else bothOf(groupBy { it.tradeDate }.values.flatMap(::pairsOf))
+
+private fun bothOf(pairs: List<Pair<Trn, Trn>>): Set<Trn> =
+    Collections.newSetFromMap(IdentityHashMap<Trn, Boolean>()).apply {
+        pairs.forEach { (entry, reversal) -> addAll(listOf(entry, reversal)) }
+    }
 
 /** Each income or cost in [trns] that is taken back, with what does so. */
 private fun pairsOf(trns: Collection<Trn>): List<Pair<Trn, Trn>> =

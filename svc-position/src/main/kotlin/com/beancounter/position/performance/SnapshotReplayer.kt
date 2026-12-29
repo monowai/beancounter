@@ -1,18 +1,18 @@
 package com.beancounter.position.performance
 
 import com.beancounter.common.contracts.IncomeApart
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
-import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.merged
 import com.beancounter.common.model.statedBalance
-import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.expecting
+import com.beancounter.position.accumulation.takenBackSameDay
 import com.beancounter.position.accumulation.withSameDayReversalsRated
 import com.beancounter.position.performance.cache.CachedSnapshot
 import com.beancounter.position.performance.cache.Omitted
@@ -29,45 +29,11 @@ class SnapshotReplayer(
     private val accumulator: Accumulator,
     private val boundary: TwrBoundary
 ) {
-    private val cashUtils = CashUtils()
-
-    /**
-     * What growth leaves out: holdings of a cost that is not known, and what is outside the [boundary] when there
-     * is nothing beside those. A chart of nothing else measures nothing, and says so by naming them.
-     */
-    fun leftOut(
+    /** The assets of [transactions], with the times they were held; see [HeldTimes]. */
+    fun assets(
         portfolio: Portfolio,
         transactions: List<Trn>
-    ): List<LeftOut> {
-        val unknown = withoutCost(portfolio, transactions)
-        if (transactions.any(boundary.leavingOut(unknown)::measures)) return unknown
-        val outside =
-            transactions
-                .filterNot {
-                    it.statesNothing
-                }.map { it.asset }
-                .filter(boundary::isExcluded)
-                .distinctBy { it.id }
-        return unknown + outside.map { LeftOut.of(it, LeftOut.Reason.NOT_MEASURED) }
-    }
-
-    /**
-     * The holdings growth leaves out, as what they cost in [portfolio]'s currency is not known. It needs every
-     * trn: one that comes late in the series leaves its holding out of all of it. A sale or a dividend with no rate
-     * does not: growth is known until its day.
-     */
-    private fun withoutCost(
-        portfolio: Portfolio,
-        transactions: List<Trn>
-    ): List<LeftOut> {
-        val trns = transactions.withSameDayReversalsRated()
-        val positions = Positions(portfolio).expecting(trns)
-        trns.sortedWith(TrnType.inTradeOrder).forEach { accumulator.accumulate(it, positions) }
-        return positions.positions.values
-            .filterNot { cashUtils.isCash(it.asset) || boundary.isExcluded(it.asset) }
-            .filterNot { it.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).isPaidInKnown() }
-            .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
-    }
+    ): List<ChartedAsset> = HeldTimes(portfolio, accumulator, boundary).of(transactions)
 
     /** What earned something at a rate into [portfolio]'s currency that is not known. */
     fun withoutIncomeRate(
@@ -80,22 +46,6 @@ class SnapshotReplayer(
             .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
             .merged()
 
-    /** The assets of [transactions] that growth can measure, but for cash. */
-    fun assetIds(transactions: List<Trn>): Set<String> =
-        transactions
-            .map { it.asset }
-            .filterNot { cashUtils.isCash(it) || boundary.isExcluded(it) }
-            .map { it.id }
-            .toSet()
-
-    /** The accounts in cash of [transactions] that growth can measure. */
-    fun cashIds(transactions: List<Trn>): Set<String> =
-        transactions
-            .flatMap { listOfNotNull(it.asset, it.cashAsset) }
-            .filter { cashUtils.isCash(it) && !boundary.isExcluded(it) }
-            .map { it.id }
-            .toSet()
-
     /**
      * When to value the portfolio: at each flow event plus the first of each month,
      * and always [startDate] and [endDate], all within the range.
@@ -104,12 +54,11 @@ class SnapshotReplayer(
         transactions: List<Trn>,
         startDate: LocalDate,
         endDate: LocalDate,
-        leftOut: List<LeftOut> = emptyList()
+        leftOut: List<LeftOutTime> = emptyList()
     ): List<LocalDate> {
-        val measured = boundary.leavingOut(leftOut)
         val cashFlowDates =
             transactions
-                .filter { measured.isFlowEvent(it) }
+                .filter { trn -> leftOut.linesOn(trn.tradeDate).any { it.isFlowEvent(trn) } }
                 .filter { !it.tradeDate.isBefore(startDate) && !it.tradeDate.isAfter(endDate) }
                 .map { it.tradeDate }
 
@@ -117,6 +66,14 @@ class SnapshotReplayer(
             .filter { !it.isBefore(startDate) && !it.isAfter(endDate) }
             .distinct()
             .sorted()
+    }
+
+    /** The [boundary] on [day]: two on one that a holding left out is sold out on, as another can begin then. */
+    private fun List<LeftOutTime>.linesOn(day: LocalDate): List<TwrBoundary> {
+        val covering = filter { it.covers(day) }
+        val out = covering.map { it.assetId }.toSet()
+        val without = if (out.isEmpty()) boundary else boundary.leavingOut { it.id in out }
+        return if (covering.any { it.next == day }) listOf(without, boundary) else listOf(without)
     }
 
     /**
@@ -130,15 +87,13 @@ class SnapshotReplayer(
         prices: HistoricalPrices,
         omitted: Omitted = Omitted(incomeApart = withoutIncomeRate(portfolio, transactions))
     ): List<CachedSnapshot> {
-        val measured = boundary.leavingOut(omitted.leftOut, omitted.transfers)
         val inOrder = transactions.withSameDayReversalsRated().sortedWith(TrnType.inTradeOrder)
+        val now = ReplayedDay(Positions(portfolio).expecting(inOrder), omitted.leftOut)
+        val measured = boundary.leavingOut(omitted.transfers, now::leavesOut)
         val income = IncomeReplay(portfolio, measured, omitted.incomeApart)
         val edge = EdgeCrossings(accumulator, measured, prices)
-        val replay = SnapshotReplay(portfolio, inOrder, prices, edge, measured, income)
-        return valuationDates.map { date ->
-            val snapshot = replay.snapshotOn(date)
-            if (omitted.leftOut.isEmpty()) snapshot else snapshot.copy(leftOut = omitted.leftOut)
-        }
+        val replay = SnapshotReplay(inOrder, prices, edge, measured, income, now)
+        return valuationDates.map(replay::snapshotOn)
     }
 
     /** The first of each month after [startDate], up to [endDate]. */
@@ -156,20 +111,35 @@ class SnapshotReplayer(
     }
 }
 
+/** How far a replay is: [positions] with what was entered up to a moment on [day]. */
+private class ReplayedDay(
+    val positions: Positions,
+    private val leftOut: List<LeftOutTime>
+) {
+    var day: LocalDate = LocalDate.MIN
+
+    fun leavesOut(asset: Asset): Boolean = leftOut.isNotEmpty() && leftOut.leaveOut(asset, day, positions)
+}
+
 /**
  * One pass over a portfolio's trns. Positions and running totals advance with each
  * [snapshotOn] call, so dates must be asked for in order.
  */
 private class SnapshotReplay(
-    private val portfolio: Portfolio,
     private val transactions: List<Trn>,
     private val prices: HistoricalPrices,
     private val edge: EdgeCrossings,
     private val boundary: TwrBoundary,
-    private val income: IncomeReplay
+    private val income: IncomeReplay,
+    private val now: ReplayedDay
 ) {
-    private val positions = Positions(portfolio).expecting(transactions)
+    private val positions = now.positions
+    private val portfolio = positions.portfolio
+    private val takenBackSameDay = transactions.takenBackSameDay()
     private var trnIndex = 0
+
+    /** The day of the last trn accumulated. */
+    private var lastDay: LocalDate? = null
 
     /** What was paid in so far. Null from the first flow whose amount is not known. */
     private var netContributions: BigDecimal? = BigDecimal.ZERO
@@ -178,8 +148,12 @@ private class SnapshotReplay(
     /** Whether anything measured was below nothing since the snapshot before the one being taken. */
     private var owes = false
 
-    /** Whether money ever came in from outside, be it an amount that is not known. */
+    /**
+     * Whether money came in from outside, be it an amount that is not known, since a day last ended with nothing
+     * left of what was held.
+     */
     private var isPaidInto = false
+    private var isEmptied = false
 
     /** The trades that money moved for between this portfolio and another, at a rate that is not known. */
     private val unratedTransfers = mutableSetOf<String>()
@@ -197,13 +171,17 @@ private class SnapshotReplay(
 
     /** The day before the next trn, or the one being valued, is over. */
     private fun endDay() {
-        wasHeld = wasHeld || boundary.held(positions).any { it.quantityValues.getTotal().signum() > 0 }
+        val held = boundary.held(positions)
+        wasHeld = wasHeld || held.any { it.quantityValues.getTotal().signum() > 0 }
+        if (wasHeld && held.isEmpty() && !isEmptied) isPaidInto = false
+        isEmptied = held.isEmpty()
     }
 
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
         owes = boundary.held(positions).any { boundary.owes(positions, it.asset) }
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
         endDay()
+        now.day = valDate
         val beganUnpaid = isUnpaid
         // Any entry can be on the day of another portfolio's flow, and what it gained or cost is after that.
         val valueBeforeFlow = if (remaining.firstOrNull()?.tradeDate == valDate) growthValueOn(valDate) else null
@@ -226,6 +204,8 @@ private class SnapshotReplay(
             measuredValue = measuredValue,
             owes = owes,
             isUnpaid = beganUnpaid || isUnpaid,
+            isPaidInto = isPaidInto,
+            leftOutHeld = boundary.leftOutHeld(positions),
             unratedTransfers = unratedTransfers.toSet()
         )
     }
@@ -242,11 +222,13 @@ private class SnapshotReplay(
     private fun advanceWhile(due: (Trn) -> Boolean) {
         while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
-            if (!wasHeld && trn.tradeDate != dealtOn) endDay()
-            if (boundary.measures(trn) && trn !in positions.takenBack && !trn.statesNothing) dealtOn = trn.tradeDate
+            if (trn.tradeDate != lastDay) endDay()
+            lastDay = trn.tradeDate
+            now.day = trn.tradeDate
+            if (boundary.measures(trn) && trn !in takenBackSameDay && !trn.statesNothing) dealtOn = trn.tradeDate
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
-            isPaidInto = isPaidInto || amount == null || amount.signum() > 0
+            isPaidInto = isPaidInto || (trn !in takenBackSameDay && (amount == null || amount.signum() > 0))
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
             income.add(trn)

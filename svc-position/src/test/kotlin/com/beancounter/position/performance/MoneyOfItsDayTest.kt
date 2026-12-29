@@ -1,23 +1,10 @@
 package com.beancounter.position.performance
 
-import com.beancounter.auth.TokenService
-import com.beancounter.client.FxService
-import com.beancounter.client.services.PriceService
-import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.AggregatedPerformanceResponse
-import com.beancounter.common.contracts.BulkFxRequest
-import com.beancounter.common.contracts.BulkFxResponse
-import com.beancounter.common.contracts.BulkPriceRequest
-import com.beancounter.common.contracts.BulkPriceResponse
-import com.beancounter.common.contracts.FxPairResults
-import com.beancounter.common.contracts.FxResponse
-import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
-import com.beancounter.common.model.FxRate
-import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
@@ -27,13 +14,8 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
-import com.beancounter.position.irr.fullAccumulator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.mockito.kotlin.any
-import org.mockito.kotlin.doAnswer
-import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.mock
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -70,11 +52,11 @@ class MoneyOfItsDayTest {
     @Test
     fun `should not know the growth of what is all outside the chart, nor what was paid for it`() {
         listOf(trn(TrnType.BALANCE, house, "50000", "50000"), trn(TrnType.ADD, house, "30000", "30000")).forEach {
-            assertThat(alone(it).data.series).isNotEmpty.allSatisfy { point ->
+            assertThat(alone(it).data.series.filter { day -> day.date >= opened }).isNotEmpty.allSatisfy { point ->
                 assertThat(listOf(point.growthOf1000, point.netContributions)).containsOnlyNulls()
             }
             assertThat(alone(it).data.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NOT_MEASURED))
-            assertThat(together(it).data.series).isNotEmpty.allSatisfy { point ->
+            assertThat(together(it).data.series.filter { day -> day.date >= opened }).isNotEmpty.allSatisfy { point ->
                 assertThat(listOf(point.growthOf1000, point.lifetimeContributions)).containsOnlyNulls()
             }
             assertThat(together(it).data.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NOT_MEASURED))
@@ -87,6 +69,17 @@ class MoneyOfItsDayTest {
 
         assertThat(chart.data.leftOut).isEmpty()
         assertThat(chart.last().growthOf1000).isEqualByComparingTo("1000")
+    }
+
+    @Test
+    fun `should name what is outside the chart when it was all there was on a day of it`() {
+        val property = trn(TrnType.BALANCE, house, "50000", "50000")
+        val bought = trn(TrnType.BUY, share, "10", "100", later)
+
+        listOf(alone(property, bought).data.leftOut, together(property, bought).data.leftOut).forEach {
+            assertThat(it).containsExactly(LeftOut.of(house, LeftOut.Reason.NOT_MEASURED))
+        }
+        assertThat(alone(property, bought.copy(tradeDate = opened)).data.leftOut).isEmpty()
     }
 
     @Test
@@ -326,6 +319,72 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should not know growth from an entry on that is only taken back another day`() {
+        val taken = inNzd(TrnType.DEDUCTION, "100")
+        val back = inNzd(TrnType.DEDUCTION, "-100", later)
+
+        listOf(growthByDay(taken, back), growthTogetherByDay(taken, back)).forEach { growth ->
+            assertThat(growth.filterKeys { it >= opened }.values).isNotEmpty.containsOnlyNulls()
+            assertThat(growth.filterKeys { it < opened }.values).isNotEmpty.allSatisfy {
+                assertThat(it).isEqualByComparingTo("1000")
+            }
+        }
+    }
+
+    @Test
+    fun `should tell the same of a day with only a property outside the chart, whatever is bought later`() {
+        val property = trn(TrnType.BALANCE, house, "50000", "50000")
+        val bought = trn(TrnType.BUY, share, "10", "90", later)
+        val told = { trns: List<Trn> ->
+            val of = trns.toTypedArray()
+            listOf(
+                alone(*of).data.series.associate { it.date to (it.growthOf1000 to it.netContributions) },
+                together(*of, view = NZD).data.series.associate { it.date to (it.growthOf1000 to it.netContributions) }
+            )
+        }
+
+        told(listOf(property)).zip(told(listOf(property, bought))).forEach { (without, with) ->
+            val shared = with.keys.filter { it < later && it in without }
+            assertThat(shared.filter { it >= opened }).isNotEmpty
+            assertThat(shared.map { with[it] }).isEqualTo(shared.map { without[it] })
+            shared.filter { it < opened }.forEach { day ->
+                assertThat(with.getValue(day).first).isEqualByComparingTo("1000")
+                assertThat(with.getValue(day).second).isEqualByComparingTo("0")
+            }
+            shared.filter { it >= opened }.forEach { assertThat(with[it]).isEqualTo(null to null) }
+            val first = with.keys.filter { it >= later }.min()
+            assertThat(with.getValue(first).first).isEqualByComparingTo("1000")
+            assertThat(with.getValue(first).second).isNotNull()
+        }
+    }
+
+    @Test
+    fun `should know money of the rest alone on a day when all that is held is left out`() {
+        val noCost = trn(TrnType.ADD, share, "70", "0")
+        val fee = trn(TrnType.EXPENSE, other, "0", "20", later)
+        val alone = alone(noCost, fee).data
+        val together = together(noCost, fee, view = NZD).data
+
+        listOf(
+            alone.series.associate { it.date to (it.growthOf1000 to it.netContributions) },
+            together.series.associate { it.date to (it.growthOf1000 to it.lifetimeContributions) }
+        ).forEach { days ->
+            days.filterKeys { it < opened }.values.forEach { (growth, paidIn) ->
+                assertThat(growth).isEqualByComparingTo("1000")
+                assertThat(paidIn).isEqualByComparingTo("0")
+            }
+            days.filterKeys { it >= opened }.values.forEach { (growth, _) -> assertThat(growth).isNull() }
+            assertThat(days.filterKeys { it >= opened && it < later }.values.map { it.second })
+                .isNotEmpty
+                .containsOnlyNulls()
+            days.filterKeys { it >= later }.values.forEach { (_, paidIn) ->
+                assertThat(paidIn).isEqualByComparingTo("30")
+            }
+        }
+        assertThat(alone.leftOut + together.leftOut).isEqualTo(List(2) { LeftOut.of(share, LeftOut.Reason.NO_COST) })
+    }
+
+    @Test
     fun `should not know the growth of what was dealt in but never worth anything`() {
         val fee = trn(TrnType.EXPENSE, share, "0", "50")
         val sameDay = arrayOf(trn(TrnType.BUY, share, "10", "100"), trn(TrnType.SELL, share, "10", "120"))
@@ -356,6 +415,66 @@ class MoneyOfItsDayTest {
         assertThat(growth[later]).isEqualByComparingTo("1000")
         assertThat(growth[today]).isEqualByComparingTo("1100")
     }
+
+    @Test
+    fun `should start growth at the first close above nothing once money came in, though it was spent by then`() {
+        val spentAtOnce = arrayOf(inNzd(TrnType.DEPOSIT, "100"), inNzd(TrnType.DEDUCTION, "100"))
+        val spentBefore = arrayOf(inNzd(TrnType.WITHDRAWAL, "70"), inNzd(TrnType.DEPOSIT, "30", opened.plusDays(5)))
+
+        listOf(spentAtOnce, spentBefore).forEach { spent ->
+            val trns = spent + inNzd(TrnType.INCOME, "50", later) + inNzd(TrnType.INCOME, "5", later.plusDays(9))
+            val worth = if (spent === spentAtOnce) "1100" else "1500"
+
+            listOf(growthByDay(*trns), growthTogetherByDay(*trns)).forEach { growth ->
+                assertThat(growth[opened]).isNull()
+                assertThat(growth[later]).isEqualByComparingTo("1000")
+                assertThat(growth[today]).isEqualByComparingTo(worth)
+            }
+        }
+        // Nobody ever paid anything in.
+        val unpaid = arrayOf(inNzd(TrnType.WITHDRAWAL, "70"), inNzd(TrnType.INCOME, "80", later))
+        assertThat(growthByDay(*unpaid)[today]).isNull()
+    }
+
+    @Test
+    fun `should go on after an empty spell from the first close after money came back`() {
+        val back = later.plusMonths(1)
+        val growth =
+            growthByDay(
+                inNzd(TrnType.DEPOSIT, "100"),
+                inNzd(TrnType.INCOME, "20", opened.plusDays(5)),
+                inNzd(TrnType.WITHDRAWAL, "120", opened.plusDays(6)),
+                inNzd(TrnType.INCOME, "50", later),
+                inNzd(TrnType.DEPOSIT, "50", back),
+                inNzd(TrnType.INCOME, "10", back.plusDays(5))
+            )
+
+        assertThat(growth[opened.plusDays(6)]).isEqualByComparingTo("1200")
+        assertThat(growth.filterKeys { it >= later && it < back }.values).containsOnlyNulls()
+        assertThat(growth[back]).isEqualByComparingTo("1200")
+        assertThat(growth[today]).isEqualByComparingTo("1320")
+    }
+
+    private fun inNzd(
+        type: TrnType,
+        amount: String,
+        date: LocalDate = opened
+    ) = trn(type, kiwis, amount, amount, date).copy(
+        tradeCurrency = NZD,
+        tradePortfolioRate = BigDecimal.ONE,
+        tradeBaseRate = BigDecimal("0.60"),
+        cashAsset = kiwis.takeIf { type == TrnType.INCOME },
+        cashAmount = BigDecimal(amount),
+        tradeCashRate = BigDecimal.ONE
+    )
+
+    private fun growthByDay(vararg trns: Trn) =
+        alone(*trns)
+            .data.series
+            .associate { it.date to it.growthOf1000 }
+
+    private fun growthTogetherByDay(vararg trns: Trn) =
+        together(*trns, view = NZD).data.series.associate { it.date to it.growthOf1000 }
 
     @Test
     fun `should keep the growth level of what was sold before the chart starts`() {
@@ -400,52 +519,7 @@ class MoneyOfItsDayTest {
 
     private fun AggregatedPerformanceResponse.last() = data.series.last()
 
-    private fun service(trns: List<Trn>) =
-        performanceService(
-            trnService =
-                mock<TrnService> {
-                    on { query(any<Portfolio>(), any()) } doAnswer { asked ->
-                        TrnResponse(trns.filter { it.portfolio.id == asked.getArgument<Portfolio>(0).id })
-                    }
-                },
-            accumulator = fullAccumulator(),
-            priceService =
-                mock<PriceService> {
-                    on { getBulkPrices(any(), any()) } doAnswer { asked ->
-                        BulkPriceResponse(
-                            closes =
-                                asked.getArgument<BulkPriceRequest>(0).dates.associateWith { day ->
-                                    listOf(share, other)
-                                        .mapNotNull { asset ->
-                                            closes(asset, LocalDate.parse(day))?.let { asset.id to BigDecimal(it) }
-                                        }.toMap()
-                                }
-                        )
-                    }
-                },
-            fxRateService =
-                mock<FxService> {
-                    on { getRates(any(), any()) } doReturn FxResponse(FxPairResults())
-                    on { getBulkRates(any(), any()) } doAnswer { asked ->
-                        val request = asked.getArgument<BulkFxRequest>(0)
-                        BulkFxResponse(request.dates.associateWith { ratesOn(LocalDate.parse(it), request.pairs) })
-                    }
-                },
-            tokenService = mock<TokenService> { on { bearerToken } doReturn "token" },
-            cacheService = MemoryCache()
-        )
-
-    private fun ratesOn(
-        day: LocalDate,
-        pairs: Set<IsoCurrencyPair>
-    ) = FxPairResults(
-        pairs
-            .mapNotNull { pair ->
-                rates("${pair.from}>${pair.to}", day)?.let {
-                    pair to FxRate(Currency(pair.from), Currency(pair.to), BigDecimal(it), day)
-                }
-            }.toMap()
-    )
+    private fun service(trns: List<Trn>) = chartService(trns, closes, rates)
 
     private fun trn(
         type: TrnType,

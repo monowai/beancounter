@@ -1,6 +1,8 @@
 package com.beancounter.position.performance.cache
 
 import com.beancounter.common.model.LeftOut
+import com.beancounter.position.performance.ChartedAsset
+import com.beancounter.position.performance.HeldTime
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -102,7 +104,7 @@ class JpaPerformanceCacheServiceTest {
                 netContributions = BigDecimal.ZERO,
                 cumulativeDividends = BigDecimal.ZERO,
                 measuredValue = BigDecimal("200"),
-                leftOut = listOf(named)
+                assets = listOf(ChartedAsset(named, date1))
             )
 
         // Stored twice, as a later chart does over an earlier one.
@@ -111,11 +113,18 @@ class JpaPerformanceCacheServiceTest {
         val kept = cacheService.findAllSnapshots(usd(portfolioId)).single()
         assertThat(kept.marketValue).isEqualByComparingTo("1200")
         assertThat(kept.measuredValue).isEqualByComparingTo("200")
-        assertThat(kept.leftOut).containsExactly(named)
+        assertThat(kept.assets.map { it.asset }).containsExactly(named)
     }
 
     @Test
     fun `should keep a series that also leaves out another portfolio's holding apart from the portfolio's own`() {
+        val name = { id: String -> LeftOut(id, id, id, LeftOut.Reason.NO_COST) }
+        val held = HeldTime(from = date1.minusDays(9), to = date1, unknown = listOf(date1.minusDays(3)))
+        val assets =
+            listOf(
+                ChartedAsset(name("shares-id"), date1.minusDays(10), listOf(held, HeldTime(from = date1))),
+                ChartedAsset(name("cash-id"), date1.minusDays(9), isCash = true)
+            )
         val own =
             CachedSnapshot(
                 valuationDate = date1,
@@ -123,8 +132,7 @@ class JpaPerformanceCacheServiceTest {
                 externalCashFlow = BigDecimal.ZERO,
                 netContributions = BigDecimal.ZERO,
                 cumulativeDividends = BigDecimal.ZERO,
-                assetIds = setOf("shares-id", "bonds-id"),
-                cashIds = setOf("cash-id"),
+                assets = assets,
                 unratedTransfers = setOf("trade-1", "trade-2")
             )
         val combined = usd(portfolioId).copy(alsoLeftOut = "of-the-other")
@@ -134,8 +142,7 @@ class JpaPerformanceCacheServiceTest {
 
         val kept = cacheService.findAllSnapshots(usd(portfolioId)).single()
         assertThat(kept.measuredValue).isEqualByComparingTo("1200")
-        assertThat(kept.assetIds).containsExactlyInAnyOrder("shares-id", "bonds-id")
-        assertThat(kept.cashIds).containsExactly("cash-id")
+        assertThat(kept.assets).isEqualTo(assets)
         assertThat(kept.unratedTransfers).containsExactlyInAnyOrder("trade-1", "trade-2")
         assertThat(cacheService.findAllSnapshots(combined).single().measuredValue).isEqualByComparingTo("200")
     }
@@ -250,6 +257,7 @@ class JpaPerformanceCacheServiceTest {
                 netContributions = BigDecimal("5.00"),
                 cumulativeDividends = BigDecimal("1.00"),
                 holdsUnits = true,
+                leftOutHeld = setOf("house", "boat"),
                 valueBeforeFlow = BigDecimal("240.00"),
                 growthValue = BigDecimal("251.00")
             )
@@ -261,6 +269,7 @@ class JpaPerformanceCacheServiceTest {
         assertThat(result[0].externalCashFlow).isEqualByComparingTo(BigDecimal("10.00"))
         assertThat(result[0].cumulativeDividends).isEqualByComparingTo(BigDecimal("1.00"))
         assertThat(result[0].holdsUnits).isTrue()
+        assertThat(result[0].leftOutHeld).containsExactlyInAnyOrder("house", "boat")
         assertThat(result[0].valueBeforeFlow).isEqualByComparingTo(BigDecimal("240.00"))
         assertThat(result[0].growthValue).isEqualByComparingTo(BigDecimal("251.00"))
     }

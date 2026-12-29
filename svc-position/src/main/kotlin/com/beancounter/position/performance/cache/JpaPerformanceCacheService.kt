@@ -99,12 +99,12 @@ class JpaPerformanceCacheService(
                     growthValue = snapshot.growthValue,
                     owes = snapshot.owes,
                     isUnpaid = snapshot.isUnpaid,
+                    isPaidInto = snapshot.isPaidInto,
+                    leftOutHeld = snapshot.leftOutHeld.joinToString(","),
                     charted = snapshot.charted,
                     measuredValue = snapshot.measuredValue,
-                    leftOut = snapshot.leftOut,
                     incomeApart = snapshot.incomeApart,
-                    assetIds = snapshot.assetIds.joinToString(","),
-                    cashIds = snapshot.cashIds.joinToString(","),
+                    assets = snapshot.assets,
                     unratedTransfers = snapshot.unratedTransfers.joinToString(",")
                 )
             }
@@ -156,12 +156,12 @@ class JpaPerformanceCacheService(
             growthValue = growthValue,
             owes = owes,
             isUnpaid = isUnpaid,
+            isPaidInto = isPaidInto,
+            leftOutHeld = leftOutHeld.toIds(),
             charted = charted,
             measuredValue = measuredValue,
-            leftOut = leftOut,
             incomeApart = incomeApart,
-            assetIds = assetIds.toIds(),
-            cashIds = cashIds.toIds(),
+            assets = assets,
             unratedTransfers = unratedTransfers.toIds()
         )
 }

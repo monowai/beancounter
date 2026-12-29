@@ -29,16 +29,18 @@ internal fun performanceService(
 ): PerformanceService {
     val boundary = TwrBoundary()
     return PerformanceService(
-        inputs =
-            PerformanceInputs(
-                trnService,
-                priceService,
-                TradeDayRates(fxRateService, tokenService),
-                tokenService,
-                boundary
+        valuer =
+            ChartValuer(
+                PerformanceInputs(
+                    trnService,
+                    priceService,
+                    TradeDayRates(fxRateService, tokenService),
+                    tokenService,
+                    boundary
+                ),
+                SnapshotReplayer(accumulator, boundary),
+                PerformanceSnapshotCache(cacheService)
             ),
-        replayer = SnapshotReplayer(accumulator, boundary),
-        snapshotCache = PerformanceSnapshotCache(cacheService),
         twrCalculator = twrCalculator,
         aggregateComposer = AggregatePerformanceComposer(IrrCalculator(minHoldingDays = 365, dateUtils = dateUtils)),
         dateUtils = dateUtils

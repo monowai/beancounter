@@ -190,13 +190,16 @@ class PerformanceFxRateTest {
         val data = performanceService.calculate(portfolio, 12).data
 
         assertThat(data.leftOut).containsExactly(LeftOut.of(fund, LeftOut.Reason.NO_COST))
-        // It is all there is, so nothing is known to have been paid in: that is not 0.
-        assertThat(data.series.map { it.netContributions }).isNotEmpty().containsOnlyNulls()
+        // It is all there is from then on, so nothing is known to have been paid in, nor earned: that is not 0.
         val together = performanceService.aggregate(listOf(portfolio), 12, USD).data.series
-        assertThat(together.flatMap { listOf(it.netContributions, it.lifetimeContributions) }).containsOnlyNulls()
-        // Nor what it earned.
-        assertThat(data.series.flatMap { listOf(it.cumulativeIncome, it.cumulativeDividends) }).containsOnlyNulls()
-        assertThat(together.flatMap { listOf(it.cumulativeIncome, it.cumulativeDividends) }).containsOnlyNulls()
+        val alone = data.series.associate { it.date to listOf(it.netContributions, it.cumulativeIncome) }
+        val both = together.associate { it.date to listOf(it.lifetimeContributions, it.cumulativeIncome) }
+        listOf(alone, both).forEach { chart ->
+            val (before, since) = chart.entries.partition { (day) -> day < today.minusMonths(3) }
+            assertThat(since.flatMap { it.value }).isNotEmpty().containsOnlyNulls()
+            // Before that there was nothing, which is known.
+            assertThat(before.flatMap { it.value }).isNotEmpty().allSatisfy { assertThat(it).isZero() }
+        }
         assertThat(data.series.last().growthOf1000).isNull()
     }
 
@@ -259,10 +262,11 @@ class PerformanceFxRateTest {
         assertThat(together.series.last().cumulativeDividends).isEqualByComparingTo("4")
         assertThat(together.series.last().cumulativeIncome).isEqualByComparingTo("4")
 
-        // Nothing it holds has all its income known.
+        // At its end nothing it holds has all its income known. At its start nothing was earned yet.
         val none = performanceService.aggregate(listOf(portfolio, second), 24, USD).data
         assertThat(none.incomeLeftOut.map { it.code }).containsExactlyInAnyOrder("FUND", "OTHER")
-        assertThat(none.series.map { it.cumulativeIncome }).containsOnlyNulls()
+        assertThat(none.series.last().cumulativeIncome).isNull()
+        assertThat(none.series.first().cumulativeIncome).isZero()
     }
 
     @Test

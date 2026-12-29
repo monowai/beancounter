@@ -1,9 +1,8 @@
 package com.beancounter.position.performance.cache
 
 import com.beancounter.common.contracts.IncomeApart
-import com.beancounter.common.model.LeftOut
-import com.beancounter.common.model.LeftOutConverter
 import com.beancounter.common.utils.KeyGenUtils
+import com.beancounter.position.performance.ChartedAsset
 import jakarta.persistence.Column
 import jakarta.persistence.Convert
 import jakarta.persistence.Entity
@@ -57,22 +56,22 @@ data class PerformanceSnapshotEntity(
     val owes: Boolean = false,
     @Column(name = "is_unpaid", nullable = false)
     val isUnpaid: Boolean = false,
+    @Column(name = "is_paid_into", nullable = false)
+    val isPaidInto: Boolean = false,
+    @Column(name = "left_out_held", nullable = false, columnDefinition = "TEXT")
+    val leftOutHeld: String = "",
     @Column(name = "charted", nullable = false)
     val charted: Boolean = true,
     @Column(name = "measured_value", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val measuredValue: BigDecimal? = null,
-    @Convert(converter = LeftOutConverter::class)
-    @Column(name = "left_out", nullable = false, columnDefinition = "TEXT")
-    val leftOut: List<LeftOut> = emptyList(),
     @Convert(converter = IncomeApartConverter::class)
     @Column(name = "income_apart", nullable = false, columnDefinition = "TEXT")
     val incomeApart: List<IncomeApart> = emptyList(),
     @Column(name = "also_left_out", nullable = false, length = 36)
     val alsoLeftOut: String = "",
-    @Column(name = "asset_ids", nullable = false, columnDefinition = "TEXT")
-    val assetIds: String = "",
-    @Column(name = "cash_ids", nullable = false, columnDefinition = "TEXT")
-    val cashIds: String = "",
+    @Convert(converter = ChartedAssetConverter::class)
+    @Column(name = "assets", nullable = false, columnDefinition = "TEXT")
+    val assets: List<ChartedAsset> = emptyList(),
     @Column(name = "unrated_transfers", nullable = false, columnDefinition = "TEXT")
     val unratedTransfers: String = "",
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the

@@ -4,6 +4,7 @@ import com.beancounter.common.contracts.AssetSearchResponse
 import com.beancounter.common.contracts.AssetSearchResult
 import com.beancounter.common.model.Asset
 import com.beancounter.common.telemetry.runBlockingTraced
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.markets.MarketService
 import com.beancounter.marketdata.markets.UsMarkets
@@ -25,12 +26,14 @@ import org.springframework.stereotype.Service
  * market's price provider, falling back to [ProviderSearchChain].
  */
 @Service
+@Suppress("LongParameterList") // Spring constructor injection
 class AssetSearchService(
     private val assetRepository: AssetRepository,
     private val figiAssetSearch: FigiAssetSearch,
     private val providerSearchChain: ProviderSearchChain,
     private val marketService: MarketService,
     private val systemUserService: SystemUserService,
+    private val assetAccessControl: AssetAccessControl,
     private val mdFactory: MdFactory
 ) {
     private val log = LoggerFactory.getLogger(AssetSearchService::class.java)
@@ -234,7 +237,7 @@ class AssetSearchService(
         keyword: String,
         market: String? = null
     ): List<AssetSearchResult> {
-        val assets = assetRepository.searchByCodeOrName(keyword)
+        val assets = assetRepository.searchByCodeOrName(keyword).filter(assetAccessControl::isPublicOrOwn)
         val scoped =
             if (market != null) {
                 assets.filter { it.marketCode.equals(market, ignoreCase = true) }

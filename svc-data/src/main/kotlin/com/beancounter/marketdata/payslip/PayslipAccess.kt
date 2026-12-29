@@ -1,58 +1,56 @@
 package com.beancounter.marketdata.payslip
 
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.assets.AssetFinder
-import com.beancounter.marketdata.portfolio.PortfolioAccessControl
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.PortfolioRepository
 import com.beancounter.marketdata.portfolio.WritablePortfolios
+import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 
 /**
- * Finds a payslip's legs and portfolio for the caller and checks a request. Reads need view
- * access to the portfolio (else 404); writes need [PortfolioAccessControl.canWrite] (else 403).
+ * Finds a payslip's legs and portfolio for the caller and checks a request. A payslip is its
+ * owner's alone: a share of the portfolio does not open it, and anyone else gets a 404.
  */
 @Service
 class PayslipAccess(
     private val trnRepository: TrnRepository,
+    private val portfolioRepository: PortfolioRepository,
     private val writablePortfolios: WritablePortfolios,
-    private val accessControl: PortfolioAccessControl,
     private val assetFinder: AssetFinder,
     private val payslipCalendar: PayslipCalendar,
-    private val portfolioService: PortfolioService
+    private val systemUserService: SystemUserService
 ) {
-    /** The caller's portfolios, inactive ones included: payslips are listed from these. */
-    fun viewablePortfolioIds(): List<String> = portfolioService.portfolios(includeInactive = true).map { it.id }
+    /** The caller's own portfolios, inactive ones included: payslips are listed from these. */
+    fun ownPortfolioIds(): List<String> = portfolioRepository.findByOwner(systemUserService.getOrThrow()).map { it.id }
 
-    /** Not found when there are no legs or the caller cannot view all of their portfolios. */
-    fun viewableLegs(key: PayslipKey): List<Trn> {
+    /** Not found when there are no legs or any sits in a portfolio that is not the caller's. */
+    fun ownLegs(key: PayslipKey): List<Trn> {
         val legs =
             trnRepository
                 .findByCallerRefProviderAndCallerRefBatch(PayslipLegs.PROVIDER, key.batch)
                 .filter { PayslipKey.of(it) == key }
-        if (legs.isEmpty() || !portfolios(legs).all(accessControl::canView)) {
+        if (legs.isEmpty() || !legs.all { isOwn(it.portfolio) }) {
             throw NotFoundException(NOT_FOUND)
         }
         return legs
     }
 
-    fun writableLegs(key: PayslipKey): List<Trn> {
-        val legs = viewableLegs(key)
-        if (!portfolios(legs).all(accessControl::canWrite)) {
-            throw ForbiddenException("You cannot change this payslip")
-        }
-        return legs
-    }
+    /** The portfolio a payslip is recorded in: not found unless it is the caller's. */
+    fun ownPortfolio(portfolioId: String): Portfolio =
+        portfolioRepository
+            .findById(portfolioId)
+            .filter(::isOwn)
+            .orElseThrow { NotFoundException("Portfolio not found: $portfolioId") }
 
-    /** Legs normally share one portfolio; a position move can split them. Checked once each. */
-    private fun portfolios(legs: List<Trn>): List<Portfolio> = legs.map { it.portfolio }.distinctBy { it.id }
+    private fun isOwn(portfolio: Portfolio) = portfolio.owner.id == systemUserService.getOrThrow().id
 
+    /** The portfolio a statement is read into, which a user with a full share may do for its owner. */
     fun writablePortfolio(portfolioId: String): Portfolio = writablePortfolios.find(portfolioId)
 
     /** Throws [BusinessException] (400) when the portfolio's owner already has a payslip for [payDate]. */

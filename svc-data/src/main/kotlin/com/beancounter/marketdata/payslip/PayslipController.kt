@@ -20,14 +20,13 @@ import java.time.LocalDate
 
 /**
  * Payslip history: each payslip is read, amended, settled and deleted as one unit, keyed by its
- * batch and pay date. The recurring schedule lives under /payslips/recurring.
+ * batch and pay date. Its owner alone reaches it: no share of the portfolio and no service token does.
+ * The recurring schedule lives under /payslips/recurring.
  */
 @RestController
 @RequestMapping("/payslips")
 @CrossOrigin
-@PreAuthorize(
-    "hasAnyAuthority('${AuthConstants.SCOPE_USER}', '${AuthConstants.SCOPE_SYSTEM}')"
-)
+@PreAuthorize("hasAuthority('${AuthConstants.SCOPE_USER}')")
 @Tag(name = "Payslips", description = "Monthly payslips recorded on the user's behalf")
 class PayslipController(
     private val payslipService: PayslipService,
@@ -57,7 +56,7 @@ class PayslipController(
     ): PayslipResponse = PayslipResponse(payslipService.create(request))
 
     @GetMapping(value = [PAYSLIP], produces = [MediaType.APPLICATION_JSON_VALUE])
-    @Operation(summary = "Get one payslip", description = "404 when there is none or the caller cannot view it.")
+    @Operation(summary = "Get one payslip", description = "404 when there is none or it is another user's.")
     fun find(
         @PathVariable batch: String,
         @PathVariable @DateTimeFormat(pattern = DateUtils.FORMAT) payDate: LocalDate

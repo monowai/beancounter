@@ -260,10 +260,11 @@ class WriteAccessTest {
                 listOf(
                     Write("/cash/statements/s", account("closingDate" to day.toString(), "closingBalance" to 1))
                 ),
-            "POST /payslips" to listOf(Write("/payslips", payslip())),
-            "PUT /payslips/{batch}/{payDate}" to listOf(Write(payslipPath, payslip(reader.own))),
-            "POST /payslips/{batch}/{payDate}/settle" to listOf(Write("$payslipPath/settle")),
-            "DELETE /payslips/{batch}/{payDate}" to listOf(Write(payslipPath)),
+            // A payslip is its owner's alone: no share finds it.
+            "POST /payslips" to listOf(Write("/payslips", payslip(), 404)),
+            "PUT /payslips/{batch}/{payDate}" to listOf(Write(payslipPath, payslip(reader.own), 404)),
+            "POST /payslips/{batch}/{payDate}/settle" to listOf(Write("$payslipPath/settle", refusal = 404)),
+            "DELETE /payslips/{batch}/{payDate}" to listOf(Write(payslipPath, refusal = 404)),
             // The next two are for the owner alone, and answer everyone else alike.
             "PUT /payslips/recurring" to
                 listOf(Write("/payslips/recurring", payslip() - "tradeDate" + ("dayOfMonth" to 5), 400)),

@@ -10,6 +10,7 @@ import com.beancounter.marketdata.trn.TrnRepository
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.time.LocalDate
 
 /**
  * Gives settled transactions the rates they were recorded without. Someone in a time zone ahead records a trade on
@@ -23,11 +24,17 @@ class MissingRatesService(
     private val trnChangeEffects: TrnChangeEffects,
     private val dateUtils: DateUtils
 ) {
-    /** Returns how many got their rates. One that has none yet stays as it is, for the next run. */
-    fun fill(): Int {
+    /** The transactions of the last days, whose rates can still come in. */
+    fun fillRecent(): Int = fill(dateUtils.date.minusDays(DateUtils.MAX_CARRIED_DAYS))
+
+    /**
+     * Looks at the transactions [from] a day on, or at all of them. Returns how many got their rates. One that has
+     * none yet stays as it is, for the next run.
+     */
+    fun fill(from: LocalDate = LocalDate.EPOCH): Int {
         val rated =
             trnRepository
-                .findWithoutRates(TrnStatus.SETTLED, TrnType.SPLIT, dateUtils.date)
+                .findWithoutRates(TrnStatus.SETTLED, TrnType.SPLIT, from, dateUtils.date)
                 .mapNotNull(::rated)
         rated
             .groupBy { it.trn.portfolio.id }

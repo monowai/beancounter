@@ -253,7 +253,10 @@ interface TrnRepository :
         tradeDate: LocalDate
     ): Collection<Trn>
 
-    /** Trns up to [tradeDate] that were recorded without one of their rates. One of type [unrated] needs none. */
+    /**
+     * Trns of the days [from] one [to] another that were recorded without one of their rates. One of type
+     * [unrated] needs none.
+     */
     @Query(
         "select t from Trn t " +
             "join fetch t.asset " +
@@ -263,14 +266,15 @@ interface TrnRepository :
             "left join fetch t.cashCurrency " +
             "where t.status = :status " +
             "and t.trnType <> :unrated " +
-            "and t.tradeDate <= :tradeDate " +
+            "and t.tradeDate between :from and :to " +
             "and (t.tradePortfolioRate = 0 or t.tradeBaseRate = 0 or t.tradeCashRate = 0) " +
             "order by t.tradeDate asc, t.createdAt asc"
     )
     fun findWithoutRates(
         status: TrnStatus,
         unrated: TrnType,
-        tradeDate: LocalDate
+        from: LocalDate,
+        to: LocalDate
     ): Collection<Trn>
 
     /**

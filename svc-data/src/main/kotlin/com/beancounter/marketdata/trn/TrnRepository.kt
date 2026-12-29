@@ -253,6 +253,26 @@ interface TrnRepository :
         tradeDate: LocalDate
     ): Collection<Trn>
 
+    /** Trns up to [tradeDate] that were recorded without one of their rates. One of type [unrated] needs none. */
+    @Query(
+        "select t from Trn t " +
+            "join fetch t.asset " +
+            "join fetch t.tradeCurrency " +
+            "join fetch t.portfolio " +
+            "left join fetch t.cashAsset " +
+            "left join fetch t.cashCurrency " +
+            "where t.status = :status " +
+            "and t.trnType <> :unrated " +
+            "and t.tradeDate <= :tradeDate " +
+            "and (t.tradePortfolioRate = 0 or t.tradeBaseRate = 0 or t.tradeCashRate = 0) " +
+            "order by t.tradeDate asc, t.createdAt asc"
+    )
+    fun findWithoutRates(
+        status: TrnStatus,
+        unrated: TrnType,
+        tradeDate: LocalDate
+    ): Collection<Trn>
+
     /**
      * Find transactions with a specific status for portfolios owned by the given user, bounded to
      * those whose tradeDate is on or before [asAt]. Used for the cross-portfolio proposed-review

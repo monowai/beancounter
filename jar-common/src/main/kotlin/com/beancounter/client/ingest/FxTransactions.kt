@@ -63,7 +63,10 @@ class FxTransactions(
         portfolio: Portfolio,
         tradeRates: TradeRates
     ) {
-        if (!tradeRates.needsRates(dateUtils.date)) return
+        if (!tradeRates.needsRates(dateUtils.date)) {
+            tradeRates.applyOwnCurrency(portfolio)
+            return
+        }
         val fxRequest = tradeRates.fxRequest(portfolio)
         val (data) = getRates(fxRequest)
         tradeRates.apply(data, fxRequest)

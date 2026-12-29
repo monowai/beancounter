@@ -176,9 +176,7 @@ class TrnSettlementService(
         }
         // Forward-dated trns ingest with no rate, so cashAmount was stored as zero.
         // Now that the rate is resolved, derive it before the cash legs are emitted.
-        if (needsCashAmount(trn)) {
-            trn.cashAmount = CashTrnServices.cashImpact(trn.trnType, trn.tradeAmount, trn.tradeCashRate)
-        }
+        trn.deriveCashAmount()
         // An event proposed before its broker could be told (svc-event knows none) takes the
         // portfolio's only broker for the asset when there is one, and that broker's cash
         // account. Done after the FX gate, so a trn left PROPOSED for retry is left untouched.
@@ -242,13 +240,6 @@ class TrnSettlementService(
             trnRepository.saveAll(siblings)
             log.info("Unsettle reverted {} auto-settled cash leg(s) to PROPOSED", siblings.size)
         }
-    }
-
-    /** A cash-impacting trn with a cash asset and a trade amount, but no cash amount yet. */
-    private fun needsCashAmount(trn: Trn): Boolean {
-        if (!TrnType.isCashImpacted(trn.trnType) || trn.cashAsset == null) return false
-        return trn.cashAmount.compareTo(BigDecimal.ZERO) == 0 &&
-            trn.tradeAmount.compareTo(BigDecimal.ZERO) != 0
     }
 }
 

@@ -25,6 +25,7 @@ internal fun Trn.signedAmountIn(portfolio: Portfolio): BigDecimal? = tradeAmount
  * via tradePortfolioRate.
  */
 internal fun Trn.cashLegIn(portfolio: Portfolio): BigDecimal? {
+    if (isCashUnknown) return null
     val cash = signed(cashAmount)
     val cashCode = (cashCurrency ?: tradeCurrency).code
     return when {
@@ -34,6 +35,13 @@ internal fun Trn.cashLegIn(portfolio: Portfolio): BigDecimal? {
         else -> tradeToPortfolio(cash.divide(tradeCashRate, MathContext.DECIMAL128), portfolio)
     }
 }
+
+/** Whether it settled in another currency at a rate that is not known: its cash amount is then stored as zero. */
+private val Trn.isCashUnknown: Boolean
+    get() =
+        TrnType.isCashImpacted(trnType) && cashAsset != null && cashAmount.signum() == 0 &&
+            tradeAmount.signum() != 0 && tradeCashRate.signum() == 0 &&
+            (cashCurrency ?: tradeCurrency).code != tradeCurrency.code
 
 /**
  * An external cash flow's amount in portfolio currency, signed money in positive and

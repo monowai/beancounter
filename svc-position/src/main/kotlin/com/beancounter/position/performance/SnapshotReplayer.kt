@@ -128,9 +128,16 @@ private class SnapshotReplay(
     /** Whether anything measured was below nothing since the snapshot before the one being taken. */
     private var owes = false
 
+    /** Whether money ever came in from outside, be it an amount that is not known. */
+    private var isPaidInto = false
+
+    /** Whether units are held that no money ever came in for. */
+    private val isUnpaid get() = !isPaidInto && boundary.held(positions).isNotEmpty()
+
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
         owes = boundary.held(positions).any { boundary.owes(positions, it.asset) }
         advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
+        val beganUnpaid = isUnpaid
         // Any entry can be on the day of another portfolio's flow, and what it gained or cost is after that.
         val valueBeforeFlow = if (remaining.firstOrNull()?.tradeDate == valDate) growthValueOn(valDate) else null
         flowOnDay = BigDecimal.ZERO
@@ -148,7 +155,8 @@ private class SnapshotReplay(
             valueBeforeFlow = valueBeforeFlow,
             growthValue = measuredValue ?: growthValueOn(valDate),
             measuredValue = measuredValue,
-            owes = owes
+            owes = owes,
+            isUnpaid = beganUnpaid || isUnpaid
         )
     }
 
@@ -166,6 +174,7 @@ private class SnapshotReplay(
             val trn = transactions[trnIndex]
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
+            isPaidInto = isPaidInto || amount == null || amount.signum() > 0
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
             // What an asset growth leaves out pays is money in from outside.

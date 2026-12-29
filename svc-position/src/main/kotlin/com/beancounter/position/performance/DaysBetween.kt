@@ -20,8 +20,9 @@ internal object DaysBetween {
         val starts = totals.starts()
         val start = totals.indexOfFirst { it.value != null }
         if (start < 0) return emptyList()
-        val lost = totals.drop(start).indexOfFirst { it.isNoStake }
-        val end = if (lost < 0) totals.size else start + lost
+        val staked = totals.indexOfFirst { (it.value?.signum() ?: 0) > 0 }
+        val isLost = { day: Int -> totals[day].isNoStake && totals[day - 1].value?.signum() != 0 }
+        val end = totals.indices.firstOrNull { staked in 0..<it && isLost(it) } ?: totals.size
         return (maxOf(start, 1) until end)
             .filter { it in starts || totals[it].owes || totals[it].isStandIn }
             .flatMap { daysWithin(totals[it - 1].date, totals[it].date) }
@@ -71,7 +72,7 @@ internal object DaysBetween {
         /** Whether [value] is that of an earlier day's prices. */
         val isStandIn = measured == null && value != null
 
-        /** Growth ends here, so no later day can change it. */
+        /** Growth ends here if there was a stake, so no later day can change it. */
         val isNoStake = value != null && (value.signum() < 0 || (value.signum() == 0 && onDay.any { it.holdsUnits }))
     }
 }

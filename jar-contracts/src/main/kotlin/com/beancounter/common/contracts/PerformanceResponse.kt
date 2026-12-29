@@ -14,7 +14,8 @@ data class PerformanceDataPoint(
     /**
      * Null on a day [marketValue] is, and from the first day growth cannot be measured: the portfolio is
      * worth less than nothing, holds units that add up to nothing, or was paid an amount that is not
-     * known. So is [cumulativeReturn].
+     * known. When that is how it begins, or begins again once everything was taken out, only until money
+     * comes in to start from. So is [cumulativeReturn].
      */
     @get:Money
     val growthOf1000: BigDecimal? = null,
@@ -57,7 +58,13 @@ data class PerformanceDataPoint(
     val holdsUnits: Boolean = false,
     /** [marketValue] without what [PerformanceData.leftOut] names. Kept from clients like [valueBeforeFlow]. */
     @JsonIgnore
-    val measuredValue: BigDecimal? = marketValue
+    val measuredValue: BigDecimal? = marketValue,
+    /**
+     * Whether units are held, or were when the day began, that no money ever came in from outside for. Kept
+     * from clients like [valueBeforeFlow].
+     */
+    @JsonIgnore
+    val isUnpaid: Boolean = false
 )
 
 data class PerformanceData(

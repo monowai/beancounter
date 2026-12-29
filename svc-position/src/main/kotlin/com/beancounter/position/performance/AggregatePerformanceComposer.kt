@@ -93,7 +93,8 @@ class AggregatePerformanceComposer(
                             beforeFlow = p.valueBeforeFlow,
                             flowOnDay = p.flowOnDay,
                             holdsUnits = p.holdsUnits,
-                            growthValue = p.growthValue
+                            growthValue = p.growthValue,
+                            isUnpaid = p.isUnpaid
                         )
                     }
             }
@@ -107,7 +108,8 @@ class AggregatePerformanceComposer(
             divs = onDay.map { it.divs }.sumKnown(),
             income = onDay.map { it.income }.sumKnown(),
             holdsUnits = onDay.any { it.holdsUnits },
-            growthValue = onDay.map { it.growthValue }.sumKnown()
+            growthValue = onDay.map { it.growthValue }.sumKnown(),
+            isUnpaid = onDay.any { it.isUnpaid } && onDay.none { it.holdsUnits && !it.isUnpaid }
         )
 
     /**
@@ -128,7 +130,8 @@ class AggregatePerformanceComposer(
                     flow = steps.map { it.flow }.sumKnown(),
                     valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
                     holdsUnits = total.holdsUnits,
-                    growthValue = total.growthValue
+                    growthValue = total.growthValue,
+                    isUnpaid = total.isUnpaid
                 )
             )
         }
@@ -230,7 +233,8 @@ class AggregatePerformanceComposer(
         val beforeFlow: BigDecimal?,
         val flowOnDay: BigDecimal?,
         val holdsUnits: Boolean,
-        val growthValue: BigDecimal?
+        val growthValue: BigDecimal?,
+        val isUnpaid: Boolean
     )
 
     private data class AggregateRow(
@@ -240,7 +244,8 @@ class AggregatePerformanceComposer(
         val divs: BigDecimal?,
         val income: BigDecimal?,
         val holdsUnits: Boolean,
-        val growthValue: BigDecimal?
+        val growthValue: BigDecimal?,
+        val isUnpaid: Boolean
     )
 
     private companion object {

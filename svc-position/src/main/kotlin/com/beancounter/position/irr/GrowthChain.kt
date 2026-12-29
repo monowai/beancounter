@@ -11,6 +11,7 @@ import java.math.MathContext
  * @param valueBeforeFlow what was held before the flow, at the day's prices. Null takes the flow to
  *   have cost nothing: it is then the value less the flow.
  * @param holdsUnits whether anything is held, cash included, whatever it adds up to
+ * @param isUnpaid whether units are held, or were when the day began, that no money ever came in for
  * @param growthValue [value], or what stands in for it on a day money moved: a holding without a price
  *   at its own last known one. Null when a holding never had one.
  */
@@ -19,7 +20,8 @@ internal class GrowthDay(
     val flow: BigDecimal?,
     val valueBeforeFlow: BigDecimal?,
     val holdsUnits: Boolean,
-    val growthValue: BigDecimal? = value
+    val growthValue: BigDecimal? = value,
+    val isUnpaid: Boolean = false
 )
 
 /**
@@ -31,7 +33,12 @@ internal class GrowthDay(
  * its [GrowthDay.growthValue]. Without that either, the money counts from the start of the gap: what
  * it met on its own day is not known. Growth cannot be linked across money whose amount is not known.
  *
- * Less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares bought from a
+ * While there is no stake, at the start or once all of it was taken out, growth waits: shares that are paid for
+ * days after they were bought are held against as much debt until then, and what they did in that time does not
+ * count. It goes on from what it was at the close of the first day that money comes in from outside and leaves
+ * something above nothing.
+ *
+ * With a stake, less than nothing is no stake to grow, and nor are holdings that add up to nothing: shares bought from a
  * cash account no deposit was recorded in. A stake that falls to nothing is lost, and stays lost.
  */
 internal class GrowthChain {
@@ -40,9 +47,17 @@ internal class GrowthChain {
     private var lastKnown: BigDecimal? = null
     private var flowsSince = BigDecimal.ZERO
 
+    /** Whether there is anything to grow, and otherwise whether growth waits for money to come in. */
+    private var hasStake = false
+    private var isWaiting = false
+
+    /** Whether money came in while it waited, on a day that has no value to start with. */
+    private var isPaidUnseen = false
+
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
         val value = day.measuredValue
+        if (waitsOn(day, value)) return startOrWait(day, value)
         // What came into an empty portfolio on a day without a price starts it anew on the first that has one.
         if (value == null && lastKnown?.signum() == 0) lastKnown = null
         if (lastKnown == null && value != null) day.startsFrom?.let(::startFrom)
@@ -53,7 +68,42 @@ internal class GrowthChain {
             flowsSince = flowsSince.add(flow)
         }
         value?.let { if (lastKnown == null) startFrom(it) else growTo(it) }
+        if (value?.signum() == 0 && !day.holdsUnits && !isLost) hasStake = false
         return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing(value) && !isLost) factor = null }
+    }
+
+    private fun waitsOn(
+        day: GrowthDay,
+        value: BigDecimal?
+    ): Boolean {
+        val isNoStake = value != null && (value.signum() < 0 || day.addsUpToNothing(value))
+        return !hasStake && day.flow != null && (isWaiting || day.isUnpaid || isNoStake || day.cameFromNothing(value))
+    }
+
+    /** Whether there is something now, or was before the day's money, that came into nothing without any. */
+    private fun GrowthDay.cameFromNothing(value: BigDecimal?): Boolean {
+        val wasEmpty = lastKnown?.signum() == 0 && flowsSince.signum() == 0
+        val isPaidIn = (flow?.signum() ?: 0) > 0
+        return wasEmpty &&
+            when {
+                valueBeforeFlow != null && valueBeforeFlow.signum() != 0 -> true
+                isPaidIn -> false
+                else -> value?.let { it.signum() != 0 } ?: holdsUnits
+            }
+    }
+
+    private fun startOrWait(
+        day: GrowthDay,
+        value: BigDecimal?
+    ): BigDecimal? {
+        lastKnown = null
+        flowsSince = BigDecimal.ZERO
+        val isPaid = isPaidUnseen || (day.flow?.signum() ?: 0) > 0
+        isPaidUnseen = isPaid && value == null
+        isWaiting = !isPaid || value == null || value.signum() <= 0
+        if (value == null || isWaiting) return null
+        startFrom(value)
+        return factor.takeIf { day.value != null }
     }
 
     private val GrowthDay.measuredValue get() = value ?: growthValue.takeIf { flow?.signum() != 0 }
@@ -109,6 +159,7 @@ internal class GrowthChain {
     private fun isPaidFor(value: BigDecimal) = value.signum() == 0 || flowsSince.signum() > 0
 
     private fun startFrom(value: BigDecimal) {
+        hasStake = hasStake || value.signum() > 0
         lastKnown = value
         flowsSince = BigDecimal.ZERO
     }

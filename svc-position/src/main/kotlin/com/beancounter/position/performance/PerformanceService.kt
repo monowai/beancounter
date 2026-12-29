@@ -217,7 +217,8 @@ class PerformanceService(
                         flowOnDay = snapshot.externalCashFlow,
                         holdsUnits = snapshot.holdsUnits,
                         growthValue = snapshot.growthValue,
-                        measuredValue = snapshot.measuredValue
+                        measuredValue = snapshot.measuredValue,
+                        isUnpaid = snapshot.isUnpaid
                     )
                 }
         return PerformanceResponse(

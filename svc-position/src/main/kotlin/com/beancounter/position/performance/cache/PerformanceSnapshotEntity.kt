@@ -53,6 +53,8 @@ data class PerformanceSnapshotEntity(
     val growthValue: BigDecimal? = null,
     @Column(name = "owes", nullable = false)
     val owes: Boolean = false,
+    @Column(name = "is_unpaid", nullable = false)
+    val isUnpaid: Boolean = false,
     @Column(name = "charted", nullable = false)
     val charted: Boolean = true,
     @Column(name = "measured_value", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)

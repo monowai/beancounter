@@ -22,7 +22,9 @@ data class ValuationSnapshot(
     val externalCashFlow: BigDecimal? = BigDecimal.ZERO,
     val holdsUnits: Boolean = false,
     val valueBeforeFlow: BigDecimal? = null,
-    val growthValue: BigDecimal? = marketValue
+    val growthValue: BigDecimal? = marketValue,
+    /** See [GrowthDay.isUnpaid]. */
+    val isUnpaid: Boolean = false
 )
 
 /**
@@ -68,7 +70,14 @@ class TwrCalculator {
         val chain = GrowthChain()
         return snapshots.map {
             chain.next(
-                GrowthDay(it.marketValue, it.externalCashFlow, it.valueBeforeFlow, it.holdsUnits, it.growthValue)
+                GrowthDay(
+                    value = it.marketValue,
+                    flow = it.externalCashFlow,
+                    valueBeforeFlow = it.valueBeforeFlow,
+                    holdsUnits = it.holdsUnits,
+                    growthValue = it.growthValue,
+                    isUnpaid = it.isUnpaid
+                )
             )
         }
     }

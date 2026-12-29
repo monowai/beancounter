@@ -37,3 +37,6 @@ ALTER TABLE performance_snapshot ADD COLUMN cumulative_income DECIMAL(38, 12);
 
 -- What the series is about, on its last day alone: tells which portfolios hold what another leaves out.
 ALTER TABLE performance_snapshot ADD COLUMN asset_ids TEXT NOT NULL DEFAULT '';
+
+-- Growth waits while units are held that no money ever came in for.
+ALTER TABLE performance_snapshot ADD COLUMN is_unpaid BOOLEAN NOT NULL DEFAULT FALSE;

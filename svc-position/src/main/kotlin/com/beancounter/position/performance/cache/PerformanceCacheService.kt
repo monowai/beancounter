@@ -32,11 +32,21 @@ data class CachedSnapshot(
      */
     val assetIds: Set<String> = emptySet(),
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.cumulativeIncome]. */
-    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO
+    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.isUnpaid]. */
+    val isUnpaid: Boolean = false
 ) {
     /** What growth is worked out from. */
     fun toValuation() =
-        ValuationSnapshot(valuationDate, measuredValue, externalCashFlow, holdsUnits, valueBeforeFlow, growthValue)
+        ValuationSnapshot(
+            date = valuationDate,
+            marketValue = measuredValue,
+            externalCashFlow = externalCashFlow,
+            holdsUnits = holdsUnits,
+            valueBeforeFlow = valueBeforeFlow,
+            growthValue = growthValue,
+            isUnpaid = isUnpaid
+        )
 }
 
 /**

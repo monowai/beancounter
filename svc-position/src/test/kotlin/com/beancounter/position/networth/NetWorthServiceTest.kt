@@ -258,6 +258,23 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should subtract an overdrawn account that is kept outside the portfolios`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "37000")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "37000"), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(
+            listOf(
+                config("owing", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("-500"))),
+                config("saving", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("200")))
+            )
+        )
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(result.standaloneCompositeValue).isEqualByComparingTo("-300")
+        assertThat(result.totalValue).isEqualByComparingTo("36700")
+    }
+
+    @Test
     fun `should not add composite balances whose parent asset is held`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "276000")
         val cpfAsset =

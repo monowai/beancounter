@@ -213,7 +213,7 @@ class NetWorthService(
                     if (reserveBalance.signum() > 0) {
                         reserve.merge(currency, reserveBalance, BigDecimal::add)
                     }
-                    if (nonReserveBalance.signum() > 0 && config.assetId !in heldAssetIds) {
+                    if (nonReserveBalance.signum() != 0 && config.assetId !in heldAssetIds) {
                         standalone += StandaloneAccount(config.assetId, currency, nonReserveBalance)
                     }
                 }

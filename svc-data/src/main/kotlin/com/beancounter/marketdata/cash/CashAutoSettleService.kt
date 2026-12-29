@@ -1,6 +1,5 @@
 package com.beancounter.marketdata.cash
 
-import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
@@ -78,7 +77,7 @@ class CashAutoSettleService(
     private val dateUtils: DateUtils = DateUtils()
 ) {
     private val log = LoggerFactory.getLogger(CashAutoSettleService::class.java)
-    private val cashLegDates = CashLegDates(trnRepository)
+    private val cashLegDates = CashLegDates(trnRepository, trnInputMapper.fxTransactions)
 
     /** [before] is the trade as it was before this write, or null for a new one; see [TradeCashLegs]. */
     fun emitCompensatingTransfer(
@@ -200,15 +199,12 @@ class CashAutoSettleService(
             )
     )
 
+    /** The trade is not refused because the day its cash moves has no rate: only that money is then not known. */
     private fun convertLeg(
         trade: Trn,
         portfolio: Portfolio,
         input: TrnInput
-    ): Trn =
-        trnInputMapper
-            .convert(portfolio, TrnRequest(portfolio.id, listOf(input)))
-            .single()
-            .apply { settlesTrnId = trade.id }
+    ): Trn = trnInputMapper.map(portfolio, input, isRateRequired = false).apply { settlesTrnId = trade.id }
 
     /** True when a trn of [trnType] moves cash to or from a funding portfolio. */
     fun autoSettles(trnType: TrnType): Boolean = trnType in triggerTypes

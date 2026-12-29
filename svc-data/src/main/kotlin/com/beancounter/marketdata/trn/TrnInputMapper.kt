@@ -49,15 +49,21 @@ class TrnInputMapper(
             )
         }
 
+    /**
+     * [trnInput] as a trn of [portfolio]. Without [isRateRequired] one that its day has no rate for is not
+     * refused: what it comes to in another currency is then not known.
+     */
     fun map(
         portfolio: Portfolio,
         trnInput: TrnInput,
-        existing: Trn? = null
+        existing: Trn? = null,
+        isRateRequired: Boolean = true
     ): Trn {
-        fxTransactions.setRates(
-            portfolio,
-            trnInput
-        )
+        if (isRateRequired) {
+            fxTransactions.setRates(portfolio, trnInput)
+        } else {
+            fxTransactions.setKnownRates(portfolio, trnInput)
+        }
 
         val broker = getBroker(trnInput, existing)
         val asset = getAsset(trnInput, existing)

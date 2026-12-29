@@ -82,15 +82,17 @@ internal abstract class TradeRates {
 
     /**
      * Resolves all three rates before assigning any, so a missing rate throws without
-     * leaving a managed Trn partially mutated in the JPA persistence context.
+     * leaving a managed Trn partially mutated in the JPA persistence context. Unless each
+     * [isRequired]: a missing one then stays unset, which is a rate that is not known.
      */
     fun apply(
         rates: FxPairResults,
-        fxRequest: FxRequest
+        fxRequest: FxRequest,
+        isRequired: Boolean = true
     ) {
-        val pf = resolve(fxRequest.tradePf, portfolioRate, rates)
-        val base = resolve(fxRequest.tradeBase, baseRate, rates)
-        val cash = resolve(fxRequest.tradeCash, cashRate, rates)
+        val pf = resolve(fxRequest.tradePf, portfolioRate, rates, isRequired)
+        val base = resolve(fxRequest.tradeBase, baseRate, rates, isRequired)
+        val cash = resolve(fxRequest.tradeCash, cashRate, rates, isRequired)
         portfolioRate = pf
         baseRate = base
         cashRate = cash
@@ -99,14 +101,15 @@ internal abstract class TradeRates {
     private fun resolve(
         pair: IsoCurrencyPair?,
         current: BigDecimal,
-        rates: FxPairResults
-    ): BigDecimal {
-        if (pair != null && numberUtils.isUnset(current)) {
-            return rates.rates[pair]?.rate
-                ?: throw BusinessException("Missing FX rate for $pair")
+        rates: FxPairResults,
+        isRequired: Boolean
+    ): BigDecimal =
+        when {
+            !numberUtils.isUnset(current) -> current
+            pair == null -> BigDecimal.ONE
+            !isRequired -> rates.rates[pair]?.rate ?: BigDecimal.ZERO
+            else -> rates.rates[pair]?.rate ?: throw BusinessException("Missing FX rate for $pair")
         }
-        return if (numberUtils.isUnset(current)) BigDecimal.ONE else current
-    }
 }
 
 internal class TrnInputRates(

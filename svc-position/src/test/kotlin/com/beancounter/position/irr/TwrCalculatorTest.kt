@@ -266,6 +266,24 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should start at the close of the first day whose value is known, never at an older price`() {
+        // Money moves on a day without a price, when what is held had one before; the next day has its own.
+        val unpriced =
+            ValuationSnapshot(
+                LocalDate.of(2024, 1, 2),
+                null,
+                BigDecimal("100"),
+                holdsUnits = true,
+                valueBeforeFlow = BigDecimal("500"),
+                growthValue = BigDecimal("600")
+            )
+        val known = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("660"), holdsUnits = true)
+        val later = ValuationSnapshot(LocalDate.of(2024, 1, 4), BigDecimal("726"), holdsUnits = true)
+
+        assertThat(growth(listOf(unpriced, known, later))).containsExactly(null, 1000.0, 1100.0)
+    }
+
+    @Test
     fun `should wait for money on a day without a price as on any other`() {
         // Shares bought with borrowed money: 0 before, 150 above the debt later, and then 100 comes in.
         val held =

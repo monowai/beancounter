@@ -27,8 +27,8 @@ internal class GrowthDay(
 private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?.signum() == 0
 
 /**
- * Links the growth of one valued day to the next, starting at 1 with the first value that is known: what was
- * held before the money that moved that day, or else the day's own.
+ * Links the growth of one valued day to the next, starting at 1 on the first day whose value is known: with what was
+ * held before the money that moved that day, or else the day's own close.
  *
  * A day whose value is not known has no growth to show, and growth runs from the known day before it to
  * the known day after. A day money moved on must be valued all the same (GIPS 2.A.23), so it is taken at
@@ -60,9 +60,9 @@ internal class GrowthChain {
     fun next(day: GrowthDay): BigDecimal? {
         val value = day.measuredValue
         if (waitsOn(day, value)) return startOrWait(day, value)
+        if (lastKnown == null && day.value != null) day.startsFrom?.let(::startFrom)
         // What came into an empty portfolio on a day without a price starts it anew on the first that has one.
         if (value == null && lastKnown?.signum() == 0) lastKnown = null
-        if (lastKnown == null && value != null) day.startsFrom?.let(::startFrom)
         if (!isMeasurable(day, value) || day.flow == null) factor = null
         grow(day, value)
         if (value?.signum() == 0 && !day.holdsUnits && !isLost) hasStake = false
@@ -115,7 +115,9 @@ internal class GrowthChain {
         return factor.takeIf { day.value != null }
     }
 
-    private val GrowthDay.measuredValue get() = value ?: growthValue.takeIf { flow?.signum() != 0 }
+    /** An older price stands in on a day that money moved, but nothing starts with one. */
+    private val GrowthDay.measuredValue: BigDecimal?
+        get() = value ?: growthValue.takeIf { flow?.signum() != 0 && (lastKnown?.signum() ?: 0) != 0 }
 
     /** What was held before the day's money, or that there was nothing. Without either the day's close is the start. */
     private val GrowthDay.startsFrom get() = valueBeforeFlow?.takeIf { flow?.signum() != 0 || it.signum() == 0 }

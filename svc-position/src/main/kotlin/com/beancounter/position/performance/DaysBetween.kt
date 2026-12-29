@@ -18,7 +18,7 @@ internal object DaysBetween {
     fun toLookInto(perPortfolio: List<List<CachedSnapshot>>): List<LocalDate> {
         val totals = totalsOf(perPortfolio)
         val starts = totals.starts()
-        val start = totals.indexOfFirst { it.value != null }
+        val start = totals.indexOfFirst { it.measured != null }
         if (start < 0) return emptyList()
         val staked = totals.indexOfFirst { (it.value?.signum() ?: 0) > 0 }
         val isLost = { day: Int -> totals[day].isNoStake && totals[day - 1].value?.signum() != 0 }
@@ -36,8 +36,8 @@ internal object DaysBetween {
         var hadValue = false
         return indices
             .filter { day ->
-                val isStart = !hadValue && this[day].value != null && this.getOrNull(day - 1)?.value == null
-                this[day].value?.let { hadValue = it.signum() != 0 }
+                val isStart = !hadValue && this[day].measured != null && getOrNull(day - 1)?.measured == null
+                this[day].value?.takeIf { hadValue || this[day].measured != null }?.let { hadValue = it.signum() != 0 }
                 isStart
             }.toSet()
     }
@@ -62,7 +62,7 @@ internal object DaysBetween {
         val date: LocalDate = onDay.first().valuationDate
         val owes = onDay.any { it.owes }
 
-        private val measured = onDay.map { it.measuredValue }.sumKnown()
+        val measured = onDay.map { it.measuredValue }.sumKnown()
 
         /** What growth takes the day at: a day money moved on has to be valued. */
         val value: BigDecimal? =

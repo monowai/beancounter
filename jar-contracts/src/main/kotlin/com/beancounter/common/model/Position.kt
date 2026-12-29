@@ -1,6 +1,7 @@
 package com.beancounter.common.model
 
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.convertedAt
 import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
@@ -115,6 +116,14 @@ class Position(
     /** Whether it earned or cost anything that was not taken back, before any units of it were recorded. */
     @JsonIgnore
     var hasUnstatedPast: Boolean = false
+
+    /** Whether its price is too old to say what it gained on the day valued; see [DateUtils.MAX_CARRIED_DAYS]. */
+    @JsonIgnore
+    var isPriceOld: Boolean = false
+
+    /** Whether totals leave it out of the change on the day, and name it. */
+    @get:JsonIgnore
+    val isChangeLeftOut: Boolean get() = restatedOnDay || isPriceOld
 
     /** The last day money was paid in or out since a balance was last stated, or since the holding was opened. */
     @JsonIgnore

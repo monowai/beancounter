@@ -10,6 +10,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
@@ -29,6 +30,17 @@ private fun MarketData.changeOnDay(): BigDecimal? =
         else -> null
     }
 
+/** The price of a private asset is of the day its owner last valued it, however long ago. */
+private val MarketData.isPrivate get() = asset.market.code == TwrBoundary.PRIVATE_MARKET
+
+/** Whether the price is from too long before [asAt] to be the price of that day. */
+private fun MarketData.isTooOldFor(asAt: LocalDate) =
+    !isPrivate && priceDate < asAt.minusDays(DateUtils.MAX_CARRIED_DAYS)
+
+/** The price before this one, as far as it says anything of [asAt]. */
+private fun MarketData.previousPriceFor(asAt: LocalDate): BigDecimal? =
+    changeOnDay()?.takeUnless { isTooOldFor(asAt) }?.let { close.subtract(it) }
+
 /**
  * What [position] gained on the day of this price. Units dealt in since are measured from the price paid
  * or to the price they fetched, those moved in from this one, and those moved out or held before from the
@@ -38,12 +50,10 @@ private fun MarketData.gainOnDay(
     position: Position,
     asAt: LocalDate
 ): BigDecimal? {
-    // The price of a private asset is of the day its owner last valued it, however long ago.
-    val deals = position.dealsSince(if (asset.market.code == TwrBoundary.PRIVATE_MARKET) asAt else priceDate)
+    val deals = position.dealsSince(if (isPrivate) asAt else priceDate)
     val held = position.quantityValues.getTotal()
     val before = held.subtract(deals.sumOf { it.units })
-    val valueBefore =
-        if (before.signum() == 0) BigDecimal.ZERO else changeOnDay()?.let { close.subtract(it).multiply(before) }
+    val valueBefore = if (before.signum() == 0) BigDecimal.ZERO else previousPriceFor(asAt)?.multiply(before)
     return close.multiply(held) minusKnown valueBefore minusKnown deals.map(::paidFor).sumKnown()
 }
 
@@ -109,7 +119,9 @@ class MarketValue(
         }
         positions.valueMovedUnits(marketData, rate(tradeCurrency, positions.portfolio.currency, rates))
         if (!isCash) {
-            keepGainOnDay(positions, position, marketData.gainOnDay(position, asAt), rates)
+            val gainOnDay = marketData.gainOnDay(position, asAt)
+            position.isPriceOld = gainOnDay == null && marketData.isTooOldFor(asAt)
+            keepGainOnDay(positions, position, gainOnDay, rates)
         }
 
         return position

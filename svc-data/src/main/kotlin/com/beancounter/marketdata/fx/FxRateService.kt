@@ -198,7 +198,7 @@ class FxRateService(
                 // plus a small lookback so nearest-prior fallback (weekends, holidays)
                 // can resolve. Avoids the 10y all-rates load that OOM'd bc-data on the
                 // wealth-performance "ALL" chart (DATA-45, 2026-05-18).
-                val minDate = requestedDates.min().minusDays(MAX_RATE_AGE_DAYS)
+                val minDate = requestedDates.min().minusDays(DateUtils.MAX_CARRIED_DAYS)
                 val maxDate = requestedDates.max()
                 minDate to maxDate
             } else {
@@ -272,16 +272,10 @@ class FxRateService(
 }
 
 /**
- * The longest that a rate stands for the days after its own: it covers any run of weekends and bank holidays
- * in developed markets.
- */
-private const val MAX_RATE_AGE_DAYS = 10L
-
-/**
  * Those of these rates that are of [date], or near enough before it. An older one is no rate at all: a missing
  * rate is never replaced by another. The base currency's rate to itself has no age: it is always 1.
  */
 private fun List<FxRate>.usableOn(date: LocalDate): List<FxRate> =
-    filter { it.isOfBase || it.date >= date.minusDays(MAX_RATE_AGE_DAYS) }
+    filter { it.isOfBase || it.date >= date.minusDays(DateUtils.MAX_CARRIED_DAYS) }
 
 private val FxRate.isOfBase get() = from.code == to.code

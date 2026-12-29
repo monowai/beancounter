@@ -68,14 +68,14 @@ fun KnownPart<Position>.withKnownCost(view: Position.In): KnownPart<Position> =
         )
     }
 
-/** Those that count but for one whose balance was stated on the day: how much of its change was gained is not known. */
+/** Those that count but for one whose change on the day is not known; see [Position.isChangeLeftOut]. */
 fun KnownPart<Position>.withKnownChange(view: Position.In): KnownPart<Position> =
-    if (counted.none { it.restatedOnDay }) {
+    if (counted.none { it.isChangeLeftOut }) {
         this
     } else {
         KnownPart(
             parts = counted,
-            value = { holding -> holding.getMoneyValues(view).marketValue.takeUnless { holding.restatedOnDay } },
+            value = { holding -> holding.getMoneyValues(view).marketValue.takeUnless { holding.isChangeLeftOut } },
             leftOut = { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) },
             isHeld = { it.isHeldIn(view) }
         )

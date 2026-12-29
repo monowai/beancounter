@@ -286,6 +286,28 @@ class UnknownFiguresTest {
     }
 
     @Test
+    fun `should leave out of the change on the day a holding whose price is more than ten days old, and name it`() {
+        val valuedDaysAgo = { days: Long ->
+            valued(
+                priceOfPriced,
+                TestHelpers
+                    .createTestMarketData(missing, BigDecimal("90"), LocalDate.now().minusDays(days))
+                    .also { it.previousClose = BigDecimal("80") }
+            ).totals.getValue(Position.In.PORTFOLIO)
+        }
+
+        val recent = valuedDaysAgo(10)
+        assertThat(recent.gainOnDay).isEqualByComparingTo("150")
+        assertThat(recent.leftOut).isEmpty()
+        val old = valuedDaysAgo(11)
+        assertThat(old.marketValue).isEqualByComparingTo("1650")
+        assertThat(old.gainOnDay).isEqualByComparingTo("100")
+        assertThat(old.gainOnDayValue).isEqualByComparingTo("1200")
+        assertThat(old.leftOut.map { it.assetId to it.reason })
+            .containsExactly(missing.id to LeftOut.Reason.NO_COST)
+    }
+
+    @Test
     fun `should count no change on day for what has no market, as its value stands until stated again`() {
         val house = TestHelpers.createTestAsset("HOUSE", "PRIVATE")
         val valued =

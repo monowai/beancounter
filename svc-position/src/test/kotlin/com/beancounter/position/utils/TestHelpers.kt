@@ -104,7 +104,7 @@ object TestHelpers {
     fun createTestMarketData(
         asset: Asset = createTestAsset(),
         price: BigDecimal = BigDecimal(TEST_PRICE),
-        priceDate: LocalDate = LocalDate.parse(TEST_TRADE_DATE)
+        priceDate: LocalDate = LocalDate.now()
     ): MarketData =
         MarketData(
             asset = asset,

@@ -50,6 +50,12 @@ class DateUtils(
         const val TODAY = "today"
         const val FORMAT = "yyyy-MM-dd"
 
+        /**
+         * The longest that a price or a rate stands for the days after its own: it covers any run of weekends
+         * and bank holidays in developed markets.
+         */
+        const val MAX_CARRIED_DAYS = 10L
+
         /** The zone furthest ahead of UTC: the first to reach each date. */
         val EARLIEST_ZONE: ZoneOffset = ZoneOffset.ofHours(14)
 

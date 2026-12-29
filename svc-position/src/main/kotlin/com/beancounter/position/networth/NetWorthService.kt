@@ -133,7 +133,7 @@ class NetWorthService(
             portfolioCount = portfolios.size,
             classificationBreakdown = classificationBreakdown(positions),
             portfolios = portfolios.map { row(it, positions, rates[it.base.code], totalValue) },
-            leftOut = (withoutValue + positions.positions.values.restatedOnDay()).merged()
+            leftOut = (withoutValue + positions.positions.values.withoutChange()).merged()
         )
     }
 
@@ -313,7 +313,7 @@ class NetWorthService(
         val isWhole = !part.leftOut.leavesOutDebt()
         // The change was stored with the value it was measured on, unless that valuation is an older one.
         val gainOnDayValue =
-            ((portfolio.gainOnDayValue convertedAt rate) ?: part.withoutRestated())
+            ((portfolio.gainOnDayValue convertedAt rate) ?: part.withKnownChange())
                 .takeIf { isWhole }
                 ?.let(::money)
         return NetWorthPortfolio(
@@ -326,7 +326,7 @@ class NetWorthService(
             gainOnDay = gainOnDay,
             gainOnDayPercent = bothKnown(gainOnDay, gainOnDayValue, ::changePercent),
             gainOnDayValue = gainOnDayValue,
-            leftOut = (part.leftOut + positions.heldBy(portfolio).restatedOnDay()).merged()
+            leftOut = (part.leftOut + positions.heldBy(portfolio).withoutChange()).merged()
         )
     }
 
@@ -375,8 +375,8 @@ private class StandaloneAccount(
 )
 
 /** Holdings whose change on the day is not known, nor what of it was paid in: only their value is counted. */
-private fun Iterable<Position>.restatedOnDay(): List<LeftOut> =
-    filter { it.restatedOnDay }.map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+private fun Iterable<Position>.withoutChange(): List<LeftOut> =
+    filter { it.isChangeLeftOut }.map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
 
 private fun Positions.heldBy(portfolio: Portfolio): List<Position> =
     positions.values.filter { holding -> holding.portfolioBreakdown.any { it.portfolioId == portfolio.id } }
@@ -398,8 +398,8 @@ private fun Position.unitsIn(portfolio: Portfolio): List<BigDecimal> =
     portfolioBreakdown.filter { it.portfolioId == portfolio.id }.map { it.quantity }
 
 /** What the parts are worth whose change on the day is known. Null when there are only others. */
-private fun KnownPart<Pair<Position, BigDecimal?>>.withoutRestated(): BigDecimal? {
-    val changed = counted.filterNot { (holding, _) -> holding.restatedOnDay }
+private fun KnownPart<Pair<Position, BigDecimal?>>.withKnownChange(): BigDecimal? {
+    val changed = counted.filterNot { (holding, _) -> holding.isChangeLeftOut }
     return if (changed.isEmpty()) total.takeIf { counted.isEmpty() } else changed.map { it.second }.sumKnown()
 }
 

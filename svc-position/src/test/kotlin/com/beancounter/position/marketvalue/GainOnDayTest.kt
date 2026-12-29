@@ -16,6 +16,7 @@ import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
+import com.beancounter.position.accumulation.SplitBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -29,7 +30,7 @@ class GainOnDayTest {
     private val portfolio = Portfolio("P", currency = SGD, base = USD)
     private val asset = Asset("AAA", id = "AAA", market = Market("US", currencyId = "USD"))
     private val accumulator =
-        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ReduceBehaviour())))
+        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ReduceBehaviour(), SplitBehaviour())))
     private val rates = mapOf(IsoCurrencyPair("USD", "SGD") to FxRate(USD, SGD, BigDecimal("1.5"), today))
 
     @Test
@@ -77,6 +78,27 @@ class GainOnDayTest {
         assertThat(gain(deal("4", "460", today), price = friday)).isEqualByComparingTo("-20")
     }
 
+    @Test
+    fun `should not know the change of a price from more than ten days before`() {
+        val held = deal("10", "900", today.minusDays(40))
+        val price = { days: Long ->
+            MarketData(asset, today.minusDays(days), close = BigDecimal("110"), previousClose = BigDecimal("100"))
+        }
+
+        assertThat(gain(held, price = price(10))).isEqualByComparingTo("100")
+        assertThat(gain(held, price = price(11))).isNull()
+        assertThat(gain(held, deal("10", "1130", today, TrnType.SELL), price = price(11))).isNull()
+    }
+
+    @Test
+    fun `should know the change of a private asset whenever it was last valued`() {
+        val home = Asset("HOME", id = "HOME", market = Market("PRIVATE", currencyId = "USD"))
+        val valued = MarketData(home, today.minusDays(400), close = BigDecimal("110"))
+        val bought = deal("10", "900", today.minusDays(500)).copy(asset = home)
+
+        assertThat(gain(bought, price = valued)).isEqualByComparingTo("0")
+    }
+
     private fun gain(
         vararg deals: Trn,
         view: Position.In = Position.In.TRADE,
@@ -86,7 +108,7 @@ class GainOnDayTest {
     ): BigDecimal? {
         val positions = Positions(portfolio)
         deals.forEach { accumulator.accumulate(it, positions) }
-        return MarketValue(Gains()).value(positions, price, rates).getMoneyValues(view).gainOnDay
+        return MarketValue(Gains()).value(positions, price, rates, today).getMoneyValues(view).gainOnDay
     }
 
     private fun deal(

@@ -11,6 +11,7 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.utils.KeyGenUtils
 import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
+import com.beancounter.marketdata.assets.enrichment.PrivateMarketEnricher
 import com.beancounter.marketdata.markets.MarketService
 import com.beancounter.marketdata.price.MarketDataService
 import jakarta.transaction.Transactional
@@ -203,16 +204,33 @@ class AssetService(
                 // saveAndFlush — see findOrCreate above for rationale.
                 assetRepository.saveAndFlush(asset)
             } catch (_: DataIntegrityViolationException) {
-                // Race condition: another request created this asset concurrently
-                // Use new transaction as current one is marked for rollback
-                log.debug("Asset {} already exists, fetching existing", assetInput.code)
-                newTxTemplate.execute {
-                    assetFinder.findLocally(assetInput)
-                } ?: throw BusinessException("Unable to resolve asset ${assetInput.code}")
+                existing(asset, assetInput)
             }
         } else {
             foundAsset
         }
+    }
+
+    /**
+     * The asset that has the code of [asset], which could not be saved. For a market's asset another request
+     * created it meanwhile. A private asset the caller makes, naming no owner, is refused instead: the code is
+     * that of another they have.
+     */
+    private fun existing(
+        asset: Asset,
+        assetInput: AssetInput
+    ): Asset {
+        // Use new transaction as current one is marked for rollback
+        val existing =
+            newTxTemplate.execute {
+                assetRepository.findByMarketCodeAndCode(asset.marketCode, asset.code).orElse(null)
+            } ?: throw BusinessException("Unable to resolve asset ${assetInput.code}")
+        if (asset.marketCode == PrivateMarketEnricher.ID && assetInput.owner.isBlank()) {
+            throw DataIntegrityViolationException(
+                "You already have an asset with the code ${assetInput.code.uppercase()}. Use another name or code."
+            )
+        }
+        return existing
     }
 
     companion object {

@@ -12,6 +12,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.BcJson
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.irr.VALUED_ON
 import com.beancounter.position.irr.valued
@@ -273,10 +274,36 @@ class RestatedBalanceTest {
     }
 
     @Test
-    fun `should count as the day's change what a balance stated that day gained beyond recorded money`() {
+    fun `should not know the day's change of a balance stated that day, whatever was recorded before`() {
+        val paidIn = trn(TrnType.ADD, "20000", 3)
         val today = trn(TrnType.BALANCE, "125000", 0).copy(tradeDate = VALUED_ON)
-        val valued = valuedWith(stated("100000", 0), trn(TrnType.ADD, "20000", 3), today)
+        val boughtToday = trn(TrnType.BUY, "1000", 0, shares, "10").copy(tradeDate = VALUED_ON)
 
-        assertThat(valued.pension.gainOnDay).isEqualByComparingTo("5000")
+        val valued = valuedWith(stated("100000", 0), paidIn, boughtToday, today)
+
+        assertThat(valued.pension.gainOnDay).isNull()
+        assertThat(valued.pension.totalGain).isEqualByComparingTo("5000")
+        assertThat(valued.total.gainOnDay).isEqualByComparingTo("200")
+        assertThat(valued.total.leftOut.map { it.code }).containsExactly("PENSION")
     }
+
+    @Test
+    fun `should say which balance was stated again on the day`() {
+        val opened = stated("100000", 0)
+        val today = { amount: String -> trn(TrnType.BALANCE, amount, 0).copy(tradeDate = VALUED_ON) }
+
+        assertThat(valuedWith(opened, today("125000")).isPensionRestated()).isTrue()
+        assertThat(valuedWith(opened, trn(TrnType.ADD, "20000", 3), today("125000")).isPensionRestated()).isTrue()
+        assertThat(valuedWith(opened, today("100000")).isPensionRestated()).isFalse()
+        assertThat(valuedWith(today("100000")).isPensionRestated()).isFalse()
+        assertThat(valuedWith(opened, stated("125000", 3)).isPensionRestated()).isFalse()
+    }
+
+    /** As the response says it. */
+    private fun Positions.isPensionRestated(): Boolean =
+        BcJson.objectMapper
+            .readTree(
+                BcJson.objectMapper.writeValueAsString(getOrThrow(this@RestatedBalanceTest.pension))
+            )["restatedOnDay"]
+            .asBoolean()
 }

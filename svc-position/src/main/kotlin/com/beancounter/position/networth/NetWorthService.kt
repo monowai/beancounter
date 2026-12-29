@@ -363,7 +363,7 @@ private class StandaloneAccount(
 
 /** Holdings whose change on the day is not known, nor what of it was paid in: only their value is counted. */
 private fun Iterable<Position>.restatedOnDay(): List<LeftOut> =
-    filter { it.isRestatedOnDay }.map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+    filter { it.restatedOnDay }.map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
 
 private fun Positions.heldBy(portfolio: Portfolio): List<Position> =
     positions.values.filter { holding -> holding.portfolioBreakdown.any { it.portfolioId == portfolio.id } }

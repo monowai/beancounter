@@ -103,9 +103,12 @@ class Position(
         lastDeals = lastDeals.filter { it.date == deal.date } + deal
     }
 
-    /** Whether a balance was stated on the day valued whose change can't be told apart in money and gain. */
-    @JsonIgnore
-    var isRestatedOnDay: Boolean = false
+    /**
+     * Whether another balance was stated on the day valued, set by valuation. Its change is money and gain of
+     * several days together, so what the holding gained on this one is not known. False for cash, and for an
+     * account opened that day.
+     */
+    var restatedOnDay: Boolean = false
 
     /** Whether money was paid in or out since a balance was last stated, or since the holding was opened. */
     @JsonIgnore

@@ -13,6 +13,7 @@ import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.Totals
 import com.beancounter.common.model.knownIn
 import com.beancounter.common.model.merged
+import com.beancounter.common.model.withKnownChange
 import com.beancounter.common.model.withKnownCost
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
@@ -48,10 +49,10 @@ private fun Positions.forgetValues(assets: List<Asset>) {
     }
 }
 
-/** The change on the day of a holding whose balance was stated on it is not known; see [Position.isRestatedOnDay]. */
+/** The change on the day of a holding whose balance was stated on it is not known; see [Position.restatedOnDay]. */
 private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
-    isRestatedOnDay = lastDeals.any { it.date == date && it.isRestated && it.paid == null }
-    if (isRestatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
+    restatedOnDay = lastDeals.any { it.date == date && it.isMixed }
+    if (restatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
 }
 
 /**
@@ -222,7 +223,7 @@ class PositionValuationService(
             income = investments.sumOfKnown(dividends)?.let { all.sumOfKnown(dividends) },
             gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
-            leftOut = (all.leftOut + measured.leftOut).merged()
+            leftOut = (all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut).merged()
         )
     }
 

@@ -17,4 +17,7 @@ data class DayDeal(
     val isRestated: Boolean = false,
     /** Whether the units moved without money. */
     val isInKind: Boolean = false
-)
+) {
+    /** Whether the balance stated was of an account held before: it was then not all paid in on the day. */
+    val isMixed: Boolean get() = isRestated && paid?.compareTo(units) != 0
+}

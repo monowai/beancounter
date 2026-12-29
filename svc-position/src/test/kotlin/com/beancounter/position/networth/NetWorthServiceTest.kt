@@ -173,7 +173,7 @@ class NetWorthServiceTest {
         val portfolio = portfolio("p1", "SGD", marketValue = "37000")
         val positions = positions(portfolio, "SGD", totalMarketValue = "37000", *shares(portfolio to "37000"))
         val restated = positions.positions.values.single()
-        restated.isRestatedOnDay = true
+        restated.restatedOnDay = true
         restated.getMoneyValues(Position.In.PORTFOLIO).gainOnDay = null
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())

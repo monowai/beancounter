@@ -33,23 +33,21 @@ class TrnAmountsTest {
     }
 
     @Test
-    fun `should scale a cash leg already in portfolio currency to money`() {
+    fun `should keep a cash leg already in portfolio currency unrounded`() {
         val trn = buy(cashAmount = "-100.125", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio)
 
         val cashLeg = trn.cashLegIn(usdPortfolio)
 
-        assertThat(cashLeg).isEqualByComparingTo("-100.13")
-        assertThat(cashLeg.scale()).isEqualTo(2)
+        assertThat(cashLeg).isEqualByComparingTo("-100.125")
     }
 
     @Test
-    fun `should scale a trade amount already in portfolio currency to money`() {
+    fun `should keep a trade amount already in portfolio currency unrounded`() {
         val trn = buy(cashAmount = "-100.125", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio)
 
         val tradeAmount = trn.tradeAmountIn(usdPortfolio)
 
-        assertThat(tradeAmount).isEqualByComparingTo("100.13")
-        assertThat(tradeAmount.scale()).isEqualTo(2)
+        assertThat(tradeAmount).isEqualByComparingTo("100.125")
     }
 
     @Test
@@ -57,6 +55,20 @@ class TrnAmountsTest {
         val trn = buy(cashAmount = "-100", tradePortfolioRate = BigDecimal("1.35"), portfolio = sgdPortfolio)
 
         assertThat(trn.cashLegIn(sgdPortfolio)).isEqualByComparingTo("-135")
+    }
+
+    @Test
+    fun `should take a flow settled in another currency through both stored rates`() {
+        // 135 SGD out for a cost of 100 USD, in a USD portfolio.
+        val expense =
+            buy(cashAmount = "-135", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio).copy(
+                trnType = TrnType.EXPENSE,
+                tradeAmount = BigDecimal("100"),
+                cashCurrency = SGD,
+                tradeCashRate = BigDecimal("1.35")
+            )
+
+        assertThat(expense.externalFlowIn(usdPortfolio)).isEqualByComparingTo("-100")
     }
 
     private fun buy(

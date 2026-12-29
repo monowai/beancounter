@@ -6,7 +6,6 @@
     "code": "TEST",
     "name": "NZD Portfolio",
     "marketValue": 0,
-    "irr": 0,
     "currency": {
       "code": "NZD",
       "name": "Dollar",

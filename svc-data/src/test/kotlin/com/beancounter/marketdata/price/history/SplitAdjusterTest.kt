@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.price.history
 
 import com.beancounter.common.contracts.PricePoint
+import com.beancounter.common.contracts.SplitEvent
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -224,7 +225,7 @@ class SplitAdjusterTest {
                 point(date20260424, 76.73)
             )
         val events =
-            listOf(SplitAdjuster.SplitEvent(date20260421, BigDecimal("4")))
+            listOf(SplitEvent(date20260421, BigDecimal("4")))
 
         val adjusted = SplitAdjuster.adjust(prices, events)
 
@@ -313,7 +314,7 @@ class SplitAdjusterTest {
                 ),
                 point(date20260407, close = 205.0, source = "ALPHA")
             )
-        val events = listOf(SplitAdjuster.SplitEvent(date20260406, BigDecimal("25")))
+        val events = listOf(SplitEvent(date20260406, BigDecimal("25")))
 
         val adjusted =
             SplitAdjuster.adjust(prices, events, adjustedSources = setOf("EODHD"))
@@ -332,6 +333,87 @@ class SplitAdjusterTest {
     }
 
     @Test
+    fun `should rebase a row an adjusting provider stored before the split`() {
+        // EODHD adjusts for the splits it knows of. A row stored on its own day, before the
+        // split, is as traded; one back-filled since is already on the new basis.
+        val prices =
+            listOf(
+                point(date20260403.minusDays(1), close = 200.0, source = "EODHD"),
+                point(date20260403, close = 5000.0, source = "EODHD"),
+                point(date20260406, close = 198.0, source = "EODHD", split = 25.0)
+            )
+
+        val adjusted = SplitAdjuster.adjust(prices, adjustedSources = setOf("EODHD"))
+
+        assertThat(adjusted.map { it.close.toDouble() }).containsExactly(200.0, 200.0, 198.0)
+    }
+
+    @Test
+    fun `should tell by its open whether the last row before a split has had it`() {
+        // On the ex-date before that day's price is in, no later close can tell.
+        val events = listOf(SplitEvent(date20260406, BigDecimal("25")))
+
+        fun lastClose(stored: Double) =
+            SplitAdjuster
+                .adjust(
+                    listOf(point(date20260403, close = stored, source = "EODHD", open = 4900.0)),
+                    events,
+                    adjustedSources = setOf("EODHD")
+                ).single()
+                .close
+
+        assertThat(lastClose(5000.0)).isEqualByComparingTo("200")
+        assertThat(lastClose(200.0)).isEqualByComparingTo("200")
+    }
+
+    @Test
+    fun `should not take a fall between two stored rows for a split still to apply`() {
+        // All three are already on the new basis. Traded at 302, 300 and 210 before the split.
+        val prices =
+            listOf(
+                point(date20260403.minusDays(40), close = 151.0, source = "EODHD", open = 302.0),
+                point(date20260403.minusDays(39), close = 150.0, source = "EODHD", open = 300.0),
+                point(date20260403, close = 105.0, source = "EODHD", open = 210.0),
+                point(date20260406, close = 104.0, source = "EODHD", open = 105.0, split = 2.0)
+            )
+
+        val adjusted = SplitAdjuster.adjust(prices, adjustedSources = setOf("EODHD"))
+
+        assertThat(adjusted.map { it.close.toDouble() }).containsExactly(151.0, 150.0, 105.0, 104.0)
+    }
+
+    @Test
+    fun `should tell by the close after it when dividends took a close far from its open`() {
+        // Back-filled before the split: traded at 100, adjusted to 65 for the dividends since.
+        val prices =
+            listOf(
+                point(date20260403, close = 65.0, source = "EODHD", open = 100.0),
+                point(date20260406, close = 32.5, source = "EODHD", open = 50.0, split = 2.0)
+            )
+
+        val adjusted = SplitAdjuster.adjust(prices, adjustedSources = setOf("EODHD"))
+
+        assertThat(adjusted.first().close).isEqualByComparingTo("32.5")
+    }
+
+    @Test
+    fun `should rebase a row stored between two splits for the later one only`() {
+        val first = date20260403.minusDays(10)
+        val prices =
+            listOf(
+                // Back-filled after the first split and before the second.
+                point(first.minusDays(1), close = 50.0, source = "EODHD"),
+                point(first, close = 51.0, source = "EODHD", split = 2.0),
+                point(date20260403, close = 50.0, source = "EODHD"),
+                point(date20260406, close = 2.0, source = "EODHD", split = 25.0)
+            )
+
+        val adjusted = SplitAdjuster.adjust(prices, adjustedSources = setOf("EODHD"))
+
+        assertThat(adjusted.map { it.close.toDouble() }).containsExactly(2.0, 2.04, 2.0, 2.0)
+    }
+
+    @Test
     fun `dedupes external events that already exist on a price row`() {
         val prices =
             listOf(
@@ -340,7 +422,7 @@ class SplitAdjusterTest {
                 point(date20260407, 205.0)
             )
         val events =
-            listOf(SplitAdjuster.SplitEvent(date20260406, BigDecimal("25")))
+            listOf(SplitEvent(date20260406, BigDecimal("25")))
 
         val adjusted = SplitAdjuster.adjust(prices, events)
 

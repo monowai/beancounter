@@ -1,14 +1,15 @@
 package com.beancounter.marketdata.trn
 
 import com.beancounter.common.exception.NotFoundException
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.cash.ladder.AccountLedger
 import com.beancounter.marketdata.cash.ladder.LadderOrder
 import com.beancounter.marketdata.cash.ladder.LedgerEntry
+import com.beancounter.marketdata.cash.sameOwner
 import com.beancounter.marketdata.payslip.PayslipLegs
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
@@ -53,14 +54,27 @@ class TrnFinder(
                 .filter { portfolioService.canView(it.portfolio) }
                 .orElseThrow { NotFoundException("Auto-settle leg not found: $legId") }
         val legRef =
-            leg.callerRef.takeIf { it?.provider == AUTO_PROVIDER }
+            leg.callerRef.takeIf { it?.provider == CallerRef.AUTO_SETTLE }
                 ?: throw NotFoundException("Auto-settle leg not found: $legId")
         val trade =
             trnRepository
-                .findSettledTrade(legRef.batch)
+                .settledBy(leg, legRef.batch)
                 .filter { portfolioService.canView(it.portfolio) }
         if (trade.size != 1) throw NotFoundException("Settled trade not found for: $legId")
         return trnPostProcessor.postProcess(trade)
+    }
+
+    /**
+     * The trade [leg] names or, for one that names none, those of its [callerId]: its owner's when
+     * several share it.
+     */
+    private fun TrnRepository.settledBy(
+        leg: Trn,
+        callerId: String
+    ): List<Trn> {
+        leg.settlesTrnId?.let { return findAllById(listOf(it)).toList() }
+        val trades = findByTradeCallerId(callerId)
+        return if (trades.size == 1) trades else trades.filter { sameOwner(it, leg) }
     }
 
     fun findForPortfolio(

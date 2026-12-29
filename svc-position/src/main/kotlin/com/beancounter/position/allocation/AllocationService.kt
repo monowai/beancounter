@@ -311,7 +311,7 @@ class AllocationService(
                 sales = currentTotals.sales.multiply(rate),
                 cash = currentTotals.cash.multiply(rate),
                 income = currentTotals.income.multiply(rate),
-                gain = currentTotals.gain.multiply(rate),
+                gain = currentTotals.gain?.multiply(rate),
                 gainOnDay = currentTotals.gainOnDay.multiply(rate)
                 // irr is a percentage, not converted
             )
@@ -336,7 +336,7 @@ class AllocationService(
         converted.averageCost = original.averageCost.multiply(rate)
         converted.realisedGain = original.realisedGain.multiply(rate)
         converted.unrealisedGain = original.unrealisedGain.multiply(rate)
-        converted.totalGain = original.totalGain.multiply(rate)
+        converted.totalGain = original.totalGain?.multiply(rate)
         converted.gainOnDay = original.gainOnDay.multiply(rate)
         // Ratios/percentages stay put; priceData describes the asset, not an amount.
         converted.weight = original.weight

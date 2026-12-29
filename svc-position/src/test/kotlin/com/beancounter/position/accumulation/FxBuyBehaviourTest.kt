@@ -15,6 +15,7 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.nzdCashBalance
 import com.beancounter.position.Constants.Companion.usdCashBalance
+import com.beancounter.position.hasAmount
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -67,17 +68,17 @@ class FxBuyBehaviourTest {
             )
         // Cost tracking disabled for cash
         assertThat(usdPosition.moneyValues[Position.In.TRADE])
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "costBasis",
                 ZERO // Cost tracking disabled for cash
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "marketValue",
                 ZERO
             ) // Not yet valued
 
         // Cost tracking disabled for cash
         assertThat(usdPosition.moneyValues[Position.In.BASE])
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "costBasis",
                 ZERO // Cost tracking disabled for cash
             )
@@ -90,13 +91,13 @@ class FxBuyBehaviourTest {
             )
         // Cost tracking disabled for cash
         assertThat(nzdPosition.moneyValues[Position.In.TRADE])
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "costBasis",
                 ZERO // Cost tracking disabled for cash
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "costValue",
                 ZERO // Cost tracking disabled for cash
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "marketValue",
                 ZERO
             ) // Not yet valued
@@ -123,14 +124,14 @@ class FxBuyBehaviourTest {
         // For FX transactions, we should track cost in base currency (NZD)
         val usdBaseMoneyValues = usdPosition.moneyValues[Position.In.BASE]!!
         assertThat(usdBaseMoneyValues)
-            .hasFieldOrPropertyWithValue("purchases", BigDecimal("3000.00")) // 2500 * 1.2
-            .hasFieldOrPropertyWithValue("costBasis", ZERO) // Cost tracking disabled for cash
+            .hasAmount("purchases", BigDecimal("3000.00")) // 2500 * 1.2
+            .hasAmount("costBasis", ZERO) // Cost tracking disabled for cash
 
         // NZD cash position should also track the cost (1:1 for cash currency)
         val nzdPosition = positions.positions[toKey(nzdCashBalance)]!!
         assertThat(nzdPosition.moneyValues[Position.In.TRADE])
-            .hasFieldOrPropertyWithValue("costBasis", ZERO) // Cost tracking disabled for cash
-            .hasFieldOrPropertyWithValue("sales", BigDecimal("-3750.00")) // Negative because it's money going out
+            .hasAmount("costBasis", ZERO) // Cost tracking disabled for cash
+            .hasAmount("sales", BigDecimal("-3750.00")) // Negative because it's money going out
     }
 
     @Test
@@ -148,9 +149,9 @@ class FxBuyBehaviourTest {
 
         // Simple cash deposits should not have cost tracking
         assertThat(position.moneyValues[Position.In.TRADE])
-            .hasFieldOrPropertyWithValue("costBasis", ZERO)
-            .hasFieldOrPropertyWithValue("costValue", ZERO)
-            .hasFieldOrPropertyWithValue("purchases", BigDecimal("1000.00"))
+            .hasAmount("costBasis", ZERO)
+            .hasAmount("costValue", ZERO)
+            .hasAmount("purchases", BigDecimal("1000.00"))
     }
 
     private val sgdCashAsset =

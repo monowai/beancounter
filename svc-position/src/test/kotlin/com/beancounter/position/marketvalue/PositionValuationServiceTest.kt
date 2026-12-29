@@ -11,12 +11,14 @@ import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.CashFlow
+import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
+import com.beancounter.common.utils.BcJson
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.US
 import com.beancounter.position.irr.IrrCalculator
@@ -34,6 +36,7 @@ import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.security.authentication.TestingAuthenticationToken
@@ -89,7 +92,6 @@ class PositionValuationServiceTest {
             .lenient()
             .`when`(classificationClient.getClassifications(any()))
             .thenReturn(BulkClassificationResponse())
-        Mockito.lenient().`when`(irrCalculator.minHoldingDays).thenReturn(365)
         valuationDataSource =
             ValuationDataSource(priceService, fxRateService, fxUtils, classificationClient, tokenService)
         valuationService = service(calculationSupport)
@@ -176,6 +178,41 @@ class PositionValuationServiceTest {
                 .asset
         assertThat(equity.sector).isEqualTo("Information Technology")
         assertThat(equity.industry).isEqualTo("Consumer Electronics")
+    }
+
+    @Test
+    fun `should search for the return of each group only when a reader asks for them`() {
+        val held = TestHelpers.createTestPosition(TestHelpers.createTestAsset("AAPL", US.code), portfolio)
+
+        val result = valueWithoutPrices(held)
+
+        // The holding's own return, held once, and the total's: one currency each.
+        verify(irrCalculator, times(2)).calculate(any())
+        val returns = result.groupReturns
+        assertThat(returns.keys).containsExactlyInAnyOrder(*GroupByPreference.entries.toTypedArray())
+        assertThat(BcJson.objectMapper.readTree(BcJson.objectMapper.writeValueAsString(result)).has("groupReturns"))
+            .isTrue()
+        verify(irrCalculator, times(2 + GroupByPreference.entries.size)).calculate(any())
+    }
+
+    @Test
+    fun `should search again for the lifetime return of a holding that was closed and reopened`() {
+        val reopened = TestHelpers.createTestPosition(TestHelpers.createTestAsset("AAPL", US.code), portfolio)
+        reopened.cashFlowsIn(Position.In.TRADE).closedCycles.add(CashFlow(-1.0, LocalDate.of(2020, 1, 2)))
+
+        valueWithoutPrices(reopened)
+
+        verify(irrCalculator, times(3)).calculate(any())
+    }
+
+    @Test
+    fun `should name the held assets no price was found for`() {
+        val held = TestHelpers.createTestPosition(TestHelpers.createTestAsset("AAPL", US.code), portfolio)
+        val sold = TestHelpers.createTestPosition(TestHelpers.createTestAsset("SOLD", US.code), portfolio)
+        held.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
+
+        assertThat(valueWithoutPrices(held).unpriced).containsExactly(held.asset)
+        assertThat(valueWithoutPrices(sold).unpriced).isEmpty()
     }
 
     private fun valueWithoutPrices(position: Position): Positions {
@@ -301,7 +338,7 @@ class PositionValuationServiceTest {
     }
 
     @Test
-    fun `should use the holding's simple return for positions held less than minHoldingDays`() {
+    fun `should report the return of the holding's cash flows beside its ROI, however short the holding`() {
         // Given - position opened 100 days ago (less than 365 day threshold)
         whenever(tokenService.bearerToken).thenReturn("Token Value")
         val asset = TestHelpers.createTestAsset("SHORT_HOLD", US.code)
@@ -325,21 +362,20 @@ class PositionValuationServiceTest {
         whenever(calculationSupport.calculatePortfolioMoneyValues(any(), any()))
             .thenReturn(mockMoneyValues)
         whenever(calculationSupport.calculateRoi(any())).thenReturn(expectedRoi)
-        // XIRR returns a different value - but for a short holding the simple return of its cash flows is used
+        // The calculator alone decides whether to annualise; the valuation reports what it says
         whenever(irrCalculator.calculate(any())).thenReturn(0.27)
-        whenever(irrCalculator.calculateSimpleRoi(any())).thenReturn(0.21)
 
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - lifetime ROI is reported as ROI; the IRR is the holding's own simple return
+        // Then - lifetime ROI is reported as ROI; the IRR is the holding's own return
         // (called 3 times for trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
             .updateTotals(
                 any(),
                 any(),
                 org.mockito.kotlin.eq(expectedRoi),
-                org.mockito.kotlin.eq(BigDecimal.valueOf(0.21))
+                org.mockito.kotlin.eq(BigDecimal.valueOf(0.27))
             )
     }
 
@@ -369,7 +405,6 @@ class PositionValuationServiceTest {
         whenever(calculationSupport.calculateBaseMoneyValues(any(), any())).thenReturn(baseValues)
         whenever(calculationSupport.calculatePortfolioMoneyValues(any(), any())).thenReturn(portfolioValues)
         whenever(calculationSupport.calculateRoi(any())).thenReturn(BigDecimal("0.16"))
-        whenever(irrCalculator.calculateSimpleRoi(any())).thenReturn(-0.02)
         whenever(irrCalculator.calculate(any())).thenReturn(0.25)
 
         // When
@@ -399,9 +434,14 @@ class PositionValuationServiceTest {
         position.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
         // Only the small contribution was recorded as a cash flow; the 88,000
         // opening balance is missing (BALANCE is excluded from cash flows).
-        position.periodicCashFlows.cashFlows.add(
-            com.beancounter.common.model
-                .CashFlow(-2312.5, LocalDate.now().minusDays(400))
+        position.periodicCashFlows.add(
+            com.beancounter.common.model.Trn(
+                trnType = com.beancounter.common.model.TrnType.ADD,
+                asset = asset,
+                tradeDate = LocalDate.now().minusDays(400),
+                tradeAmount = BigDecimal("2312.5"),
+                portfolio = portfolio
+            )
         )
         val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
 
@@ -527,7 +567,7 @@ class PositionValuationServiceTest {
     }
 
     @Test
-    fun `should use ROI for sold-out position held less than minHoldingDays`() {
+    fun `should report the IRR of a sold-out position held less than minHoldingDays, not its ROI`() {
         // Given - sold-out position with opened date 200 days ago (less than threshold)
         whenever(tokenService.bearerToken).thenReturn("Token Value")
         val asset = TestHelpers.createTestAsset("SOLD_OUT_SHORT", US.code)
@@ -538,6 +578,9 @@ class PositionValuationServiceTest {
         position.quantityValues = QuantityValues(purchased = BigDecimal.ZERO, sold = BigDecimal.ZERO)
         position.dateValues.opened = LocalDate.now().minusDays(200) // Preserved, less than 365 days
         position.dateValues.firstTransaction = LocalDate.now().minusDays(200)
+
+        position.periodicCashFlows.cashFlows.add(CashFlow(-1000.0, LocalDate.now().minusDays(200)))
+        position.periodicCashFlows.cashFlows.add(CashFlow(1120.0, LocalDate.now().minusDays(100)))
 
         val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
 
@@ -559,9 +602,9 @@ class PositionValuationServiceTest {
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - verify updateTotals was called with ROI (not XIRR) since held < 365 days
+        // Then - ROI and IRR stay apart: the IRR of a short holding is its money-weighted return
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(expectedRoi))
+            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.12")))
     }
 
     @Test

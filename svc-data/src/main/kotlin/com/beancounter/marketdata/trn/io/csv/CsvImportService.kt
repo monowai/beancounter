@@ -1,15 +1,13 @@
 package com.beancounter.marketdata.trn.io.csv
 
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.ImportFormat
 import com.beancounter.common.input.TrustedTrnImportRequest
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.broker.BrokerService
-import com.beancounter.marketdata.portfolio.PortfolioAccessControl
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.io.TrnImportService
 import com.beancounter.marketdata.trn.io.TrnIoDefinition.Columns
@@ -31,8 +29,7 @@ import java.time.LocalDate
  */
 @Service
 class CsvImportService(
-    private val portfolioService: PortfolioService,
-    private val accessControl: PortfolioAccessControl,
+    private val writablePortfolios: WritablePortfolios,
     private val systemUserService: SystemUserService,
     private val brokerService: BrokerService,
     private val trnImportService: TrnImportService
@@ -41,7 +38,7 @@ class CsvImportService(
     @Transactional
     fun import(request: CsvImportRequest): CsvImportResult {
         checkSize(request)
-        val portfolio = writablePortfolio(request.portfolioId)
+        val portfolio = writablePortfolios.find(request.portfolioId)
         val preview = preview(request)
         if (!request.record) return preview
         refuseUnready(preview, request.dateFormatConfirmed)
@@ -49,14 +46,6 @@ class CsvImportService(
         refuseOthersBrokers(ready.map { (_, row) -> row })
         ready.forEach { (index, row) -> record(portfolio, index, row) }
         return preview.copy(recorded = ready.size)
-    }
-
-    private fun writablePortfolio(portfolioId: String): Portfolio {
-        val portfolio = portfolioService.find(portfolioId)
-        if (!accessControl.canWrite(portfolio)) {
-            throw ForbiddenException("You cannot change portfolio ${portfolio.code}")
-        }
-        return portfolio
     }
 
     private fun checkSize(request: CsvImportRequest) {

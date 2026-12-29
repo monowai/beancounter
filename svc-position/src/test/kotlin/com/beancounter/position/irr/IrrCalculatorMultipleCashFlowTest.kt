@@ -226,7 +226,7 @@ class IrrCalculatorMultipleCashFlowTest {
         // Net: Invested $32,000, received $44,000 over 3 years
         // Should handle the complex timing of losses and recovery
         assertThat(result).isNotNull
-        assertThat(result.isFinite()).isTrue
+        assertThat(result).isFinite
         assertThat(result).isGreaterThan(0.05) // Some positive return despite volatility
     }
 
@@ -316,7 +316,7 @@ class IrrCalculatorMultipleCashFlowTest {
 
         // Should handle the complex frequent cash flow pattern
         assertThat(result).isNotNull
-        assertThat(result.isFinite()).isTrue
+        assertThat(result).isFinite
     }
 
     @Test
@@ -366,6 +366,6 @@ class IrrCalculatorMultipleCashFlowTest {
         // Total gain: $120k on $180k over 5 years with staggered investments
         assertThat(result).isGreaterThan(0.08) // At least 8% annually
         assertThat(result).isLessThan(0.20) // Less than 20% annually
-        assertThat(result.isFinite()).isTrue
+        assertThat(result).isFinite
     }
 }

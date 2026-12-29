@@ -36,20 +36,21 @@ class BrokerHoldingAggregationTest {
     )
 
     @Test
-    fun `a same-day split applies after the buy and before the sell`() {
+    fun `a split applies before the trades of its own day, which are already in new shares`() {
         // Listed sell-first to prove ordering comes from trade type, not input order.
         val holdings =
             BrokerHoldingAggregation.holdings(
                 listOf(
                     trn(TrnType.SELL, "50"),
+                    trn(TrnType.BUY, "100"),
                     trn(TrnType.SPLIT, "4"),
-                    trn(TrnType.BUY, "100")
+                    trn(TrnType.BUY, "10", tradeDate = day.minusDays(1))
                 )
             )
 
         assertThat(holdings).hasSize(1)
-        // 100 bought, split 4:1 -> 400, then 50 sold -> 350
-        assertThat(holdings.single().quantity).isEqualByComparingTo("350")
+        // 10 held, split 4:1 -> 40, then 100 bought and 50 sold in new shares -> 90
+        assertThat(holdings.single().quantity).isEqualByComparingTo("90")
     }
 
     @Test

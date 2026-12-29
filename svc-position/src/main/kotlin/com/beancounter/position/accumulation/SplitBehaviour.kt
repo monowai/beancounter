@@ -1,13 +1,11 @@
 package com.beancounter.position.accumulation
 
-import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Service
-import java.math.BigDecimal
 
 /**
  * Logic to accumulate a split transaction event into a position.
@@ -26,57 +24,10 @@ class SplitBehaviour(
         position: Position
     ): Position {
         position.quantityValues.applySplit(trn.quantity)
-        value(
-            position,
-            position.getMoneyValues(
-                Position.In.TRADE,
-                currencyResolver.resolve(
-                    Position.In.TRADE,
-                    trn.portfolio,
-                    trn.tradeCurrency
-                )
-            )
-        )
-        value(
-            position,
-            position.getMoneyValues(
-                Position.In.BASE,
-                currencyResolver.resolve(
-                    Position.In.BASE,
-                    trn.portfolio,
-                    trn.tradeCurrency
-                )
-            )
-        )
-        value(
-            position,
-            position.getMoneyValues(
-                Position.In.PORTFOLIO,
-                currencyResolver.resolve(
-                    Position.In.PORTFOLIO,
-                    trn.portfolio,
-                    trn.tradeCurrency
-                )
-            )
-        )
-        return position
-    }
-
-    private fun value(
-        position: Position,
-        moneyValues: MoneyValues
-    ) {
-        if (moneyValues.costBasis != BigDecimal.ZERO) {
-            moneyValues.averageCost =
-                averageCost.value(
-                    moneyValues.costBasis,
-                    position.quantityValues.getTotal()
-                )
+        Position.In.entries.forEach { bucket ->
+            val currency = currencyResolver.resolve(bucket, trn.portfolio, trn.tradeCurrency)
+            averageCost.restate(position, position.getMoneyValues(bucket, currency))
         }
-        moneyValues.costValue =
-            averageCost.getCostValue(
-                position,
-                moneyValues
-            )
+        return position
     }
 }

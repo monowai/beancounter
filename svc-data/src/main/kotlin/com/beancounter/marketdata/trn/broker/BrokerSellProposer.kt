@@ -10,7 +10,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetFinder
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.BrokerPortfolioGroup
 import com.beancounter.marketdata.trn.BrokerProposalRequest
@@ -34,7 +34,7 @@ class BrokerSellProposer(
     private val trnBrokerService: TrnBrokerService,
     private val assetFinder: AssetFinder,
     private val trnService: TrnService,
-    private val portfolioService: PortfolioService
+    private val writablePortfolios: WritablePortfolios
 ) {
     /**
      * Create weighted PROPOSED SELL transactions from the broker reconciliation
@@ -118,7 +118,7 @@ class BrokerSellProposer(
         group: BrokerPortfolioGroup,
         trnInput: TrnInput
     ): List<Trn> {
-        val portfolio = portfolioService.find(group.portfolioId)
+        val portfolio = writablePortfolios.find(group.portfolioId)
         return trnService.saveWithResult(portfolio, TrnRequest(portfolio.id, listOf(trnInput))).trns
     }
 

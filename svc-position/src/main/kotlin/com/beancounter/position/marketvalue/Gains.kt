@@ -24,6 +24,10 @@ class Gains {
                 BigDecimal.ZERO
             }
         moneyValues.totalGain =
-            moneyValues.unrealisedGain.add(moneyValues.dividends).add(moneyValues.realisedGain)
+            moneyValues.unrealisedGain
+                .add(moneyValues.dividends)
+                .add(moneyValues.realisedGain)
+                .subtract(moneyValues.expenses)
+                .takeIf { moneyValues.gainKnown }
     }
 }

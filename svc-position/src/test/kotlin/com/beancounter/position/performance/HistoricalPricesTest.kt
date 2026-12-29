@@ -1,5 +1,6 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
@@ -33,7 +34,7 @@ class HistoricalPricesTest {
     fun `should fall back to average cost when the close on the date is zero`() {
         val prices =
             HistoricalPrices(
-                mapOf(valuationDate.toString() to listOf(MarketData(listed, valuationDate, close = BigDecimal.ZERO))),
+                pricesOf(MarketData(listed, valuationDate, close = BigDecimal.ZERO)),
                 emptyMap(),
                 TwrBoundary()
             )
@@ -50,9 +51,9 @@ class HistoricalPricesTest {
         val zeroed = valuationDate.minusMonths(1)
         val prices =
             HistoricalPrices(
-                mapOf(
-                    priced.toString() to listOf(MarketData(property, priced, close = BigDecimal("500"))),
-                    zeroed.toString() to listOf(MarketData(property, zeroed, close = BigDecimal.ZERO))
+                pricesOf(
+                    MarketData(property, priced, close = BigDecimal("500")),
+                    MarketData(property, zeroed, close = BigDecimal.ZERO)
                 ),
                 emptyMap(),
                 TwrBoundary()
@@ -61,6 +62,23 @@ class HistoricalPricesTest {
         val unitValue = prices.on(valuationDate).unitValue(position(property, averageCost = "20"), USD)
 
         assertThat(unitValue).isEqualByComparingTo("500")
+    }
+
+    @Test
+    fun `should put a PRIVATE asset's latest price on the share basis of a date before its split`() {
+        val fund = Asset(code = "FUND", id = "FUND-id", name = "Fund", market = Market("PRIVATE", USD.code))
+        val priced = valuationDate.plusMonths(2)
+        val prices =
+            HistoricalPrices(
+                pricesOf(MarketData(fund, priced, close = BigDecimal("50")))
+                    .copy(splitFactors = mapOf(valuationDate.toString() to mapOf(fund.id to BigDecimal.TEN))),
+                emptyMap(),
+                TwrBoundary()
+            )
+        val holding = position(fund, averageCost = "20")
+
+        assertThat(prices.on(valuationDate).unitValue(holding, USD)).isEqualByComparingTo("500")
+        assertThat(prices.on(priced).unitValue(holding, USD)).isEqualByComparingTo("50")
     }
 
     @Test
@@ -74,7 +92,7 @@ class HistoricalPricesTest {
             )
         val prices =
             HistoricalPrices(
-                mapOf(valuationDate.toString() to listOf(MarketData(sgdListed, valuationDate, close = BigDecimal.TEN))),
+                pricesOf(MarketData(sgdListed, valuationDate, close = BigDecimal.TEN)),
                 emptyMap(),
                 TwrBoundary()
             )
@@ -113,7 +131,7 @@ class HistoricalPricesTest {
     fun `should skip a date that holds no rate for the pair`() {
         val prices =
             HistoricalPrices(
-                emptyMap(),
+                BulkPriceResponse(),
                 mapOf(
                     valuationDate.minusDays(2).toString() to sgdToUsd("0.70"),
                     valuationDate.minusDays(1).toString() to FxPairResults(emptyMap())
@@ -135,7 +153,7 @@ class HistoricalPricesTest {
 
     private fun sgdPrices(vararg rates: Pair<LocalDate, String>) =
         HistoricalPrices(
-            emptyMap(),
+            BulkPriceResponse(),
             rates.associate { (date, rate) -> date.toString() to sgdToUsd(rate) },
             TwrBoundary()
         )
@@ -148,4 +166,7 @@ class HistoricalPricesTest {
             quantityValues = QuantityValues(purchased = BigDecimal.TEN)
             moneyValues.getValue(Position.In.TRADE).averageCost = BigDecimal(averageCost)
         }
+
+    private fun pricesOf(vararg closes: MarketData) =
+        BulkPriceResponse(closes.associate { it.priceDate.toString() to listOf(it) })
 }

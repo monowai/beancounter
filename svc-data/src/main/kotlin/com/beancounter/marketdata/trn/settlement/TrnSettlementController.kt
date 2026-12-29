@@ -2,6 +2,7 @@ package com.beancounter.marketdata.trn.settlement
 
 import com.beancounter.auth.model.AuthConstants
 import com.beancounter.common.contracts.TrnResponse
+import com.beancounter.common.contracts.TrnSaveResult
 import com.beancounter.common.contracts.TrnStatusUpdateRequest
 import com.beancounter.common.contracts.TrnStatusUpdateResponse
 import com.beancounter.common.model.TrnStatus
@@ -59,8 +60,9 @@ class TrnSettlementController(
             For Unsettle, the response includes the ids of any auto-settled
             sibling transactions (the WITHDRAWAL + DEPOSIT cash legs). They are
             reverted to PROPOSED with the transaction. For a transaction whose
-            type does not auto-settle they are deleted instead, which needs write
-            access (403 otherwise), and the ids say only what to refresh.
+            type does not auto-settle they are deleted instead, and the ids say
+            only what to refresh. Legs that do not follow the transaction need write
+            access to the portfolios they are in (403 otherwise, and nothing changes).
         """
     )
     fun updateStatus(
@@ -75,6 +77,8 @@ class TrnSettlementController(
         }
         return trnSettlementService.unsettle(trnId)
     }
+
+    private fun response(result: TrnSaveResult) = TrnResponse(result.trns, result.warnings)
 
     @GetMapping(
         value = ["/portfolio/{portfolioId}/status/{status}"],
@@ -278,7 +282,7 @@ class TrnSettlementController(
         @Parameter(
             description = "Request body containing transaction IDs to settle"
         ) @RequestBody request: SettleTransactionsRequest
-    ): TrnResponse = TrnResponse(trnSettlementService.settleTransactions(portfolioId, request.trnIds))
+    ): TrnResponse = response(trnSettlementService.settleTransactions(portfolioId, request.trnIds))
 
     @PostMapping(
         value = ["/portfolio/{portfolioId}/unsettle"],
@@ -290,9 +294,9 @@ class TrnSettlementController(
         description = """
             Reverts SETTLED transactions to PROPOSED, and each one's auto-emitted cash
             legs with it (same per-trn core as single Unsettle). Non-SETTLED or missing
-            ids are skipped, never aborting the batch. A transaction whose cash legs must
-            be deleted by a caller without write access is refused (403) and the whole
-            batch is rolled back.
+            ids are skipped, never aborting the batch. When cash legs that do not follow
+            their transaction are in a portfolio the caller cannot change, the whole batch
+            is refused (403) and nothing changes.
         """
     )
     @ApiResponses(
@@ -309,7 +313,7 @@ class TrnSettlementController(
         @Parameter(
             description = "Request body containing transaction IDs to unsettle"
         ) @RequestBody request: SettleTransactionsRequest
-    ): TrnResponse = TrnResponse(trnSettlementService.unsettleTransactions(portfolioId, request.trnIds))
+    ): TrnResponse = response(trnSettlementService.unsettleTransactions(portfolioId, request.trnIds))
 
     @GetMapping(
         value = ["/{portfolioId}/cash-ladder/{cashAssetId}"],

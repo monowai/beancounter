@@ -9,7 +9,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.broker.BrokerService
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.RecordedUploads
 import com.beancounter.marketdata.trn.TrnService
@@ -25,7 +25,7 @@ import java.time.LocalDate
  */
 @Service
 class ReconcileCommitService(
-    private val portfolioService: PortfolioService,
+    private val writablePortfolios: WritablePortfolios,
     private val systemUserService: SystemUserService,
     private val brokerService: BrokerService,
     private val confirmedAssets: ConfirmedAssets,
@@ -34,7 +34,7 @@ class ReconcileCommitService(
 ) {
     @Transactional
     fun commit(submitted: ConfirmedHoldings): TrnSaveResult {
-        val portfolio = portfolioService.find(submitted.portfolioId)
+        val portfolio = writablePortfolios.find(submitted.portfolioId)
         val owner = systemUserService.getOrThrow()
         // The transaction mapper resolves a broker id without asking whose it is (#1330).
         val broker =

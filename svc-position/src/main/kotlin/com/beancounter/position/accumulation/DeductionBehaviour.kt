@@ -9,13 +9,14 @@ import org.springframework.stereotype.Service
 
 /**
  * Logic to accumulate a deduction transaction (fees, charges, etc.) into a position.
- * Debits cash similar to WITHDRAWAL. A deduction only ever moves cash: against a cash asset
- * it debits that asset; against anything else (a maintenance charge on a property) the asset
- * is untouched and Accumulator's cash leg debits the trn's cash asset.
+ * Debits cash similar to WITHDRAWAL. Against a cash asset it debits that asset. Against anything
+ * else (a maintenance charge on a property) it is an expense of the holding, and Accumulator's
+ * cash leg debits the trn's cash asset.
  */
 @Service
 class DeductionBehaviour(
-    val cashAccumulator: CashAccumulator
+    val cashAccumulator: CashAccumulator,
+    private val expenseBehaviour: ExpenseBehaviour = ExpenseBehaviour()
 ) : AccumulationStrategy {
     private val cashUtils = CashUtils()
 
@@ -27,7 +28,8 @@ class DeductionBehaviour(
         positions: Positions,
         position: Position
     ): Position {
-        if (!isCashLike(position)) return position
+        val isCash = cashUtils.isCashOrOnCashMarket(position.asset)
+        if (!isCash) return expenseBehaviour.accumulate(trn, positions, position)
         val cashPosition =
             getCashPosition(
                 trn,
@@ -42,7 +44,4 @@ class DeductionBehaviour(
             trn
         )
     }
-
-    private fun isCashLike(position: Position): Boolean =
-        cashUtils.isCash(position.asset) || position.asset.market.code == "CASH"
 }

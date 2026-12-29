@@ -75,4 +75,15 @@ class TrnTypeTest {
         assertThat(TrnType.isCash(TrnType.SELL)).isFalse()
         assertThat(TrnType.isCash(TrnType.DIVI)).isFalse()
     }
+
+    @Test
+    fun `money moves alone for neither a trade nor a dividend`() {
+        assertThat(TrnType.entries.filter { it.movesMoneyAlone }).containsExactlyInAnyOrder(
+            TrnType.DEPOSIT,
+            TrnType.WITHDRAWAL,
+            TrnType.INCOME,
+            TrnType.DEDUCTION,
+            TrnType.EXPENSE
+        )
+    }
 }

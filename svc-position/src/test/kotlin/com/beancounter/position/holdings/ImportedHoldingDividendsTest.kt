@@ -12,12 +12,14 @@ import com.beancounter.position.Constants
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
+import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.SplitBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.mock
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -29,7 +31,7 @@ import java.time.LocalDate
 class ImportedHoldingDividendsTest {
     private val accumulator =
         Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), DividendBehaviour(), SplitBehaviour())))
-    private val positionService = PositionService(accumulator)
+    private val positionService = PositionService(accumulator, HoldingRates(mock(), mock()))
     private val positionIrr = PositionIrr(IrrCalculator(minHoldingDays = 365, dateUtils = DateUtils()))
     private val portfolio = PortfolioUtils.getPortfolio()
     private val asset = AssetUtils.getTestAsset(Constants.US, "IMPD")
@@ -95,8 +97,8 @@ class ImportedHoldingDividendsTest {
             valued(build(dividend(LocalDate.of(2018, 6, 1)), dividend(LocalDate.of(2020, 6, 1)), add()))
         val without = valued(build(add()))
 
-        val irrWith = positionIrr.ofPosition(withDividends, tradeDate, BigDecimal.ZERO)
-        val irrWithout = positionIrr.ofPosition(without, tradeDate, BigDecimal.ZERO)
+        val irrWith = positionIrr.ofPosition(withDividends)
+        val irrWithout = positionIrr.ofPosition(without)
 
         assertThat(irrWith).isGreaterThan(irrWithout)
     }

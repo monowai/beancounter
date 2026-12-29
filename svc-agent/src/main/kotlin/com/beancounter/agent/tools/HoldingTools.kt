@@ -30,7 +30,7 @@ class HoldingTools(
         const val RATIO_SCALE = 6
 
         // Mirrors svc-position's `beancounter.irr` default: below this many days held it
-        // reports simple ROI, at or above it annualised XIRR.
+        // reports the return of the period, at or above it a yearly rate.
         const val MIN_DAYS_FOR_IRR = 365L
         val TRADE_TYPES = setOf(TrnType.BUY, TrnType.SELL)
     }
@@ -136,7 +136,7 @@ enum class HoldingStatus { OPEN, CLOSED, NOT_HELD, AMBIGUOUS }
 
 /** How [ScrubbedHolding.returnRatio] was computed by svc-position. */
 enum class ReturnBasis {
-    /** Held under a year: simple return since opened — never describe it as per annum. */
+    /** Held under a year: the return since opened, not annualised — never describe it as per annum. */
     SIMPLE,
 
     /** Held a year or more: XIRR, per annum. */

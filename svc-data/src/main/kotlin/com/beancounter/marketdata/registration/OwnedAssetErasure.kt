@@ -2,7 +2,7 @@ package com.beancounter.marketdata.registration
 
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.AssetRepository
-import com.beancounter.marketdata.assets.admin.AssetCascadeDeleter
+import com.beancounter.marketdata.assets.owned.OwnedAssetDeleter
 import com.beancounter.marketdata.broker.BrokerRepository
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.institution.InstitutionRepository
@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component
  *    the asset and broker deletes below trip those constraints unless the
  *    settlement rows are gone first.
  * 2. Asset dependents (trns, prices, classifications, watchlist items, ... via
- *    [AssetCascadeDeleter]), then each asset.
+ *    [OwnedAssetDeleter]), then each asset. One still used elsewhere refuses the whole erasure.
  * 3. Brokers, after trns (trn.broker_id FK) and settlement accounts are gone, and
  *    after any surviving portfolio's default broker naming them is cleared.
  * 4. Institutions, after the assets that name them.
@@ -30,7 +30,7 @@ class OwnedAssetErasure(
     private val assetRepository: AssetRepository,
     private val brokerRepository: BrokerRepository,
     private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository,
-    private val assetCascadeDeleter: AssetCascadeDeleter,
+    private val ownedAssetDeleter: OwnedAssetDeleter,
     private val institutionRepository: InstitutionRepository,
     private val portfolioRepository: PortfolioRepository
 ) {
@@ -46,10 +46,7 @@ class OwnedAssetErasure(
     fun erase(owner: SystemUser): OwnedAssets {
         brokerSettlementAccountRepository.deleteByBrokerOwnerId(owner.id)
         val assets = assetRepository.findBySystemUserId(owner.id)
-        assets.forEach { asset ->
-            assetCascadeDeleter.deleteDependents(asset.id)
-            assetRepository.delete(asset)
-        }
+        ownedAssetDeleter.delete(assets)
         portfolioRepository.clearDefaultBrokersOfOwner(owner.id)
         val brokers = brokerRepository.deleteByOwnerId(owner.id).toInt()
         institutionRepository.deleteByOwnerId(owner.id)

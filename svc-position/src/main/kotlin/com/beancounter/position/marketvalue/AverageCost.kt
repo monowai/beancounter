@@ -2,10 +2,9 @@ package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
-import com.beancounter.common.utils.MathUtils.Companion.getMathContext
-import com.beancounter.common.utils.MathUtils.Companion.multiply
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.MathContext
 
 /**
  * Compute the cost using a simple average.
@@ -29,23 +28,21 @@ class AverageCost {
         if (costBasis.signum() == 0) {
             return BigDecimal.ZERO
         }
-        return costBasis.divide(
-            total,
-            getMathContext()
-        )
+        return costBasis.divide(total, MathContext.DECIMAL64)
     }
 
+    /** Restates [moneyValues]' unit cost and cost value once its cost basis or [position]'s quantity moved. */
+    fun restate(
+        position: Position,
+        moneyValues: MoneyValues
+    ) {
+        moneyValues.averageCost = value(moneyValues.costBasis, position.quantityValues.getTotal())
+        moneyValues.costValue = getCostValue(position, moneyValues)
+    }
+
+    /** What the shares held cost: the cost basis itself, so a rounded unit cost never reaches it. */
     fun getCostValue(
         position: Position,
         moneyValues: MoneyValues
-    ): BigDecimal {
-        val quantityValues = position.quantityValues
-        // multiply returns null only for a null amount; averageCost is never null.
-        return checkNotNull(
-            multiply(
-                moneyValues.averageCost,
-                quantityValues.getTotal()
-            )
-        )
-    }
+    ): BigDecimal = if (position.quantityValues.hasPosition()) moneyValues.costBasis else BigDecimal.ZERO
 }

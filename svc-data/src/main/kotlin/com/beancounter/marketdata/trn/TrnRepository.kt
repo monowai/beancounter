@@ -1,10 +1,11 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.trn.analysis.TrnAnalysisRepository
 import com.beancounter.marketdata.trn.broker.TrnBrokerRepository
 import org.springframework.data.jpa.repository.Modifying
@@ -91,6 +92,15 @@ interface TrnRepository :
      */
     fun existsByCashAssetId(assetId: String): Boolean
 
+    /** The portfolios with a transaction in the asset, or one that settles its cash to it. */
+    @Query(
+        "select distinct p from Trn t join t.portfolio p " +
+            "where t.asset.id = :assetId or t.cashAsset.id = :assetId"
+    )
+    fun findPortfoliosUsing(
+        @Param("assetId") assetId: String
+    ): List<Portfolio>
+
     @Modifying
     @Query("UPDATE Trn t SET t.cashAsset = null WHERE t.cashAsset.id = :assetId")
     fun clearCashAssetReferences(
@@ -138,9 +148,10 @@ interface TrnRepository :
             "where t.portfolio.id = ?1 " +
             "and t.asset.id = ?2 " +
             "and t.tradeDate <= ?3 " +
+            "and t.status = com.beancounter.common.model.TrnStatus.SETTLED " +
             "order by t.tradeDate asc, t.createdAt asc"
     )
-    fun findByPortfolioIdAndAssetIdUpTo(
+    fun findSettledByPortfolioIdAndAssetIdUpTo(
         id: String,
         assetId: String,
         tradeDate: LocalDate
@@ -270,7 +281,7 @@ interface TrnRepository :
             "where t.status = ?1 " +
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate <= ?3 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "' " +
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "' " +
             "order by t.tradeDate desc, t.createdAt desc"
     )
     fun findByStatusAndPortfolioOwner(
@@ -308,7 +319,7 @@ interface TrnRepository :
             "where t.status = ?1 " +
             "and t.portfolio.id in ?2 " +
             "and t.tradeDate <= ?3 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "' " +
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "' " +
             "order by t.tradeDate desc, t.createdAt desc"
     )
     fun findByStatusAndPortfolioIdIn(
@@ -350,7 +361,7 @@ interface TrnRepository :
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate >= ?3 " +
             "and t.tradeDate <= ?4 " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "' " +
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "' " +
             "order by t.portfolio.code, t.asset.code, t.createdAt"
     )
     fun findByStatusAndPortfolioOwnerAndTradeDateBetween(
@@ -529,8 +540,48 @@ interface TrnRepository :
     ): Boolean
 
     /**
-     * The trade an auto-settle leg settles: the trade whose callerId the leg carries
-     * as its batch. The reverse of [findByCallerRefProviderAndCallerRefBatch]. Not
+     * Whether the balance of the account [cashAssetId] in [portfolioId] was set from [from] on and
+     * before [before]. It is what its day closed on, so one set on [from] counts.
+     */
+    @Query(
+        "select count(t) > 0 from Trn t " +
+            "where t.portfolio.id = :portfolioId and t.asset.id = :cashAssetId " +
+            "and t.trnType = com.beancounter.common.model.TrnType.BALANCE " +
+            "and t.status = com.beancounter.common.model.TrnStatus.SETTLED " +
+            "and t.tradeDate >= :from and t.tradeDate < :before"
+    )
+    fun isBalanceSet(
+        @Param("portfolioId") portfolioId: String,
+        @Param("cashAssetId") cashAssetId: String,
+        @Param("from") from: LocalDate,
+        @Param("before") before: LocalDate
+    ): Boolean
+
+    /**
+     * The trades dated on or before [day] that settle after it, with a cash leg on the account
+     * [cashAssetId] in [portfolioId].
+     */
+    @Query(
+        "select t from Trn t where t.tradeDate <= :day and t.id in (" +
+            "select leg.settlesTrnId from Trn leg " +
+            "where leg.portfolio.id = :portfolioId and leg.asset.id = :cashAssetId " +
+            "and leg.callerRef.provider = '" + CallerRef.AUTO_SETTLE + "' " +
+            "and leg.settleDate > :day)"
+    )
+    fun findTradesSettlingAcross(
+        @Param("portfolioId") portfolioId: String,
+        @Param("cashAssetId") cashAssetId: String,
+        @Param("day") day: LocalDate
+    ): List<Trn>
+
+    /** The cash legs that settle the trade [settlesTrnId]. */
+    fun findBySettlesTrnId(settlesTrnId: String): List<Trn>
+
+    fun existsBySettlesTrnId(settlesTrnId: String): Boolean
+
+    /**
+     * The trades of [callerId], which an auto-settle leg carries as its batch: more than one when
+     * several share it. For a leg that does not name its trade in [Trn.settlesTrnId]. Not
      * owner-scoped, as the leg may sit in another owner's funding portfolio; callers
      * filter the result by view access.
      */
@@ -542,9 +593,9 @@ interface TrnRepository :
             "left join fetch t.cashAsset " +
             "left join fetch t.cashCurrency " +
             "where t.callerRef.callerId = :callerId " +
-            "and t.callerRef.provider <> '" + AUTO_PROVIDER + "'"
+            "and t.callerRef.provider <> '" + CallerRef.AUTO_SETTLE + "'"
     )
-    fun findSettledTrade(
+    fun findByTradeCallerId(
         @Param("callerId") callerId: String
     ): List<Trn>
 
@@ -567,8 +618,11 @@ interface TrnRepository :
             "and t.trnType in (:types) " +
             "and not exists (" +
             "select 1 from Trn l " +
-            "where l.callerRef.provider = '" + AUTO_PROVIDER + "' " +
-            "and l.callerRef.batch = t.callerRef.callerId" +
+            "where l.settlesTrnId = t.id " +
+            "or (l.settlesTrnId is null " +
+            "and l.callerRef.provider = '" + CallerRef.AUTO_SETTLE + "' " +
+            "and l.callerRef.batch = t.callerRef.callerId " +
+            "and l.portfolio.owner = t.portfolio.owner)" +
             ")"
     )
     fun findProposedMissingAutoSettleLegs(

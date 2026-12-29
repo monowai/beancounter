@@ -17,8 +17,8 @@ import com.beancounter.marketdata.Constants.Companion.NZD
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.Constants.Companion.nzdCashBalance
 import com.beancounter.marketdata.Constants.Companion.usdCashBalance
-import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
+import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import org.assertj.core.api.Assertions.assertThat
@@ -42,10 +42,10 @@ import java.time.LocalDate
  */
 class PositionMoveServiceTest {
     private lateinit var trnRepository: TrnRepository
-    private lateinit var portfolioService: PortfolioService
+    private lateinit var writablePortfolios: WritablePortfolios
     private lateinit var fxTransactions: FxTransactions
     private lateinit var trnService: TrnService
-    private lateinit var cacheInvalidationProducer: CacheInvalidationProducer
+    private lateinit var trnChangeEffects: TrnChangeEffects
     private lateinit var positionMoveService: PositionMoveService
 
     private val owner = SystemUser("test-user", "test@example.com")
@@ -73,21 +73,21 @@ class PositionMoveServiceTest {
     @BeforeEach
     fun setUp() {
         trnRepository = mock()
-        portfolioService = mock()
+        writablePortfolios = mock()
         fxTransactions = mock()
         trnService = mock()
-        cacheInvalidationProducer = mock()
+        trnChangeEffects = mock()
         positionMoveService =
             PositionMoveService(
                 trnRepository,
-                portfolioService,
+                writablePortfolios,
                 fxTransactions,
                 trnService,
-                cacheInvalidationProducer
+                trnChangeEffects
             )
 
-        whenever(portfolioService.find("source-portfolio-id")).thenReturn(sourcePortfolio)
-        whenever(portfolioService.find("target-portfolio-id")).thenReturn(targetPortfolio)
+        whenever(writablePortfolios.find("source-portfolio-id")).thenReturn(sourcePortfolio)
+        whenever(writablePortfolios.find("target-portfolio-id")).thenReturn(targetPortfolio)
     }
 
     @Test
@@ -317,7 +317,7 @@ class PositionMoveServiceTest {
                 base = NZD,
                 owner = owner
             )
-        whenever(portfolioService.find("nzd-portfolio-id")).thenReturn(nzdTargetPortfolio)
+        whenever(writablePortfolios.find("nzd-portfolio-id")).thenReturn(nzdTargetPortfolio)
 
         val trn = createBuyTransaction("trn-1", sourcePortfolio)
         whenever(trnRepository.findByPortfolioIdAndAssetId(sourcePortfolio.id, MSFT.id))
@@ -381,8 +381,8 @@ class PositionMoveServiceTest {
             )
         )
 
-        verify(cacheInvalidationProducer).sendTransactionEvent(sourcePortfolio.id, tradeDate)
-        verify(cacheInvalidationProducer).sendTransactionEvent(targetPortfolio.id, tradeDate)
+        verify(trnChangeEffects).invalidate(sourcePortfolio.id, tradeDate)
+        verify(trnChangeEffects).invalidate(targetPortfolio.id, tradeDate)
     }
 
     @Test

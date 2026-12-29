@@ -21,6 +21,10 @@ interface Valuation {
 
     fun build(trnQuery: TrustedTrnQuery): PositionResponse
 
+    /**
+     * [portfolio]'s positions, built from its own transactions. With [value] they are valued, and
+     * today's value is published for bc-data to store.
+     */
     fun getPositions(
         portfolio: Portfolio,
         valuationDate: String = DateUtils.TODAY,
@@ -36,6 +40,8 @@ interface Valuation {
     /**
      * Values positions. This should also set the Asset details as the caller has only
      * minimal knowledge.  MarketData contains asset and market details
+     *
+     * Only answers: nothing is published, as the caller chose the positions.
      *
      * @param positions to value
      * @return positions with values and hydrated Asset objects

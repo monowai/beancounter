@@ -1,10 +1,12 @@
 package com.beancounter.common.model
 
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.Money
+import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
+import java.math.MathContext
 
 /**
- * Summary Money Values used for financial calculations.
+ * Summary Money Values used for financial calculations. Amounts are held at full precision; see [Money].
  *
  * @author mikeh
  * @since 2019-01-28
@@ -12,47 +14,83 @@ import java.math.BigDecimal
 data class MoneyValues(
     val currency: Currency
 ) {
+    @get:Money
     var dividends: BigDecimal = BigDecimal.ZERO
+
+    /** Costs of holding this, recorded on it as an EXPENSE or DEDUCTION; they lower [totalGain]. */
+    @get:Money
     var expenses: BigDecimal = BigDecimal.ZERO
 
     // Cost in Currency terms
+    @get:Money
     var costValue: BigDecimal = BigDecimal.ZERO
 
     // Internal accounting - tracks the basis used for computing cost.
+    @get:Money
     var costBasis: BigDecimal = BigDecimal.ZERO
+
+    @get:Money
     var fees: BigDecimal = BigDecimal.ZERO
+
+    @get:Money
     var purchases: BigDecimal = BigDecimal.ZERO
+
+    @get:Money
     var sales: BigDecimal = BigDecimal.ZERO
+
+    @get:Money
     var marketValue: BigDecimal = BigDecimal.ZERO
 
     // Cash reserved by PROPOSED (unsettled) cash legs that will move this cash
     // asset once they settle. Signed and in the same currency/bucket as
     // marketValue, so marketValue + earmarked = the "nominal" balance. Zero for
     // non-cash positions.
+    @get:Money
     var earmarked: BigDecimal = BigDecimal.ZERO
     var weight: BigDecimal = BigDecimal.ZERO
-    var irr: BigDecimal = BigDecimal.ZERO
+    var irr: BigDecimal? = null
 
     /** IRR over every cycle the asset has been held; [irr] covers only the current holding. */
-    var lifetimeIrr: BigDecimal = BigDecimal.ZERO
-    var roi: BigDecimal = BigDecimal.ZERO
+    var lifetimeIrr: BigDecimal? = null
+
+    /** Total gain over everything paid in, as a ratio. Null when nothing was paid in. */
+    var roi: BigDecimal? = null
     var priceData: PriceData = PriceData()
     var averageCost: BigDecimal = BigDecimal.ZERO
 
     /**
      * How much gain has been realised for the position.
      */
+    @get:Money
     var realisedGain: BigDecimal = BigDecimal.ZERO
+
+    @get:Money
     var unrealisedGain: BigDecimal = BigDecimal.ZERO
-    var totalGain: BigDecimal = BigDecimal.ZERO
+
+    /** [realisedGain] + [unrealisedGain] + [dividends] - [expenses]. Null when it is not known. */
+    @get:Money
+    var totalGain: BigDecimal? = BigDecimal.ZERO
+
+    /** False when an amount had no rate into [currency]: [totalGain], [roi] and the IRRs are then null. */
+    @JsonIgnore
+    var gainKnown: Boolean = true
+
+    @get:Money
     var gainOnDay: BigDecimal = BigDecimal.ZERO
 
-    /** A disposal of [disposed] out of the [held] quantity takes its share of the cost with it. */
+    /**
+     * A disposal of [disposed] out of the [held] quantity takes its share of the cost with it.
+     *
+     * @return the cost that left
+     */
     fun relieveCost(
         disposed: BigDecimal,
         held: BigDecimal
-    ) {
-        costBasis = costBasis.subtract(MathUtils.divide(costBasis.multiply(disposed), held))
+    ): BigDecimal {
+        if (held.signum() == 0) return BigDecimal.ZERO
+        val relieved = costBasis.multiply(disposed).divide(held, MathContext.DECIMAL128)
+        costBasis = costBasis.subtract(relieved)
+        return relieved
     }
 
     fun resetCosts() {

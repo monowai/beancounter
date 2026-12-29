@@ -1,23 +1,30 @@
 package com.beancounter.event.backfill
 
-import com.beancounter.auth.AuthConfig
 import com.beancounter.auth.client.LoginService
-import com.beancounter.auth.model.OpenIdResponse
 import com.beancounter.client.services.PortfolioServiceClient
 import com.beancounter.client.services.PriceService
+import com.beancounter.common.contracts.PortfoliosResponse
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.event.corporate.CorporateEventStore
 import com.beancounter.event.distribution.PositionService
+import com.beancounter.event.utils.SERVICE_IDENTITY
 import com.beancounter.event.utils.TestHelpers
+import com.beancounter.event.utils.stubServiceLogin
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mockingDetails
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import org.springframework.security.authentication.TestingAuthenticationToken
+import org.springframework.security.core.Authentication
+import org.springframework.security.core.context.SecurityContextHolder
 import java.time.LocalDate
 
 /**
@@ -82,7 +89,71 @@ class EventLoaderTest {
         eventLoader.loadEvents(portfolio, TestHelpers.TEST_DATE)
 
         assertThat(invocations(eventStore, "save")).isEqualTo(1)
-        assertThat(invocations(portfolioService, "getPortfolioById")).isZero()
+        assertThat(invocations(portfolioService, "getWritablePortfolio")).isZero()
+    }
+
+    @AfterEach
+    fun clearIdentity() = SecurityContextHolder.clearContext()
+
+    @Test
+    fun `should load as the service and give the thread back the caller's identity`() {
+        val caller = signIn()
+        holding("AAA")
+        whenever(priceService.getEvents(any())).thenReturn(PriceResponse(emptyList()))
+        val loadedAs = mutableListOf<Authentication?>()
+        whenever(positionService.getPositions(portfolio, date.toString())).thenAnswer {
+            loadedAs += SecurityContextHolder.getContext().authentication
+            PositionResponse(Positions(portfolio))
+        }
+
+        eventLoader.loadEvents(portfolio.id, TestHelpers.TEST_DATE)
+
+        assertThat(loadedAs).containsExactly(SERVICE_IDENTITY)
+        assertThat(SecurityContextHolder.getContext().authentication).isSameAs(caller)
+    }
+
+    @Test
+    fun `should give the thread back the caller's identity when a load fails`() {
+        val caller = signIn()
+        holding("AAA")
+        whenever(positionService.getPositions(portfolio, date.toString())).thenThrow(IllegalStateException("no answer"))
+
+        assertThatThrownBy { eventLoader.loadEvents(portfolio.id, TestHelpers.TEST_DATE) }
+            .isInstanceOf(IllegalStateException::class.java)
+
+        assertThat(SecurityContextHolder.getContext().authentication).isSameAs(caller)
+    }
+
+    @Test
+    fun `should load and backfill every portfolio the service sees, not only the caller's`() {
+        val caller = signIn()
+        holding("AAA")
+        whenever(priceService.getEvents(any())).thenReturn(PriceResponse(emptyList()))
+        whenever(portfolioService.portfolios).thenAnswer {
+            val all = SecurityContextHolder.getContext().authentication == SERVICE_IDENTITY
+            PortfoliosResponse(if (all) listOf(portfolio) else emptyList())
+        }
+
+        assertThat(eventLoader.loadEvents(TestHelpers.TEST_DATE)).isEqualTo(1)
+        assertThat(eventLoader.backFillEvents(TestHelpers.TEST_DATE, TestHelpers.TEST_DATE))
+            .containsExactly(portfolio.code)
+
+        assertThat(invocations(backFillService, "backFillEvents")).isEqualTo(1)
+        assertThat(SecurityContextHolder.getContext().authentication).isSameAs(caller)
+    }
+
+    private fun signIn(): Authentication =
+        TestingAuthenticationToken("caller", null).also { SecurityContextHolder.getContext().authentication = it }
+
+    @Test
+    fun `should not load events for a portfolio the caller may only view`() {
+        whenever(portfolioService.getWritablePortfolio("view-only"))
+            .thenThrow(ForbiddenException("You cannot change portfolio VIEW"))
+
+        assertThatThrownBy { eventLoader.loadEvents("view-only", TestHelpers.TEST_DATE) }
+            .isInstanceOf(ForbiddenException::class.java)
+
+        assertThat(invocations(loginService, "loginM2m")).isZero()
     }
 
     @Test
@@ -119,11 +190,8 @@ class EventLoaderTest {
         assetCodes.forEach {
             positions.add(TestHelpers.createTestPosition(TestHelpers.createTestAsset(code = it), portfolio))
         }
-        whenever(portfolioService.getPortfolioById(portfolio.id)).thenReturn(portfolio)
-        val authConfig = mock<AuthConfig>()
-        whenever(authConfig.clientSecret).thenReturn("secret")
-        whenever(loginService.authConfig).thenReturn(authConfig)
-        whenever(loginService.loginM2m(any())).thenReturn(OpenIdResponse("token", "scope", 60L, "Bearer"))
+        whenever(portfolioService.getWritablePortfolio(portfolio.id)).thenReturn(portfolio)
+        loginService.stubServiceLogin()
         whenever(dateSplitter.dateRange(TestHelpers.TEST_DATE, DateUtils.TODAY)).thenReturn(listOf(date))
         whenever(positionService.getPositions(portfolio, date.toString())).thenReturn(PositionResponse(positions))
         whenever(positionService.includePosition(any())).thenReturn(true)

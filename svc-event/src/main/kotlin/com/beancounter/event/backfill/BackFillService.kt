@@ -34,7 +34,7 @@ class BackFillService(
                 toDate
             )
         val portfolio =
-            portfolioService.getPortfolioById(portfolioId)
+            portfolioService.getWritablePortfolio(portfolioId)
         log.debug("BackFill code: ${portfolio.code}, id: ${portfolio.id}")
         var eventCount = 0
         for (asAtDate in dates) {

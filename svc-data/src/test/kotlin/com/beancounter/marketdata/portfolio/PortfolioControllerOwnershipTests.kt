@@ -102,6 +102,7 @@ internal class PortfolioControllerOwnershipTests {
                 tokenA
             )
         ).hasNoNullFieldsOrPropertiesExcept(
+            "irr",
             "gainOnDay",
             "assetClassification",
             "valuedAt",

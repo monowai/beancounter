@@ -1,14 +1,13 @@
 package com.beancounter.marketdata.payslip
 
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.assets.AssetFinder
-import com.beancounter.marketdata.portfolio.PortfolioAccessControl
 import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Service
@@ -22,7 +21,7 @@ import java.time.LocalDate
 class PayslipAccess(
     private val trnRepository: TrnRepository,
     private val portfolioRepository: PortfolioRepository,
-    private val accessControl: PortfolioAccessControl,
+    private val writablePortfolios: WritablePortfolios,
     private val assetFinder: AssetFinder,
     private val payslipCalendar: PayslipCalendar,
     private val systemUserService: SystemUserService
@@ -52,17 +51,7 @@ class PayslipAccess(
     private fun isOwn(portfolio: Portfolio) = portfolio.owner.id == systemUserService.getOrThrow().id
 
     /** The portfolio a statement is read into, which a user with a full share may do for its owner. */
-    fun writablePortfolio(portfolioId: String): Portfolio {
-        val portfolio =
-            portfolioRepository
-                .findById(portfolioId)
-                .filter { accessControl.canView(it) }
-                .orElseThrow { NotFoundException("Portfolio not found: $portfolioId") }
-        if (!accessControl.canWrite(portfolio)) {
-            throw ForbiddenException("You cannot change portfolio ${portfolio.code}")
-        }
-        return portfolio
-    }
+    fun writablePortfolio(portfolioId: String): Portfolio = writablePortfolios.find(portfolioId)
 
     /** Throws [BusinessException] (400) when the portfolio's owner already has a payslip for [payDate]. */
     fun requireNewPayDate(

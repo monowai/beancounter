@@ -87,8 +87,10 @@ data class Payslip(
         )
 }
 
+/** [warnings] say what the write did to the owner's cash that they should check. */
 data class PayslipResponse(
-    val data: Payslip
+    val data: Payslip,
+    val warnings: List<String> = emptyList()
 )
 
 /** The caller's payslips, newest trade date first. */

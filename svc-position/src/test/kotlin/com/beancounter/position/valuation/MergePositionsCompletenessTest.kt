@@ -22,7 +22,8 @@ class MergePositionsCompletenessTest {
         setOf(
             "quantityValues", // mergeQuantities
             "moneyValues", // mergeMoneyValues per bucket, FX-converted
-            "periodicCashFlows", // addAll
+            "periodicCashFlows", // the TRADE view of cashFlowsByCurrency
+            "cashFlowsByCurrency", // per currency, taken from the source view already in it
             "held", // per-broker quantities, summed by broker name
             "subAccounts", // per-sub-account balances, summed by code
             "dateValues", // mergeDates (earliest firstTransaction/opened)

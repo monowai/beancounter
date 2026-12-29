@@ -27,7 +27,6 @@ import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.SettleTransactionsRequest
 import com.beancounter.marketdata.trn.TrnRepository
@@ -278,7 +277,7 @@ class PayslipSettleTest {
      */
     private fun sweep(payDate: LocalDate): List<Trn> =
         trnRepository.findByCallerRefProviderAndCallerRefBatch(
-            AUTO_PROVIDER,
+            CallerRef.AUTO_SETTLE,
             PayslipLegs.callerId(payDate, PayslipLegs.SALARY)
         )
 
@@ -302,7 +301,7 @@ class PayslipSettleTest {
                 listOf(
                     payee.leg(
                         CallerRef(
-                            AUTO_PROVIDER,
+                            CallerRef.AUTO_SETTLE,
                             PayslipLegs.callerId(payDate, PayslipLegs.SALARY),
                             "${portfolio.id}-$type"
                         ),
@@ -549,6 +548,33 @@ class PayslipSettleTest {
     }
 
     @Test
+    fun `should pass on the doubt about whose a salary's cash legs are`() {
+        val (payee, master) = funded("pst-doubt")
+        val payDate = paid.minusDays(9)
+        val scheduled = payee.scheduled(payDate)
+        val salary = payee.legs(TrnStatus.PROPOSED).single { it.trnType == TrnType.DEPOSIT }
+        trnRepository.save(salary.copy(trnType = TrnType.INCOME))
+        // Half a pair, with a reference that two owners' salaries have: whose it is, is a guess.
+        Payee("pst-doubt-other").scheduled(payDate)
+        trnRepository.deleteById(swept(payee, master, payDate).first())
+
+        assertThat(warnings(settle(payee, scheduled))).singleElement().asString().contains(salary.id)
+
+        val again =
+            mapOf(
+                "portfolioId" to payee.portfolio.id,
+                "cashAssetId" to payee.cash.id,
+                "tradeDate" to payDate.toString(),
+                "grossSalary" to BigDecimal("12000"),
+                "tax" to BigDecimal("800")
+            )
+        val amended = call(put(path(scheduled)), payee.token, body = again)
+        assertThat(warnings(amended)).singleElement().asString().contains(salary.id)
+    }
+
+    private fun warnings(response: JsonNode) = response.path("warnings").toList().map { it.asString() }
+
+    @Test
     fun `should take a swept salary back from the funding portfolio when its salary is unsettled`() {
         val (payee, master) = funded("pst-swept-unsettle")
         val payDate = paid.minusDays(4)
@@ -585,16 +611,19 @@ class PayslipSettleTest {
     private inner class Shared(
         name: String,
         val payDate: LocalDate,
-        accessLevel: ShareAccessLevel = ShareAccessLevel.VIEW
+        accessLevel: ShareAccessLevel = ShareAccessLevel.VIEW,
+        linked: Boolean = false
     ) {
         private val funded = funded(name)
         val payee: Payee = funded.first
+        val fundingCode = funded.second.code
         val viewer = Payee("$name-viewer")
         val payslip: JsonNode = payee.scheduled(payDate).also { settle(payee, it) }
         val swept: List<String> = swept(payee, funded.second, payDate)
         val salary: Trn get() = payee.legs(TrnStatus.SETTLED).single { it.trnType == TrnType.DEPOSIT }
 
         init {
+            if (linked) sweep(payDate).forEach { trnRepository.save(it.apply { settlesTrnId = salary.id }) }
             portfolioShareRepository.save(
                 PortfolioShare(
                     portfolio = payee.portfolio,
@@ -672,6 +701,27 @@ class PayslipSettleTest {
         shared.assertUntouched()
 
         call(delete(path(shared.payslip)), shared.viewer.token, status().isNotFound)
+        shared.assertUntouched()
+    }
+
+    @Test
+    fun `should leave a swept salary settled for the same sharer when its cash legs name it`() {
+        val shared = Shared("pst-full-linked", paid.minusDays(12), ShareAccessLevel.FULL, linked = true)
+
+        call(
+            patch("/trns/${shared.salary.id}/status"),
+            shared.viewer.token,
+            status().isForbidden,
+            TrnStatusUpdateRequest(TrnStatus.PROPOSED)
+        )
+        shared.assertUntouched()
+
+        call(
+            post("/trns/portfolio/${shared.payee.portfolio.id}/unsettle"),
+            shared.viewer.token,
+            status().isForbidden,
+            SettleTransactionsRequest(listOf(shared.salary.id))
+        )
         shared.assertUntouched()
     }
 

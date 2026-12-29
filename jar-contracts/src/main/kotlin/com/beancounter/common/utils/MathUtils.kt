@@ -19,6 +19,7 @@ class MathUtils private constructor() {
         val MONTHS_PER_YEAR: BigDecimal = BigDecimal(12)
 
         private const val MONEY_SCALE = 2
+        private const val EXACT_SCALE = 12
 
         // Unit prices are not money amounts - unitised funds quote well beyond cents,
         // so prices are capped rather than rounded to MONEY_SCALE.
@@ -56,6 +57,25 @@ class MathUtils private constructor() {
             rate: BigDecimal?,
             moneyScale: Int = MONEY_SCALE
         ): BigDecimal = calculationUtils.multiplyAbs(money, rate, moneyScale)
+
+        /**
+         * [money] taken to another currency at [rate], at full precision: amounts are rounded
+         * where they are shown, never on the way there. A zero [rate] is one that was never
+         * recorded, and leaves [money] as it is.
+         */
+        @JvmStatic
+        fun convert(
+            money: BigDecimal,
+            rate: BigDecimal
+        ): BigDecimal = if (rate.signum() == 0) money else money.multiply(rate)
+
+        /**
+         * [value] as money is shown: to the cent. A share of a cost that never ends, like a third,
+         * leaves half a cent a hair short, so the hair is rounded away first.
+         */
+        @JvmStatic
+        fun toMoney(value: BigDecimal): BigDecimal =
+            value.setScale(EXACT_SCALE, RoundingMode.HALF_UP).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
 
         /**
          * Convert a unit price, retaining its precision. Unlike [multiplyAbs] the result

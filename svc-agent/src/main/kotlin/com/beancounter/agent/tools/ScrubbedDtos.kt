@@ -43,7 +43,7 @@ data class ScrubbedPortfolio(
  *   assetCode, assetName, market   — public identifiers
  *   priceClose                     — public market price
  *   changePercent                  — today's price move (0.012 = +1.2%)
- *   xirr                           — annualised money-weighted return
+ *   xirr                           — money-weighted return, yearly from a year held
  *   weight                         — portfolio weight (0.125 = 12.5%)
  *   category                       — asset class
  *   opened                         — ISO date this position opened (YYYY-MM-DD,

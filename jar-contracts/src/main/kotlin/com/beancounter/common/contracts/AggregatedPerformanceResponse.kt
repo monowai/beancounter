@@ -15,13 +15,14 @@ import java.time.LocalDate
  * inception-to-date total at this date for tooltip / context use.
  *
  * Composite TWR (`growthOf1000`, `cumulativeReturn`) is chained sub-period
- * with beginning-of-sub-period AUM weights in display currency, per GIPS.
+ * with beginning-of-sub-period AUM weights in display currency, per GIPS. Both are null
+ * from the first day the portfolios together are worth less than nothing.
  */
 data class AggregatedPerformanceDataPoint(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val date: LocalDate,
-    val growthOf1000: BigDecimal = BigDecimal.ZERO,
-    val cumulativeReturn: BigDecimal = BigDecimal.ZERO,
+    val growthOf1000: BigDecimal? = null,
+    val cumulativeReturn: BigDecimal? = null,
     val marketValue: BigDecimal = BigDecimal.ZERO,
     val netContributions: BigDecimal = BigDecimal.ZERO,
     val lifetimeContributions: BigDecimal = BigDecimal.ZERO,
@@ -34,10 +35,9 @@ data class AggregatedPerformanceData(
     val series: List<AggregatedPerformanceDataPoint> = emptyList(),
     /**
      * Aggregate money-weighted return (XIRR) for the requested window, as an
-     * annualised decimal (0.10 = +10% p.a.). Null when the solver could not
-     * converge or there were insufficient flows. For windows shorter than
-     * ~1 year, IrrCalculator falls back to simple ROI on the pooled flows;
-     * consumers should label sub-year results as "cumulative", not "p.a."
+     * annualised decimal (0.10 = +10% p.a.). Null when the flows have no
+     * return. For windows under a year it is the window's own return, not
+     * annualised (GIPS); label it "cumulative", not "p.a."
      */
     val xirr: BigDecimal? = null,
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")

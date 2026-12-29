@@ -34,7 +34,7 @@ data class Portfolio(
         precision = 15,
         scale = 6
     )
-    val irr: BigDecimal = BigDecimal.ZERO,
+    val irr: BigDecimal? = null,
     @Column(
         precision = 15,
         scale = 4

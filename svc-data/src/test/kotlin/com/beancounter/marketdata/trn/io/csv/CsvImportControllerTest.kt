@@ -7,6 +7,9 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.BrokerInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareAccessLevel
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -18,6 +21,8 @@ import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
+import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.utils.BcMvcHelper
 import com.beancounter.marketdata.utils.RegistrationUtils
@@ -63,6 +68,12 @@ internal class CsvImportControllerTest {
 
     @Autowired
     private lateinit var trnRepository: TrnRepository
+
+    @Autowired
+    private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
 
     @Autowired
     private lateinit var enrichmentFactory: EnrichmentFactory
@@ -251,6 +262,39 @@ internal class CsvImportControllerTest {
             .andExpect(jsonPath("$.data.recorded").value(3))
 
         assertThat(trnsOf(portfolio)).hasSize(3)
+    }
+
+    @Test
+    fun `should import a row and import it again when its cash is in a portfolio the caller cannot see`() {
+        val funding = helper.portfolio(PortfolioInput(code = "CSV-FUNDER", name = "Funding", currency = USD.code))
+        val portfolio = portfolioRepository.save(portfolio("CSV-FUNDED").copy(cashPortfolioId = funding.id))
+        val adviser = user("adviser")
+        portfolioShareRepository.save(
+            PortfolioShare(
+                portfolio = portfolio,
+                sharedWith = BcMvcHelper(mockMvc, adviser).portfolio(PortfolioInput(code = "CSV-ADVISER")).owner,
+                createdBy = portfolio.owner,
+                accessLevel = ShareAccessLevel.FULL,
+                status = ShareStatus.ACTIVE
+            )
+        )
+
+        fun import(cashAmount: String) {
+            val bought = bcRow(callerId = "FUNDED-1").toMutableList()
+            bought[bcHeaders.indexOf("CashAmount")] = cashAmount
+            val rows = request(portfolio, true, listOf(bought), null, bcHeaders)
+            val answer =
+                post(rows, adviser)
+                    .andExpect(status().isOk)
+                    .andReturn()
+                    .response.contentAsString
+            assertThat(answer).doesNotContain(funding.code).doesNotContain(trnsOf(funding).map { it.id })
+        }
+
+        import("-500")
+        assertThat(trnsOf(funding).single().tradeAmount).isEqualByComparingTo("500")
+        import("-400")
+        assertThat(trnsOf(funding).single().tradeAmount).isEqualByComparingTo("400")
     }
 
     @Test

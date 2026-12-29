@@ -24,7 +24,6 @@ import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
 import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.payslip.PayslipLegs
 import com.beancounter.marketdata.payslip.PayslipRequest
 import com.beancounter.marketdata.trn.TrnRepository
@@ -46,12 +45,15 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultMatcher
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /**
  * A bank account statement previewed against, and recorded into, a cash account, through MockMvc
@@ -104,7 +106,8 @@ class AccountStatementTest {
 
     /** A registered user with an SGD portfolio and a bank account. */
     private inner class Holder(
-        val name: String
+        val name: String,
+        funded: Boolean = false
     ) {
         val helper = BcMvcHelper(mockMvc, mockAuthConfig.getUserToken(SystemUser(name, "$name@testing.com")))
         val token: Jwt = helper.token
@@ -113,7 +116,10 @@ class AccountStatementTest {
             helper.registerUser()
         }
 
-        val portfolio: Portfolio = helper.portfolio(PortfolioInput(name.uppercase(), name, currency = SGD.code))
+        private val funding =
+            if (funded) helper.portfolio(PortfolioInput("$name-CASH", name, currency = SGD.code)).id else null
+        val portfolio: Portfolio =
+            helper.portfolio(PortfolioInput(name.uppercase(), name, currency = SGD.code, cashPortfolioId = funding))
         val bank: Asset = account("$name-BANK")
         val cpf: Asset = account("$name-CPF")
 
@@ -127,6 +133,7 @@ class AccountStatementTest {
             status: TrnStatus = TrnStatus.SETTLED,
             callerRef: CallerRef = CallerRef(),
             settlesTo: Asset = bank,
+            settleDate: LocalDate? = null,
             asset: Asset = bank,
             portfolio: Portfolio = this.portfolio,
             cashAmount: String =
@@ -153,6 +160,7 @@ class AccountStatementTest {
                     tradeAmount = value,
                     cashAmount = BigDecimal(cashAmount),
                     tradeDate = date,
+                    settleDate = settleDate,
                     status = status
                 )
             return trnService.save(portfolio, TrnRequest(portfolio.id, listOf(input))).single()
@@ -181,6 +189,17 @@ class AccountStatementTest {
 
         fun trns(status: TrnStatus): List<Trn> =
             trnRepository.findByPortfolioId(portfolio.id, LocalDate.of(2100, 1, 1), status).toList()
+
+        /** What the cash ladder says the account holds. */
+        fun ladderBalance(): BigDecimal {
+            val ladder = call("/trns/${portfolio.id}/cash-ladder/${bank.id}", token, "", request = ::get)
+            val newest = ladder.path("data").path("trns").first()
+            return ladder
+                .path("balances")
+                .path(newest.path("id").asString())
+                .path("balance")
+                .decimalValue()
+        }
 
         fun cash(): BigDecimal = trns(TrnStatus.SETTLED).fold(BigDecimal.ZERO) { sum, trn -> sum + trn.cashAmount }
 
@@ -392,6 +411,53 @@ class AccountStatementTest {
             .isEqualTo("NEW")
         assertThat(holder.preview(line("1", "920.15", day(12))).match("1")).describedAs("too far").isEqualTo("NEW")
     }
+
+    @Test
+    fun `should find the cash leg of a Friday trade the bank paid after the weekend`() {
+        val holder = Holder("ast-weekend")
+        val friday = closing.minusDays(7).with(TemporalAdjusters.previousOrSame(DayOfWeek.FRIDAY))
+        val tuesday = friday.plusDays(4)
+        val leg = { id: String -> CallerRef(CallerRef.AUTO_SETTLE, "trade-$id", "leg-$id") }
+        holder.entry(TrnType.WITHDRAWAL, "1000", friday, callerRef = leg("1"), settleDate = tuesday)
+        // An older leg has no settle date.
+        holder.entry(TrnType.WITHDRAWAL, "2000", friday, callerRef = leg("2"))
+
+        val preview = holder.preview(line("1", "1000.00", tuesday), line("2", "2000.00", tuesday))
+
+        assertThat(listOf("1", "2").map { preview.match(it) }).containsExactly("RECORDED", "RECORDED")
+        assertThat(recorded(preview)).isEqualByComparingTo("-3000")
+    }
+
+    @Test
+    fun `should leave cash the bank pays after the statement closes out of its balance`() {
+        val holder = Holder("ast-unsettled")
+        val leg = CallerRef(CallerRef.AUTO_SETTLE, "trade", "leg")
+        holder.entry(TrnType.WITHDRAWAL, "1000", day(1), callerRef = leg, settleDate = closing.plusDays(1))
+        holder.entry(TrnType.WITHDRAWAL, "18.40", day(3))
+
+        val preview = holder.preview(line("1", "18.40", day(3)))
+
+        assertThat(recorded(preview)).isEqualByComparingTo("-18.40")
+    }
+
+    @Test
+    fun `should count a trade's cash in a balance set after the trade and before the bank paid`() {
+        val holder = Holder("ast-between")
+        val leg = CallerRef(CallerRef.AUTO_SETTLE, "ast-between", "leg")
+        holder.entry(TrnType.DEPOSIT, "6000", day(20))
+        holder.entry(TrnType.WITHDRAWAL, "1000", day(6), callerRef = leg, settleDate = day(4))
+        holder.entry(TrnType.BALANCE, "5000", day(5))
+        val paid = line("1", "1000.00", day(4))
+
+        // An account moves on the trade date, so the balance set the day after has the 1000 in it.
+        val preview = holder.preview(paid)
+        assertThat(preview.match("1")).isEqualTo("RECORDED")
+        assertThat(recorded(preview)).isEqualByComparingTo("5000")
+        assertThat(recorded(preview)).isEqualByComparingTo(holder.ladderBalance())
+        assertThat(recorded(holder.preview(paid, closingDate = day(4)))).isEqualByComparingTo("5000")
+    }
+
+    private fun recorded(preview: JsonNode): BigDecimal = preview.path("balance").path("recorded").decimalValue()
 
     @Test
     fun `should find a settled payslip by its net pay`() {
@@ -671,6 +737,17 @@ class AccountStatementTest {
     }
 
     @Test
+    fun `should say what settling an entry did to its funding portfolio's cash`() {
+        val holder = Holder("ast-warned", funded = true)
+        val waiting = holder.entry(TrnType.EXPENSE, "40", day(3), TrnStatus.PROPOSED)
+
+        val committed = holder.commit(line("1", "40.00", day(3), settles = arrayOf("trnId" to waiting.id)))
+
+        val warnings = committed.path("warnings").toList().map { it.asString() }
+        assertThat(warnings).singleElement().asString().contains("overdraw")
+    }
+
+    @Test
     fun `should not settle a trade's own transfer without the trade`() {
         val holder = Holder("ast-transfer")
         val leg =
@@ -679,7 +756,7 @@ class AccountStatementTest {
                 "60",
                 day(3),
                 TrnStatus.PROPOSED,
-                CallerRef(CashAutoSettleService.AUTO_PROVIDER, "ast-trade", "ast-leg")
+                CallerRef(CallerRef.AUTO_SETTLE, "ast-trade", "ast-leg")
             )
         val shown = line("1", "60.00", day(3))
 

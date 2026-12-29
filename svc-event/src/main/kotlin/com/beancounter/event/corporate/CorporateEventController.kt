@@ -1,5 +1,7 @@
 package com.beancounter.event.corporate
 
+import com.beancounter.auth.client.LoginService
+import com.beancounter.auth.client.asService
 import com.beancounter.auth.model.AuthConstants
 import com.beancounter.client.services.PortfolioServiceClient
 import com.beancounter.common.event.CorporateEvent
@@ -45,7 +47,8 @@ class CorporateEventController(
     private val eventStore: CorporateEventStore,
     private val eventDistribution: EventDistribution,
     private val dateUtils: DateUtils,
-    private val portfolioService: PortfolioServiceClient
+    private val portfolioService: PortfolioServiceClient,
+    private val loginService: LoginService
 ) {
     @GetMapping(
         value = ["/{eventId}"],
@@ -82,6 +85,9 @@ class CorporateEventController(
         @PathVariable eventId: String
     ): CorporateEventResponse = eventStore[eventId]
 
+    @PreAuthorize(
+        "${AuthConstants.ADMIN_OR_SYSTEM} or (#portfolioId != null and hasAuthority('${AuthConstants.SCOPE_USER}'))"
+    )
     @PostMapping(
         value = ["/{eventId}"],
         produces = [MediaType.APPLICATION_JSON_VALUE]
@@ -98,7 +104,8 @@ class CorporateEventController(
               the work commits
             * Runs synchronously and returns the event once distribution has finished
 
-            Use this to reprocess events that may have failed or need to be regenerated.
+            Use this to reprocess events that may have failed or need to be regenerated. Without a
+            portfolio it reaches every holder, and is for an administrator or a service.
         """
     )
     @ApiResponses(
@@ -132,17 +139,22 @@ class CorporateEventController(
         @RequestParam(required = false) payDate: String? = null,
         @Parameter(
             description =
-                "Optional portfolio to create the transaction in. When given, only that portfolio " +
-                    "is distributed to, and it must be one the caller can access",
+                "Portfolio to create the transaction in, one the caller can change. An administrator or a " +
+                    "service may leave it out, for every portfolio that held the asset",
             example = "portfolio-123"
         )
         @RequestParam(required = false) portfolioId: String? = null
     ): CorporateEventResponse {
         val event = eventStore[eventId]
         val overridePayDate = payDate?.let { dateUtils.getDate(it).toString() }
-        // Resolved with the caller's token, so a portfolio they cannot see is refused.
-        val portfolio = portfolioId?.let { portfolioService.getPortfolioById(it) }
-        eventDistribution.processEvent(event.data, overridePayDate, portfolio?.id)
+        if (portfolioId == null) {
+            // As the service: bc-data names only the holders its caller may see.
+            loginService.asService { eventDistribution.processEvent(event.data, overridePayDate) }
+        } else {
+            // Resolved with the caller's token, so a portfolio they cannot change is refused.
+            val portfolio = portfolioService.getWritablePortfolio(portfolioId)
+            eventDistribution.processEvent(event.data, overridePayDate, portfolio.id)
+        }
         return event
     }
 
@@ -182,6 +194,7 @@ class CorporateEventController(
         @PathVariable assetId: String
     ): CorporateEventResponses = eventStore.getAssetEvents(assetId)
 
+    @PreAuthorize(AuthConstants.ADMIN_OR_SYSTEM)
     @DeleteMapping(
         value = ["/asset/{assetId}"],
         produces = [MediaType.APPLICATION_JSON_VALUE]
@@ -191,6 +204,7 @@ class CorporateEventController(
         description = """
             Deletes all stored corporate events for a specific asset.
             Use this to clean up incorrect events (e.g., wrong-company data from symbol collisions).
+            For an administrator or a service.
         """
     )
     @ApiResponses(
@@ -215,6 +229,7 @@ class CorporateEventController(
         )
     }
 
+    @PreAuthorize(AuthConstants.ADMIN_OR_SYSTEM)
     @PostMapping(
         value = ["/events"],
         consumes = [MediaType.APPLICATION_JSON_VALUE],
@@ -228,7 +243,7 @@ class CorporateEventController(
             The event is saved idempotently - if an event already exists for the same
             asset and record date, the existing event is returned.
 
-            Use this for manually backfilling historical events from external data sources.
+            Events come from the data feeds: this is for an administrator or a service.
         """
     )
     @ApiResponses(

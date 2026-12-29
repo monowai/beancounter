@@ -238,6 +238,7 @@ class TrnController(
         ) @RequestBody trnRequest: TrnRequest
     ): TrnResponse {
         TrnService.refusePayslipLegs(trnRequest)
+        TrnService.refuseCashLegs(trnRequest)
         val result = trnService.saveWithResult(trnRequest.portfolioId, trnRequest)
         return TrnResponse(result.trns, result.warnings)
     }
@@ -264,6 +265,9 @@ class TrnController(
             ApiResponse(
                 responseCode = "200",
                 description = "Transaction updated successfully"
+            ), ApiResponse(
+                responseCode = "403",
+                description = "The transaction, or cash that does not follow it, is where the caller cannot change it"
             ), ApiResponse(
                 responseCode = "404",
                 description = "Transaction not found"
@@ -353,6 +357,9 @@ class TrnController(
                 responseCode = "200",
                 description = "Transaction deleted successfully"
             ), ApiResponse(
+                responseCode = "403",
+                description = "The transaction, or cash that does not follow it, is where the caller cannot change it"
+            ), ApiResponse(
                 responseCode = "404",
                 description = "Transaction not found"
             )
@@ -417,6 +424,10 @@ class TrnController(
             ApiResponse(
                 responseCode = "200",
                 description = "Position moved successfully"
+            ),
+            ApiResponse(
+                responseCode = "403",
+                description = "A portfolio, or one with cash posted for the position, cannot be changed by the caller"
             ),
             ApiResponse(
                 responseCode = "404",

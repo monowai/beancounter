@@ -28,7 +28,7 @@ import java.time.LocalDate
 class TrnChangeEffectsTest {
     private val cashAutoSettleService: CashAutoSettleService = mock()
     private val cacheInvalidationProducer: CacheInvalidationProducer = mock()
-    private val effects = TrnChangeEffects(cashAutoSettleService, cacheInvalidationProducer, mock())
+    private val effects = TrnChangeEffects(cashAutoSettleService, mock(), cacheInvalidationProducer, mock())
 
     private val portfolio =
         Portfolio(
@@ -60,17 +60,17 @@ class TrnChangeEffectsTest {
     fun `should sync cash for each trn then invalidate once from the earliest trade date`() {
         val later = trn("later", LocalDate.of(2026, 3, 2))
         val earlier = trn("earlier", LocalDate.of(2026, 3, 1))
-        whenever(cashAutoSettleService.emitCompensatingTransfer(later))
+        whenever(cashAutoSettleService.emitCompensatingTransfer(later, null))
             .thenReturn(AutoSettleResult(warnings = listOf("later warning")))
-        whenever(cashAutoSettleService.emitCompensatingTransfer(earlier))
+        whenever(cashAutoSettleService.emitCompensatingTransfer(earlier, null))
             .thenReturn(AutoSettleResult(warnings = listOf("earlier warning")))
 
         val warnings = effects.afterChange(portfolio.id, listOf(later, earlier))
 
         assertThat(warnings).containsExactly("later warning", "earlier warning")
         inOrder(cashAutoSettleService, cacheInvalidationProducer) {
-            verify(cashAutoSettleService).emitCompensatingTransfer(later)
-            verify(cashAutoSettleService).emitCompensatingTransfer(earlier)
+            verify(cashAutoSettleService).emitCompensatingTransfer(later, null)
+            verify(cashAutoSettleService).emitCompensatingTransfer(earlier, null)
             verify(cacheInvalidationProducer).sendTransactionEvent(portfolio.id, earlier.tradeDate)
             verifyNoMoreInteractions()
         }
@@ -89,7 +89,7 @@ class TrnChangeEffectsTest {
         val earlier = trn("earlier", LocalDate.of(2026, 3, 4))
         // The edit moved the trade later; the replaced legs held the earlier date.
         val replacedLeg = trn("old-w", LocalDate.of(2026, 3, 1), funding, TrnType.WITHDRAWAL)
-        whenever(cashAutoSettleService.emitCompensatingTransfer(later)).thenReturn(
+        whenever(cashAutoSettleService.emitCompensatingTransfer(later, null)).thenReturn(
             AutoSettleResult(
                 transactions =
                     listOf(
@@ -99,7 +99,7 @@ class TrnChangeEffectsTest {
                 replaced = listOf(replacedLeg, trn("old-d", LocalDate.of(2026, 3, 1), portfolio, TrnType.DEPOSIT))
             )
         )
-        whenever(cashAutoSettleService.emitCompensatingTransfer(earlier)).thenReturn(
+        whenever(cashAutoSettleService.emitCompensatingTransfer(earlier, null)).thenReturn(
             AutoSettleResult(
                 transactions =
                     listOf(
@@ -121,7 +121,7 @@ class TrnChangeEffectsTest {
     @Test
     fun `should not invalidate a second time when the cash legs stay in the trade portfolio`() {
         val trade = trn("t", LocalDate.of(2026, 3, 2))
-        whenever(cashAutoSettleService.emitCompensatingTransfer(trade)).thenReturn(
+        whenever(cashAutoSettleService.emitCompensatingTransfer(trade, null)).thenReturn(
             AutoSettleResult(
                 transactions = listOf(trn("d", LocalDate.of(2026, 3, 1), portfolio, TrnType.DEPOSIT))
             )

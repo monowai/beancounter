@@ -1,11 +1,11 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.cash.CashAutoSettleService.Companion.AUTO_PROVIDER
 import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.registration.SystemUserService
 import jakarta.transaction.Transactional
@@ -76,7 +76,7 @@ class UserTrnFinder(
         excludeProvider: String? = null
     ): Long {
         val user = systemUserService.getOrThrow()
-        val excluded = listOfNotNull(AUTO_PROVIDER, excludeProvider)
+        val excluded = listOfNotNull(CallerRef.AUTO_SETTLE, excludeProvider)
         var count = 0L
 
         if (scope == ProposedScope.OWNED || scope == ProposedScope.ALL) {

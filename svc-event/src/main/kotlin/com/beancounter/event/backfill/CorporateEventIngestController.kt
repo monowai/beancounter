@@ -1,7 +1,6 @@
 package com.beancounter.event.backfill
 
 import com.beancounter.auth.model.AuthConstants
-import com.beancounter.client.services.PortfolioServiceClient
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.event.corporate.CorporateEventResponses
 import com.beancounter.event.corporate.CorporateEventStore
@@ -10,7 +9,6 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.CrossOrigin
@@ -49,11 +47,8 @@ class CorporateEventIngestController(
     private val eventLoader: EventLoader,
     private val assetEventLoader: AssetEventLoader,
     private val eventStore: CorporateEventStore,
-    private val portfolioService: PortfolioServiceClient,
     private val dateUtils: DateUtils
 ) {
-    private val log = LoggerFactory.getLogger(this::class.java)
-
     @PostMapping(
         value = ["/backfill/{portfolioId}"],
         produces = [MediaType.APPLICATION_JSON_VALUE]
@@ -114,6 +109,7 @@ class CorporateEventIngestController(
         )
     }
 
+    @PreAuthorize(AuthConstants.ADMIN_OR_SYSTEM)
     @PostMapping(
         value = ["/backfill"],
         produces = [MediaType.APPLICATION_JSON_VALUE]
@@ -129,7 +125,7 @@ class CorporateEventIngestController(
             * Generates dividend or split transactions for affected positions
             * Processes portfolios sequentially
 
-            Use this for bulk processing across all portfolios.
+            Use this for bulk processing across all portfolios. For an administrator or a service.
         """
     )
     @ApiResponses(
@@ -152,19 +148,7 @@ class CorporateEventIngestController(
         )
         @RequestParam(required = false) toDate: String = DateUtils.TODAY
     ): Map<String, Any> {
-        eventLoader.loadEvents(fromDate)
-        val portfolios = portfolioService.portfolios
-        log.info("Backfill events for portfolioCount: ${portfolios.data.size}, from: $fromDate, to: $toDate")
-        val processed = mutableListOf<String>()
-        for (portfolio in portfolios.data) {
-            log.info("BackFilling ${portfolio.code}, $fromDate to $toDate")
-            backFillService.backFillEvents(
-                portfolio.id,
-                fromDate,
-                toDate
-            )
-            processed.add(portfolio.code)
-        }
+        val processed = eventLoader.backFillEvents(fromDate, toDate)
         return mapOf(
             STATUS to COMPLETED,
             FROM_DATE to fromDate,
@@ -173,6 +157,7 @@ class CorporateEventIngestController(
         )
     }
 
+    @PreAuthorize(AuthConstants.ADMIN_OR_SYSTEM)
     @PostMapping(
         value = ["/load"],
         produces = [MediaType.APPLICATION_JSON_VALUE]
@@ -189,7 +174,8 @@ class CorporateEventIngestController(
             * Processes events from the specified date to today
             * Runs synchronously and returns once every portfolio is loaded
 
-            This is typically the first step in the corporate event workflow.
+            This is typically the first step in the corporate event workflow. For an administrator or
+            a service.
         """
     )
     @ApiResponses(
@@ -212,11 +198,10 @@ class CorporateEventIngestController(
         @RequestParam(required = false) fromDate: String = DateUtils.TODAY
     ): Map<String, Any> {
         dateUtils.requireNotAfterToday(FROM_DATE, fromDate)
-        eventLoader.loadEvents(fromDate)
         return mapOf(
             STATUS to COMPLETED,
             FROM_DATE to fromDate,
-            PORTFOLIOS to portfolioService.portfolios.data.size
+            PORTFOLIOS to eventLoader.loadEvents(fromDate)
         )
     }
 

@@ -12,9 +12,10 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.payerIn
-import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
+import com.beancounter.marketdata.trn.CashTrnServices
+import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
 import com.beancounter.marketdata.trn.settlement.cashLegInput
@@ -27,17 +28,17 @@ import java.math.BigDecimal
 @Transactional
 class PositionMoveService(
     private val trnRepository: TrnRepository,
-    private val portfolioService: PortfolioService,
+    private val writablePortfolios: WritablePortfolios,
     private val fxTransactions: FxTransactions,
     private val trnService: TrnService,
-    private val cacheInvalidationProducer: CacheInvalidationProducer,
+    private val trnChangeEffects: TrnChangeEffects,
     private val dateUtils: DateUtils = DateUtils()
 ) {
     private val log = LoggerFactory.getLogger(PositionMoveService::class.java)
 
     fun movePosition(request: PositionMoveRequest): PositionMoveResponse {
-        val sourcePortfolio = portfolioService.find(request.sourcePortfolioId)
-        val targetPortfolio = portfolioService.find(request.targetPortfolioId)
+        val sourcePortfolio = writablePortfolios.find(request.sourcePortfolioId)
+        val targetPortfolio = writablePortfolios.find(request.targetPortfolioId)
 
         val transactions =
             trnRepository
@@ -51,6 +52,14 @@ class PositionMoveService(
                 "No transactions found for asset ${request.assetId} in portfolio ${sourcePortfolio.code}"
             )
         }
+
+        // A private cash account pays only for trades of its owner.
+        transactions.mapNotNull { it.cashAsset }.forEach {
+            CashTrnServices.requireOwned(it, targetPortfolio.owner.id)
+        }
+
+        // Their cash legs stay where they are, each still linked to its trade.
+        trnChangeEffects.requireWriteToCashLegs(transactions) { it.copy(portfolio = targetPortfolio) }
 
         var compensatingCount = 0
 
@@ -78,8 +87,8 @@ class PositionMoveService(
         trnRepository.saveAll(transactions)
 
         val earliestDate = transactions.minOfOrNull { it.tradeDate } ?: dateUtils.date
-        cacheInvalidationProducer.sendTransactionEvent(sourcePortfolio.id, earliestDate)
-        cacheInvalidationProducer.sendTransactionEvent(targetPortfolio.id, earliestDate)
+        trnChangeEffects.invalidate(sourcePortfolio.id, earliestDate)
+        trnChangeEffects.invalidate(targetPortfolio.id, earliestDate)
 
         log.info(
             "Moved {} transactions for asset {} from portfolio {} to {}. Compensating transactions: {}",

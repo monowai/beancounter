@@ -157,29 +157,27 @@ class SettledTradeLookupTest {
     }
 
     @Test
-    fun `should return the trade when the leg sits in another owner's shared funding portfolio`() {
+    fun `should return the trade when the leg sits in another owner's shared portfolio`() {
         val fundingOwner = SystemUser()
         val fundingToken = mockAuthConfig.login(fundingOwner, systemUserService)
         val uniqueId = UUID.randomUUID().toString().substring(0, 8)
         val funding =
             BcMvcHelper(mockMvc, fundingToken)
                 .portfolio(PortfolioInput(code = "FUND_$uniqueId", base = "USD", currency = "USD"))
-        mockAuthConfig.login(testUser, systemUserService)
-        val invest =
-            BcMvcHelper(mockMvc, token).portfolio(
-                PortfolioInput(code = "INVX_$uniqueId", base = "USD", currency = "USD", cashPortfolioId = funding.id)
-            )
         portfolioShareRepository.save(
             PortfolioShare(
                 portfolio = funding,
-                sharedWith = invest.owner,
+                sharedWith = buy.portfolio.owner,
                 createdBy = funding.owner,
                 status = ShareStatus.ACTIVE
             )
         )
         mockAuthConfig.login(testUser, systemUserService)
-        val trade = buyInto(invest)
-        val fundingLeg = legsOf(trade).single { it.portfolio.id == funding.id }
+        // An older version could post the funding side to another owner's portfolio.
+        val fundingLeg =
+            trnRepository.save(
+                legsOf(buy).single { it.portfolio.id != buy.portfolio.id }.apply { portfolio = funding }
+            )
 
         val body =
             mockMvc
@@ -188,7 +186,7 @@ class SettledTradeLookupTest {
                 .andReturn()
                 .response.contentAsString
         val trns = objectMapper.readValue(body, TrnResponse::class.java).data.trns
-        assertThat(trns.map { it.id }).containsExactly(trade.id)
+        assertThat(trns.map { it.id }).containsExactly(buy.id)
     }
 
     private fun buyInto(portfolio: Portfolio): Trn =

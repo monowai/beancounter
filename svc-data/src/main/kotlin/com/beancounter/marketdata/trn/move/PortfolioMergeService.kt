@@ -4,6 +4,7 @@ import com.beancounter.common.contracts.PortfolioMergeResponse
 import com.beancounter.common.contracts.PositionMoveRequest
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service
 class PortfolioMergeService(
     private val trnRepository: TrnRepository,
     private val portfolioService: PortfolioService,
+    private val writablePortfolios: WritablePortfolios,
     private val positionMoveService: PositionMoveService
 ) {
     private val log = LoggerFactory.getLogger(PortfolioMergeService::class.java)
@@ -39,10 +41,10 @@ class PortfolioMergeService(
             throw BusinessException("Cannot merge a portfolio into itself")
         }
 
-        // Resolve both up front: PortfolioService.find enforces ownership/visibility,
-        // so a caller can't merge into (or out of) a portfolio they don't own.
-        val source = portfolioService.find(sourcePortfolioId)
-        val target = portfolioService.find(targetPortfolioId)
+        // Both up front, before anything moves: the source is deleted, so it must be the
+        // caller's own, and they must be able to write to the target.
+        val source = writablePortfolios.findOwned(sourcePortfolioId)
+        val target = writablePortfolios.find(targetPortfolioId)
 
         val assetIds =
             trnRepository.findDistinctAssetIdsByPortfolioIds(listOf(source.id)).toList()

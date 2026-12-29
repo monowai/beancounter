@@ -108,11 +108,16 @@ class OwnedAssetController(
         description = """
             Deletes an asset owned by the authenticated user.
             Only assets with a systemUser matching the current user can be deleted.
+            Refused (400) while transactions the caller cannot change still use the asset.
         """
     )
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Asset deleted successfully"),
+            ApiResponse(
+                responseCode = "400",
+                description = "Asset still used by transactions the caller cannot change"
+            ),
             ApiResponse(responseCode = "403", description = "Asset not owned by current user"),
             ApiResponse(responseCode = "404", description = "Asset not found")
         ]

@@ -9,6 +9,8 @@ import java.time.LocalDate
 import java.util.EnumMap
 import java.util.TreeMap
 
+private typealias GroupReturns = Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>>
+
 /**
  * A container for Position objects. Position will be added when requested.
  * <pre>
@@ -39,8 +41,42 @@ class Positions(
          * Get the trade currency for an asset from its AccountingType.
          */
         fun getTradeCurrency(asset: Asset): Currency = asset.accountingType?.currency ?: asset.market.currency
+
+        /**
+         * The currency of the holding [trn] is recorded on: its asset's, as a cost or an income can
+         * be in another. Cash is in the currency it was moved in.
+         */
+        fun holdingCurrency(trn: Trn): Currency =
+            if (CashUtils().isCashOrOnCashMarket(trn.asset)) {
+                trn.tradeCurrency
+            } else {
+                getTradeCurrency(trn.asset)
+            }
     }
 
+    /**
+     * The return of each group of holdings, by how they are grouped, the group's key (see [groupKey])
+     * and the view's currency. Holdings are pooled as they are for [totals]. Null when a group has no
+     * return, or when its trade values are in different currencies. A group of cash alone is left out.
+     */
+    var groupReturns: GroupReturns
+        get() = groupReturnsOnRead.value
+        set(value) {
+            groupReturnsOnRead = lazyOf(value)
+        }
+
+    @JsonIgnore
+    private var groupReturnsOnRead: Lazy<GroupReturns> = lazyOf(emptyMap())
+
+    /**
+     * Has [groupReturns] worked out by [returns] when first read. Most valuations are read for their
+     * values alone, and each return is a search over the cash flows of a group.
+     */
+    fun groupReturnsFrom(returns: () -> GroupReturns) {
+        groupReturnsOnRead = lazy(returns)
+    }
+
+    /** Every holding's cash flows in the portfolio's base currency, set by valuation. */
     @JsonIgnore
     val periodicCashFlows = PeriodicCashFlows()
 
@@ -50,6 +86,10 @@ class Positions(
      */
     @JsonIgnore
     var flowsOnDay: DayFlows = DayFlows.NONE
+
+    /** The held assets no price was found for, set by valuation: [totals] count them at nothing. */
+    @JsonIgnore
+    var unpriced: List<Asset> = emptyList()
 
     var isMixedCurrencies = false
 
@@ -147,35 +187,29 @@ class Positions(
                 Position(
                     trn.asset,
                     portfolio,
-                    trn.tradeCurrency
+                    holdingCurrency(trn)
                 )
             )
 
-        // Detect if we're re-entering a sold-out position
-        // A position is "reopening" if:
-        // 1. It's not a first trade (position already exists)
-        // 2. It has zero quantity
-        // 3. It had actual transactions (firstTransaction is set by Accumulator)
-        // 4. The transaction is a position-building type (BUY, not DIVI/SPLIT etc.)
-        //    Note: DIVIs can arrive after a position is sold out (ex-dividend dates)
-        //    and should not trigger a "reopen" with cash flow clearing
+        // A holding opens when a position-building type (BUY, not DIVI/SPLIT etc.) brings its first
+        // units, or its first since a sell-out. DIVIs can arrive after a sell-out (ex-dividend dates)
+        // and do not reopen it.
         val hasZeroQuantity = !position.quantityValues.hasPosition()
-        val hadActualTransactions = position.dateValues.firstTransaction != null
-        val isPositionBuildingTrn = TrnType.isPositionBuilding(trn.trnType)
-        val isReopening = !firstTrade && hasZeroQuantity && hadActualTransactions && isPositionBuildingTrn
+        val isOpening = hasZeroQuantity && TrnType.isPositionBuilding(trn.trnType)
+        val soldOutBefore = position.dateValues.closed != null || position.quantityValues.sold.signum() != 0
 
-        // Set opened date if first trade OR if re-entering after selling out completely.
         // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
         // splits and dividends stay on the trade date.
-        if (firstTrade || isReopening) {
+        if (firstTrade || isOpening) {
             position.dateValues.opened = trn.costPaidOn
         }
 
         // Re-entry after a complete sell-out starts a new investment cycle. The position's
         // IRR covers only the new cycle; the closed cycles are kept for the lifetime IRR.
+        // Money that moved before any units were held belongs to the first cycle.
         // Note: firstTransaction is NOT reset - it tracks the very first transaction ever for this asset
-        if (isReopening) {
-            position.periodicCashFlows.startNewCycle()
+        if (isOpening && soldOutBefore) {
+            position.startNewCycle()
         }
 
         return position
@@ -184,3 +218,6 @@ class Positions(
     fun getOrThrow(asset: Asset): Position =
         positions[toKey(asset)] ?: throw IllegalArgumentException("No position for $asset")
 }
+
+/** Whether these positions were valued without a price for [position]'s asset. */
+fun Positions.isUnpriced(position: Position): Boolean = unpriced.any { it.id == position.asset.id }

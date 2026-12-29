@@ -92,7 +92,7 @@ class Accumulator(
             )
         }
         if (shouldAddToCashFlows(trn.trnType)) {
-            position.periodicCashFlows.add(trn)
+            position.recordCashFlow(trn)
         }
 
         // Track broker holdings - only for trades that affect quantity per broker

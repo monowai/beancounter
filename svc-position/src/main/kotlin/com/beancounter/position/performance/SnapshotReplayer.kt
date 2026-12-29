@@ -9,7 +9,6 @@ import com.beancounter.position.performance.cache.CachedSnapshot
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -85,31 +84,41 @@ private class SnapshotReplay(
     private var netContributions = BigDecimal.ZERO
     private var cumulativeDividends = BigDecimal.ZERO
 
+    /** What BALANCE trns added beyond their contributions: earned before the day's money came in, not by it. */
+    private var restatedReturn = BigDecimal.ZERO
+
     fun snapshotOn(valDate: LocalDate): CachedSnapshot {
-        val cashFlowOnDate = advanceTo(valDate)
+        advanceWhile { it.tradeDate.isBefore(valDate) || (it.tradeDate == valDate && it.trnType == TrnType.SPLIT) }
+        val contributedBefore = netContributions
+        val hasFlow = remaining().takeWhile { it.tradeDate == valDate }.any { boundary.isFlowEvent(it) }
+        val valueBeforeFlow = if (hasFlow) marketValueOn(valDate) else null
+        val restatedBefore = restatedReturn
+        advanceWhile { it.tradeDate == valDate }
         return CachedSnapshot(
             valuationDate = valDate,
-            marketValue = prices.on(valDate).marketValue(positions, portfolio.currency),
-            externalCashFlow = cashFlowOnDate,
+            marketValue = marketValueOn(valDate),
+            externalCashFlow = netContributions.subtract(contributedBefore),
             netContributions = netContributions,
-            cumulativeDividends = cumulativeDividends
+            cumulativeDividends = cumulativeDividends,
+            holdsUnits = boundary.held(positions).isNotEmpty(),
+            valueBeforeFlow = valueBeforeFlow?.add(restatedReturn.subtract(restatedBefore))
         )
     }
 
+    private fun marketValueOn(valDate: LocalDate) = prices.on(valDate).marketValue(positions, portfolio.currency)
+
+    private fun remaining() = transactions.subList(trnIndex, transactions.size)
+
     /**
-     * Accumulates trns up to and including [valDate], folding contributions and
-     * dividends onto the running totals. Returns the flow dated [valDate].
+     * Accumulates the next trns for as long as they are [due], folding contributions and
+     * dividends onto the running totals.
      */
-    private fun advanceTo(valDate: LocalDate): BigDecimal {
-        var cashFlowOnDate = BigDecimal.ZERO
-        while (trnIndex < transactions.size && !transactions[trnIndex].tradeDate.isAfter(valDate)) {
+    private fun advanceWhile(due: (Trn) -> Boolean) {
+        while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
             val amount = accumulateFlow(trn)
             if (amount != null) {
                 netContributions = netContributions.add(amount)
-                if (trn.tradeDate == valDate) {
-                    cashFlowOnDate = cashFlowOnDate.add(amount)
-                }
             }
             // An excluded asset's dividend is money in from outside TWR (a flow above),
             // not income earned by the assets TWR measures.
@@ -118,14 +127,13 @@ private class SnapshotReplay(
             }
             trnIndex++
         }
-        return cashFlowOnDate
     }
 
     /**
      * Accumulates [trn] and returns the external flow it carries across the TWR
      * boundary, in portfolio currency, or null when it carries none.
      *
-     * - DEPOSIT, WITHDRAWAL and the other [TwrBoundary.isExternalCashFlow] types are flows.
+     * - Money that enters or leaves by itself is a flow; see [TwrBoundary.isExternalCashFlow].
      * - A BALANCE on an included asset restates the balance. The rise in its basis is
      *   fresh principal, so it is a flow. For a non-cash asset that basis is the cost
      *   [com.beancounter.position.accumulation.BalanceBehaviour] keeps, which grows only
@@ -136,22 +144,45 @@ private class SnapshotReplay(
      *   flow is the units' market value on the trade date, priced as the snapshot
      *   prices them, so the transfer itself is neither return nor loss. The trn's own
      *   price is often the original cost carried over and is not used.
-     * - A trade or dividend with no cash asset settles outside the portfolio: a buy is
-     *   funded from outside and sale proceeds or a dividend leave at once. The trade
+     * - A trade, dividend, income or cost with no cash asset settles outside the portfolio: a buy
+     *   or a cost is funded from outside and sale proceeds, a dividend or income leave at once. The trade
      *   amount is the flow, so a realised gain stays in the return when its proceeds go.
      */
     private fun accumulateFlow(trn: Trn): BigDecimal? {
         val basisBefore = boundary.balanceBasis(trn, positions, portfolio)
+        val valueBefore = if (basisBefore == null) null else holdingValue(trn)
         val inKindBefore = inKindState(trn)
         accumulator.accumulate(trn, positions)
         return when {
-            TwrBoundary.isExternalCashFlow(trn.trnType) -> trn.externalFlowIn(portfolio)
-            basisBefore != null -> boundary.balanceBasis(trn, positions, portfolio)?.subtract(basisBefore)
+            boundary.isExternalCashFlow(trn) -> trn.externalFlowIn(portfolio)
+            basisBefore != null -> balanceFlow(trn, basisBefore, valueBefore)
             boundary.isExcludedCashLeg(trn) -> trn.cashLegIn(portfolio)
             boundary.isSettledOutside(trn) -> boundary.settledOutsideFlow(trn, portfolio)
             inKindBefore != null -> inKindValue(trn, inKindBefore)
             else -> null
         }
+    }
+
+    /**
+     * What the holding [trn] is in is worth on its trade date, in portfolio currency; nothing without
+     * a price or cost.
+     */
+    private fun holdingValue(trn: Trn): BigDecimal {
+        val position = positions.getOrCreate(trn)
+        val unitValue = prices.on(trn.tradeDate).unitValue(position, portfolio.currency) ?: BigDecimal.ZERO
+        return position.quantityValues.getTotal().multiply(unitValue)
+    }
+
+    /** The contribution a BALANCE states. The rest of the rise in the holding's value goes to [restatedReturn]. */
+    private fun balanceFlow(
+        trn: Trn,
+        basisBefore: BigDecimal,
+        valueBefore: BigDecimal?
+    ): BigDecimal? {
+        val flow = boundary.balanceBasis(trn, positions, portfolio)?.subtract(basisBefore) ?: return null
+        val rise = holdingValue(trn).subtract(valueBefore ?: BigDecimal.ZERO)
+        restatedReturn = restatedReturn.add(rise.subtract(flow))
+        return flow
     }
 
     /** The position as an in-specie ADD or REDUCE of an included asset finds it; null for any other trn. */
@@ -179,7 +210,7 @@ private class SnapshotReplay(
         val unitsMoved = after.units.subtract(before.units)
         val unitValue = after.unitValue ?: before.unitValue
         return when {
-            unitValue != null -> unitsMoved.multiply(unitValue).setScale(2, RoundingMode.HALF_UP)
+            unitValue != null -> unitsMoved.multiply(unitValue)
             unitsMoved.signum() == 0 -> null
             else -> tradeAmountFlow(trn, unitsMoved)
         }

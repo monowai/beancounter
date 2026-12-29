@@ -20,6 +20,7 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
+import com.beancounter.position.Constants.Companion.usdCashBalance
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.irr.TwrCalculator
 import org.assertj.core.api.Assertions.assertThat
@@ -139,21 +140,26 @@ class PerformanceServiceTest {
         assertThat(dates).isSorted
     }
 
+    private fun isExternal(
+        type: TrnType,
+        asset: Asset = testAsset
+    ) = TwrBoundary().isExternalCashFlow(Trn(trnType = type, asset = asset))
+
     @Test
     fun `BUY and SELL are not external cash flows`() {
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.BUY)).isFalse()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.SELL)).isFalse()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.DIVI)).isFalse()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.SPLIT)).isFalse()
+        listOf(TrnType.BUY, TrnType.SELL, TrnType.DIVI, TrnType.SPLIT).forEach {
+            assertThat(isExternal(it)).describedAs("$it").isFalse()
+        }
     }
 
     @Test
-    fun `DEPOSIT, WITHDRAWAL, INCOME, DEDUCTION are external cash flows`() {
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.DEPOSIT)).isTrue()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.WITHDRAWAL)).isTrue()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.INCOME)).isTrue()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.DEDUCTION)).isTrue()
-        assertThat(TwrBoundary.isExternalCashFlow(TrnType.EXPENSE)).isTrue()
+    fun `INCOME, EXPENSE and DEDUCTION are external cash flows on cash but not on a holding`() {
+        assertThat(isExternal(TrnType.DEPOSIT)).isTrue()
+        assertThat(isExternal(TrnType.WITHDRAWAL)).isTrue()
+        listOf(TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION).forEach {
+            assertThat(isExternal(it, usdCashBalance)).describedAs("$it").isTrue()
+            assertThat(isExternal(it)).describedAs("$it").isFalse()
+        }
     }
 
     @Test
@@ -447,7 +453,7 @@ class PerformanceServiceTest {
             result.data.series
                 .first()
                 .growthOf1000
-                .toDouble()
+                ?.toDouble()
         ).isCloseTo(1000.0, Offset.offset(0.01))
     }
 

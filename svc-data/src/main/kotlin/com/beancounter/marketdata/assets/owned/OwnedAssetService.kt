@@ -8,7 +8,6 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetTraits
 import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
-import com.beancounter.marketdata.assets.admin.AssetCascadeDeleter
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.institution.InstitutionService
 import com.beancounter.marketdata.registration.SystemUserService
@@ -25,7 +24,7 @@ class OwnedAssetService(
     private val assetRepository: AssetRepository,
     private val systemUserService: SystemUserService,
     private val ownedAssetAccounting: OwnedAssetAccounting,
-    private val assetCascadeDeleter: AssetCascadeDeleter,
+    private val ownedAssetDeleter: OwnedAssetDeleter,
     private val cacheInvalidationProducer: CacheInvalidationProducer,
     private val institutionService: InstitutionService
 ) {
@@ -57,9 +56,9 @@ class OwnedAssetService(
 
     /**
      * Delete an asset owned by the current user.
-     * Cascades deletion to associated transactions and market data.
+     * Cascades deletion to associated transactions and market data, see [OwnedAssetDeleter].
      * @throws NotFoundException if asset not found
-     * @throws BusinessException if asset not owned by current user
+     * @throws BusinessException if asset not owned by current user, or still used elsewhere
      */
     fun deleteOwnedAsset(assetId: String) {
         val user =
@@ -72,8 +71,7 @@ class OwnedAssetService(
         if (asset.systemUser?.id != user.id) {
             throw BusinessException(AssetAccessControl.NOT_OWNED)
         }
-        assetCascadeDeleter.deleteDependents(assetId)
-        assetRepository.delete(asset)
+        ownedAssetDeleter.delete(listOf(asset))
     }
 
     /**

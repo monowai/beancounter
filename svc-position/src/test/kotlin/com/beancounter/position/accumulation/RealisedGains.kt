@@ -12,6 +12,7 @@ import com.beancounter.position.Constants
 import com.beancounter.position.Constants.Companion.PROP_COST_BASIS
 import com.beancounter.position.Constants.Companion.PROP_REALIZED_GAIN
 import com.beancounter.position.Constants.Companion.PROP_SALES
+import com.beancounter.position.hasAmount
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -144,13 +145,13 @@ class RealisedGains {
         }
 
         assertThat(tradeMoney)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 PROP_COST_BASIS,
                 BigDecimal.ZERO
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_SALES,
                 BigDecimal("2712.64")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 PROP_REALIZED_GAIN,
                 BigDecimal("612.41")
             )

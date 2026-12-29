@@ -4,20 +4,33 @@ import com.beancounter.common.contracts.BulkClassificationResponse
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.input.AssetInput
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.telemetry.runBlockingTraced
+import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.time.LocalDate
 
 private fun Positions.totalsFor(key: Position.In): Totals = requireNotNull(totals[key]) { "Missing totals for $key" }
+
+private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> {
+    val priced = prices.data.map { toKey(it.asset) }.toSet()
+    return positions.values
+        .filter { it.quantityValues.hasPosition() }
+        .map { it.asset }
+        .filterNot { toKey(it) in priced }
+}
 
 /**
  * Value the positions.
@@ -32,6 +45,7 @@ class PositionValuationService(
     private val calculationSupport: PositionCalculationSupport
 ) {
     private val cashUtils = CashUtils()
+    private val pooledReturns = PooledReturns(positionIrr)
     private val logger = LoggerFactory.getLogger(PositionValuationService::class.java)
 
     /** [live] values at live (delayed) quotes while each market is in session. */
@@ -90,16 +104,16 @@ class PositionValuationService(
             )
         }
 
+        positions.unpriced = positions.heldWithoutPrice(priceResponse)
+
         // Ensure gains are calculated for ALL positions, including those without market data
         // (e.g., closed positions where quantity = 0)
         calculateGainsForAllPositions(positions)
 
         weightsAndGains(positions)
-        val irr = positionIrr.of(positions.periodicCashFlows)
-        baseTotals.irr = irr
-        pfTotals.irr = irr
-        tradeTotals.irr = irr
+        totalReturns(positions)
         classify(positions, classifications)
+        positions.groupReturnsFrom { pooledReturns.byGroup(positions) }
 
         logger.trace(
             "Completed valuation of {} positions.",
@@ -128,6 +142,18 @@ class PositionValuationService(
         }
     }
 
+    /**
+     * Each total's IRR pools every holding's cash flows in that total's currency. Trade values in
+     * different currencies cannot be added, so a mixed-currency TRADE total is the base total.
+     */
+    private fun totalReturns(positions: Positions) {
+        pooledReturns.total(positions)
+        if (positions.isMixedCurrencies) {
+            val base = positions.totalsFor(Position.In.BASE)
+            positions.setTotal(Position.In.TRADE, base.copy(gainOnDay = BigDecimal.ZERO))
+        }
+    }
+
     private fun tradeCurrency(positions: Positions): Currency =
         if (positions.isMixedCurrencies) {
             positions.portfolio.base
@@ -145,7 +171,7 @@ class PositionValuationService(
      * Calculates gains (unrealisedGain and totalGain) for all positions.
      *
      * This ensures that positions without market data (e.g., closed positions with quantity=0)
-     * have their totalGain correctly calculated as: unrealisedGain + dividends + realisedGain.
+     * have their totalGain correctly calculated as: unrealisedGain + dividends + realisedGain - expenses.
      *
      * For positions that already went through MarketValue.value() -> Gains.value(),
      * this will recalculate with the same formula, producing the same result.
@@ -252,19 +278,40 @@ class PositionValuationService(
         totalsGroup: TotalsGroup,
         moneyValuesGroup: MoneyValuesGroup
     ) {
-        val roi = calculationSupport.calculateRoi(moneyValuesGroup.tradeMoneyValues)
-        positionIrr.anchorOpeningCostBasis(positionContext.position, moneyValuesGroup.tradeMoneyValues)
-        positionContext.position.periodicCashFlows.add(positionContext.position, positionContext.asAtDate)
-        positionContext.positions.periodicCashFlows.addAll(positionContext.position.periodicCashFlows.cashFlows)
-
-        val irr = positionIrr.ofPosition(positionContext.position, positionContext.asAtDate, roi)
-        val lifetimeIrr = positionIrr.lifetime(positionContext.position, positionContext.asAtDate, roi)
-        moneyValuesGroup.tradeMoneyValues.lifetimeIrr = lifetimeIrr
-        moneyValuesGroup.baseMoneyValues.lifetimeIrr = lifetimeIrr
-        moneyValuesGroup.portfolioMoneyValues.lifetimeIrr = lifetimeIrr
-
-        calculationSupport.updateTotals(totalsGroup.tradeTotals, moneyValuesGroup.tradeMoneyValues, roi, irr)
-        calculationSupport.updateTotals(totalsGroup.baseTotals, moneyValuesGroup.baseMoneyValues, roi, irr)
-        calculationSupport.updateTotals(totalsGroup.refTotals, moneyValuesGroup.portfolioMoneyValues, roi, irr)
+        val position = positionContext.position
+        val irrs = mutableMapOf<String, HoldingIrr>()
+        listOf(
+            Triple(Position.In.TRADE, moneyValuesGroup.tradeMoneyValues, totalsGroup.tradeTotals),
+            Triple(Position.In.BASE, moneyValuesGroup.baseMoneyValues, totalsGroup.baseTotals),
+            Triple(Position.In.PORTFOLIO, moneyValuesGroup.portfolioMoneyValues, totalsGroup.refTotals)
+        ).forEach { (bucket, moneyValues, totals) ->
+            val roi = calculationSupport.calculateRoi(moneyValues)
+            val irr =
+                irrs.getOrPut(position.getMoneyValues(bucket).currency.code) {
+                    holdingIrr(position, bucket, moneyValues, positionContext.asAtDate)
+                }
+            moneyValues.lifetimeIrr = irr.lifetime
+            calculationSupport.updateTotals(totals, moneyValues, roi, irr.current)
+        }
     }
+
+    private fun holdingIrr(
+        position: Position,
+        bucket: Position.In,
+        moneyValues: MoneyValues,
+        asAtDate: LocalDate
+    ): HoldingIrr {
+        positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
+        position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
+        if (!moneyValues.gainKnown) return HoldingIrr(current = null, lifetime = null)
+        val current = positionIrr.ofPosition(position, bucket)
+        val heldOnce = position.cashFlowsIn(bucket).closedCycles.isEmpty()
+        return HoldingIrr(current, lifetime = if (heldOnce) current else positionIrr.lifetime(position, bucket))
+    }
+
+    /** One holding's IRR in one currency: of the current holding, and of every time it was held. */
+    private class HoldingIrr(
+        val current: BigDecimal?,
+        val lifetime: BigDecimal?
+    )
 }

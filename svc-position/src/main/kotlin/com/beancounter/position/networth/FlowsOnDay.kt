@@ -4,7 +4,6 @@ import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.position.performance.TwrBoundary
 import com.beancounter.position.performance.externalFlowIn
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -14,8 +13,8 @@ import java.math.BigDecimal
  * positions are built from, so the Net Worth headline can show the day's cash flow
  * beside the market move without another read of bc-data.
  *
- * An external flow is what time-weighted return treats as one
- * ([TwrBoundary.isExternalCashFlow]), signed and sized by [externalFlowIn].
+ * It is any money paid in or out other than for a trade or as a dividend, the rent and costs of a
+ * holding included: they are not in the market move shown beside it. Signed and sized by [externalFlowIn].
  */
 @Component
 class FlowsOnDay(
@@ -35,7 +34,7 @@ class FlowsOnDay(
         var inflow = BigDecimal.ZERO
         var outflow = BigDecimal.ZERO
         trns
-            .filter { it.tradeDate == day && TwrBoundary.isExternalCashFlow(it.trnType) }
+            .filter { it.tradeDate == day && it.trnType.movesMoneyAlone }
             .map { it.externalFlowIn(portfolio) }
             .forEach { amount ->
                 if (amount.signum() > 0) inflow = inflow.add(amount) else outflow = outflow.add(amount)

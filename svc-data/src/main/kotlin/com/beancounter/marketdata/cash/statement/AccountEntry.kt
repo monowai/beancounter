@@ -1,8 +1,8 @@
 package com.beancounter.marketdata.cash.statement
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
-import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.cash.ladder.CashMovement
 import com.beancounter.marketdata.payslip.PayslipKey
 import com.beancounter.marketdata.payslip.PayslipLegs
@@ -11,7 +11,7 @@ import java.time.LocalDate
 
 /**
  * One movement of a cash account as a bank would print it. A payslip's cash legs are one entry of
- * its net pay; any other transaction is its own.
+ * its net pay; any other transaction is its own. Its [date] is the day the bank posts it.
  */
 internal data class AccountEntry(
     val date: LocalDate,
@@ -55,9 +55,12 @@ internal data class AccountEntry(
         private fun matchable(trn: Trn): Boolean =
             when (provider(trn)) {
                 SPEND_PROVIDER, StatementEntriesService.PROVIDER -> false
-                CashAutoSettleService.AUTO_PROVIDER -> trn.status == TrnStatus.SETTLED
+                CallerRef.AUTO_SETTLE -> trn.status == TrnStatus.SETTLED
                 else -> true
             }
+
+        /** When the bank posts [trn]: the day it settles where that is known, not the day of the trade. */
+        fun postedOn(trn: Trn): LocalDate = trn.settleDate ?: trn.tradeDate
 
         private fun inAccount(
             accountId: String,
@@ -69,7 +72,7 @@ internal data class AccountEntry(
             trns: List<Trn>,
             payslip: PayslipKey? = null
         ) = AccountEntry(
-            date = trns.first().tradeDate,
+            date = postedOn(trns.first()),
             moved = trns.sumOf { CashMovement.of(accountId, it) },
             settled = trns.none { it.status == TrnStatus.PROPOSED },
             trns = trns,

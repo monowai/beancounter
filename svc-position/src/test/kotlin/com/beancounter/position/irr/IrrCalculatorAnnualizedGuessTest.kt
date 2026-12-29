@@ -154,6 +154,6 @@ class IrrCalculatorAnnualizedGuessTest {
 
         // Should handle gracefully without division by zero
         assertThat(result).isNotNull
-        assertThat(result.isFinite()).isTrue
+        assertThat(result).isFinite
     }
 }

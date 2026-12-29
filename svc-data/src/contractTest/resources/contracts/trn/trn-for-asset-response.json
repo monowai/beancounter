@@ -163,7 +163,7 @@
         "code": "USV",
         "name": "TEST",
         "marketValue": 0,
-        "irr": 0,
+        "irr": null,
         "currency": {
           "code": "USD",
           "name": "Dollar",

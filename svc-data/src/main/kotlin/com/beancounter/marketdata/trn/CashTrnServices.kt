@@ -75,6 +75,28 @@ class CashTrnServices(
             tradeAmount: BigDecimal,
             tradeCashRate: BigDecimal
         ): BigDecimal = CashMovement.signed(trnType, MathUtils.divide(tradeAmount, tradeCashRate))
+
+        /**
+         * Whether [account] may pay for a trade of [ownerId]: a private one must be theirs. The
+         * balance of a currency is everyone's, whoever's request created it.
+         */
+        fun mayPay(
+            account: Asset,
+            ownerId: String?
+        ): Boolean = account.marketCode == CASH || account.systemUser?.let { it.id == ownerId } ?: true
+
+        /**
+         * [account], when it [mayPay] for a trade of [ownerId]. Another user's is refused, never
+         * replaced by another account. Thrown here, outside AssetFinder's transaction, so the caller
+         * decides the outcome.
+         */
+        fun requireOwned(
+            account: Asset,
+            ownerId: String?
+        ): Asset {
+            if (!mayPay(account, ownerId)) throw NotFoundException("Cash account not found: ${account.id}")
+            return account
+        }
     }
 
     /**
@@ -101,9 +123,11 @@ class CashTrnServices(
         }
         // A specific cash account, then the broker's designated account for this
         // currency, then the generic cash balance.
-        return findCashAccount(cashAccountCode, ownerId)
-            ?: findBrokerSettlementAccount(brokerId, cashCurrency)
-            ?: findGenericCash(cashCurrency)
+        val account =
+            findCashAccount(cashAccountCode, ownerId)
+                ?: findBrokerSettlementAccount(brokerId, cashCurrency)
+                ?: findGenericCash(cashCurrency)
+        return account?.let { requireOwned(it, ownerId) }
     }
 
     private fun findCashAccount(
@@ -120,24 +144,7 @@ class CashTrnServices(
         // rollback-only. Catching it does not undo that — TrnService.saveWithResult
         // then died at commit with UnexpectedRollbackException (a 500 on a trn
         // that had otherwise saved cleanly).
-        val byId = assetFinder.findOrNull(cashAccountCode) ?: return findPrivateCashAccount(cashAccountCode, ownerId)
-        return ownedOrPublic(byId, ownerId)
-    }
-
-    /**
-     * An asset found by id is anyone's, so a private one (it has a [Asset.systemUser]) must be
-     * [ownerId]'s: settling into another user's account is refused, never redirected to another
-     * account. Thrown here, outside AssetFinder's transaction, so the caller decides the outcome.
-     */
-    private fun ownedOrPublic(
-        asset: Asset,
-        ownerId: String?
-    ): Asset {
-        val owner = asset.systemUser ?: return asset
-        if (ownerId.isNullOrEmpty() || owner.id != ownerId) {
-            throw NotFoundException("Cash account not found: ${asset.id}")
-        }
-        return asset
+        return assetFinder.findOrNull(cashAccountCode) ?: findPrivateCashAccount(cashAccountCode, ownerId)
     }
 
     // Try to find as a private asset by code

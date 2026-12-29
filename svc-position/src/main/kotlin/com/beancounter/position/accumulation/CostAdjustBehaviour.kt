@@ -5,7 +5,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.utils.MathUtils.Companion.multiply
+import com.beancounter.common.utils.MathUtils.Companion.convert
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -18,7 +18,8 @@ import java.math.BigDecimal
  * - Cost basis corrections
  * - Wash sale adjustments
  *
- * A positive tradeAmount increases cost basis, negative decreases it.
+ * A positive tradeAmount increases cost basis, negative decreases it. With nothing held there is
+ * no cost to carry the change, so all of it is realised: a loss when positive, a gain when negative.
  */
 @Service
 class CostAdjustBehaviour(
@@ -48,18 +49,12 @@ class CostAdjustBehaviour(
         rate: BigDecimal,
         position: Position
     ) {
-        val adjustmentAmount = multiply(tradeAmount, rate)
-
-        // Adjust cost basis (positive increases, negative decreases)
-        moneyValues.costBasis = moneyValues.costBasis.add(adjustmentAmount)
-
-        // Recalculate average cost if we have quantity
-        val totalQuantity = position.quantityValues.getTotal()
-        if (moneyValues.costBasis != ZERO && totalQuantity.compareTo(ZERO) != 0) {
-            moneyValues.averageCost = averageCost.value(moneyValues.costBasis, totalQuantity)
+        val amount = convert(tradeAmount, rate)
+        if (position.quantityValues.hasPosition()) {
+            moneyValues.costBasis = moneyValues.costBasis.add(amount)
+        } else {
+            moneyValues.realisedGain = moneyValues.realisedGain.subtract(amount)
         }
-
-        // Update cost value
-        moneyValues.costValue = averageCost.getCostValue(position, moneyValues)
+        averageCost.restate(position, moneyValues)
     }
 }

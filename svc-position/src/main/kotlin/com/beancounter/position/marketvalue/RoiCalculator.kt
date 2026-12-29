@@ -8,10 +8,10 @@ private const val ROI_SCALE = 6
 
 /**
  * Provides functionality to calculate the Return on Investment (ROI) for financial positions.
- * This class calculates ROI based on the market value, cost basis, and dividends of an investment.
+ * This class calculates ROI based on the total gain and the purchases of an investment.
  *
- * <p>The ROI is the total return (realised gain + unrealised gain + dividends) expressed as a
- * ratio of the total capital deployed over the life of the position. This is a money-weighted
+ * <p>The ROI is the total return (realised gain + unrealised gain + dividends - expenses) expressed as
+ * a ratio of the total capital deployed over the life of the position. This is a money-weighted
  * "total return on cost" and pairs with the annualised IRR reported alongside it.</p>
  *
  * <p>Method {@code calculateROI}:
@@ -22,7 +22,8 @@ private const val ROI_SCALE = 6
  *     which is never reduced by sells. This keeps the numerator (gains on both sold and held shares)
  *     and the denominator (cost of all shares ever bought) on the same scope, so partially-sold
  *     positions are not inflated by dividing lifetime gains by only the residual holding cost.</li>
- *     <li>Returns zero when there are no purchases, to prevent division by zero.</li>
+ *     <li>Returns null when there are no purchases: with nothing paid in there is no return on it.
+ *     Null too when the gain is not known.</li>
  *     <li>The division is performed to 6 decimal places using {@link RoundingMode#HALF_UP}.</li>
  * </ul>
  * </p>
@@ -31,20 +32,10 @@ private const val ROI_SCALE = 6
  * or comparing different investment opportunities is required.</p>
  */
 class RoiCalculator {
-    fun calculateROI(moneyValues: MoneyValues): BigDecimal = calculate(moneyValues.totalGain, moneyValues.purchases)
-
-    private fun calculate(
-        returns: BigDecimal,
-        costBasis: BigDecimal
-    ): BigDecimal {
-        if (costBasis.compareTo(BigDecimal.ZERO) == 0) {
-            return BigDecimal.ZERO
+    fun calculateROI(moneyValues: MoneyValues): BigDecimal? =
+        if (moneyValues.purchases.signum() == 0) {
+            null
+        } else {
+            moneyValues.totalGain?.divide(moneyValues.purchases, ROI_SCALE, RoundingMode.HALF_UP)
         }
-        return returns
-            .divide(
-                costBasis,
-                ROI_SCALE,
-                RoundingMode.HALF_UP
-            )
-    }
 }

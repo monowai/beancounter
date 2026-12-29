@@ -155,18 +155,19 @@ class TrnTradeSummaryBuilderTest {
     }
 
     @Test
-    fun `same day split applies after same day buy and before same day sell`() {
+    fun `split applies before the trades of its own day, which are already in new shares`() {
         val dbs = Broker(name = "DBS", owner = owner)
         val trns =
             listOf(
                 trn(TrnType.SELL, "10", "2026-02-01", broker = dbs),
+                trn(TrnType.BUY, "12", "2026-02-01", broker = dbs),
                 trn(TrnType.SPLIT, "2", "2026-02-01"),
-                trn(TrnType.BUY, "12", "2026-02-01", broker = dbs)
+                trn(TrnType.BUY, "5", "2026-01-31", broker = dbs)
             )
 
         val summary = TrnTradeSummaryBuilder.build(trns, TrnGroupBy.BROKER)
 
-        // buy 12 -> split *2 = 24 -> sell 10 = 14
-        assertThat(qtyFor(summary, dbs.id)).isEqualByComparingTo("14")
+        // hold 5 -> split *2 = 10 -> buy 12 = 22 -> sell 10 = 12
+        assertThat(qtyFor(summary, dbs.id)).isEqualByComparingTo("12")
     }
 }

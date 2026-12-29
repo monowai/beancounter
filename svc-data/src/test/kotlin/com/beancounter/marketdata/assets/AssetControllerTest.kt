@@ -18,10 +18,15 @@ import com.beancounter.marketdata.Constants.Companion.NASDAQ
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.enrichment.DefaultEnricher
 import com.beancounter.marketdata.assets.enrichment.EnrichmentFactory
+import com.beancounter.marketdata.providers.alpha.AlphaGateway
+import com.beancounter.marketdata.providers.alpha.AlphaMockUtils.ALPHA_MOCK
 import com.beancounter.marketdata.utils.ASSET_ROOT
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.MediaType.APPLICATION_JSON
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
@@ -43,6 +48,10 @@ private const val NAME = "name"
 internal class AssetControllerTest {
     @MockitoBean
     private lateinit var jwtDecoder: JwtDecoder
+
+    /** The provider NASDAQ is priced by unless configured otherwise: no test may call the real one. */
+    @MockitoBean
+    private lateinit var alphaGateway: AlphaGateway
 
     @Autowired
     private lateinit var mockMvc: MockMvc
@@ -458,7 +467,9 @@ internal class AssetControllerTest {
         assertThat(response.data.id).isEqualTo(createdAsset.id)
         assertThat(response.price).isNull()
 
-        // Fetch with includePrice=true - response should have price field (may be null if no price data exists)
+        // Fetch with includePrice=true - the provider's price comes with it
+        whenever(alphaGateway.getCurrent(any(), any()))
+            .thenReturn(ClassPathResource("$ALPHA_MOCK/msft-global.json").getContentAsString(Charsets.UTF_8))
         mvcResult =
             mockMvc
                 .perform(
@@ -475,7 +486,7 @@ internal class AssetControllerTest {
 
         response = objectMapper.readValue<AssetResponse>(mvcResult.response.contentAsString)
         assertThat(response.data.id).isEqualTo(createdAsset.id)
-        // Price may be null if no price data exists for the asset, but the field should be present
+        assertThat(response.price?.close).isEqualByComparingTo("184.68")
     }
 
     @Test

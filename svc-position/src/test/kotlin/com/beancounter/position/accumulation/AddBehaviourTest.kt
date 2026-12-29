@@ -12,6 +12,7 @@ import com.beancounter.position.Constants
 import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.TEST
 import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.hasAmount
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -47,7 +48,7 @@ class AddBehaviourTest {
                             "My House",
                             "test-user"
                         ),
-                        market = Market("RE")
+                        market = Market("RE", currencyId = NZD.code)
                     ),
                 quantity = BigDecimal.ONE,
                 price = oneMillion,
@@ -72,16 +73,16 @@ class AddBehaviourTest {
         ).hasFieldOrPropertyWithValue(
             Constants.PROP_CURRENCY,
             USD
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_VALUE,
             usCost
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_BASIS,
             usCost
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_AVERAGE_COST,
             usCost
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_PURCHASES,
             usCost
         )
@@ -91,13 +92,13 @@ class AddBehaviourTest {
         ).hasFieldOrPropertyWithValue(
             Constants.PROP_CURRENCY,
             NZD
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_VALUE,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_BASIS,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_PURCHASES,
             trn.tradeAmount
         )
@@ -108,13 +109,13 @@ class AddBehaviourTest {
         ).hasFieldOrPropertyWithValue(
             Constants.PROP_CURRENCY,
             NZD
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_VALUE,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_COST_BASIS,
             trn.tradeAmount
-        ).hasFieldOrPropertyWithValue(
+        ).hasAmount(
             Constants.PROP_PURCHASES,
             trn.tradeAmount
         )

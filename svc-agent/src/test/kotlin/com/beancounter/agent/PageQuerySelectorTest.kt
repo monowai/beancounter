@@ -79,7 +79,7 @@ class PageQuerySelectorTest {
 
     private companion object {
         // PageQueries.DAILY_BRIEFING, characters as sent; pins the text against accidental edits.
-        const val DAILY_BRIEFING_LENGTH = 4279
+        const val DAILY_BRIEFING_LENGTH = 4353
     }
 
     @Test

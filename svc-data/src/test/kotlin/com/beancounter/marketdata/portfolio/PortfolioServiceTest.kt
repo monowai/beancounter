@@ -56,7 +56,7 @@ class PortfolioServiceTest {
                 BigDecimal.ZERO
             ).hasFieldOrPropertyWithValue(
                 "irr",
-                BigDecimal.ZERO
+                null
             )
         val result =
             portfolioService.maintain(
@@ -98,6 +98,7 @@ class PortfolioServiceTest {
                     )
                 ).iterator()
                 .next()
+        val funding = portfolioService.save(listOf(PortfolioInput(code = "UPDF"))).single()
 
         // Simulate bc-position stream having written valuation back to the DB.
         portfolioService.maintain(
@@ -118,11 +119,11 @@ class PortfolioServiceTest {
                     name = "Update Portfolio",
                     currency = "USD",
                     base = "USD",
-                    cashPortfolioId = "FUNDING-1"
+                    cashPortfolioId = funding.id
                 )
             )
 
-        assertThat(updated.cashPortfolioId).isEqualTo("FUNDING-1")
+        assertThat(updated.cashPortfolioId).isEqualTo(funding.id)
         assertThat(updated.marketValue).isEqualByComparingTo(BigDecimal("1234.56"))
         assertThat(updated.irr).isEqualByComparingTo(BigDecimal("0.05"))
         assertThat(updated.gainOnDay).isEqualByComparingTo(BigDecimal("12.34"))

@@ -12,6 +12,7 @@ import com.beancounter.position.Constants.Companion.fourK
 import com.beancounter.position.Constants.Companion.hundred
 import com.beancounter.position.Constants.Companion.ten
 import com.beancounter.position.Constants.Companion.twoK
+import com.beancounter.position.hasAmount
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest
@@ -59,28 +60,28 @@ internal class MoneyValueTrnTest {
         assertThat(position.quantityValues.getTotal())
             .isEqualTo(hundred)
         assertThat(position.getMoneyValues(Position.In.TRADE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pPurchases,
                 twoK
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 pCostBasis,
                 twoK
             )
         assertThat(position.getMoneyValues(Position.In.BASE))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pPurchases,
                 twoK
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 pCostBasis,
                 twoK
             )
 
         val amount = BigDecimal("3448.00")
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pPurchases,
                 amount
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 pCostBasis,
                 amount
             )
@@ -90,16 +91,16 @@ internal class MoneyValueTrnTest {
         )
         assertThat(position.quantityValues.getTotal())
             .isEqualTo(hundred)
-        assertThat(position.getMoneyValues(Position.In.TRADE)).hasFieldOrPropertyWithValue(
+        assertThat(position.getMoneyValues(Position.In.TRADE)).hasAmount(
             pDividends,
             ten
         )
-        assertThat(position.getMoneyValues(Position.In.BASE)).hasFieldOrPropertyWithValue(
+        assertThat(position.getMoneyValues(Position.In.BASE)).hasAmount(
             pDividends,
             ten
         )
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 pDividends,
                 BigDecimal("17.24")
             )
@@ -118,11 +119,11 @@ internal class MoneyValueTrnTest {
                 Position::class.java
             )
         assertThat(position.getMoneyValues(Position.In.TRADE).costBasis)
-            .isEqualTo(deepCopy.getMoneyValues(Position.In.TRADE).costBasis)
+            .isEqualByComparingTo(deepCopy.getMoneyValues(Position.In.TRADE).costBasis)
         assertThat(position.getMoneyValues(Position.In.BASE).costBasis)
-            .isEqualTo(deepCopy.getMoneyValues(Position.In.BASE).costBasis)
+            .isEqualByComparingTo(deepCopy.getMoneyValues(Position.In.BASE).costBasis)
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO).costBasis)
-            .isEqualTo(deepCopy.getMoneyValues(Position.In.PORTFOLIO).costBasis)
+            .isEqualByComparingTo(deepCopy.getMoneyValues(Position.In.PORTFOLIO).costBasis)
         sellBehaviour.accumulate(
             sellTrn(position),
             positions
@@ -179,16 +180,16 @@ internal class MoneyValueTrnTest {
         amount: BigDecimal
     ) {
         assertThat(position.getMoneyValues(Position.In.TRADE).sales)
-            .isEqualTo(fourK)
+            .isEqualByComparingTo(fourK)
         assertThat(position.getMoneyValues(Position.In.TRADE).realisedGain)
-            .isEqualTo(twoK)
+            .isEqualByComparingTo(twoK)
         assertThat(position.getMoneyValues(Position.In.BASE).sales)
-            .isEqualTo(fourK)
+            .isEqualByComparingTo(fourK)
         assertThat(position.getMoneyValues(Position.In.BASE).realisedGain)
-            .isEqualTo(twoK)
+            .isEqualByComparingTo(twoK)
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO).sales)
-            .isEqualTo(BigDecimal("6896.00"))
+            .isEqualByComparingTo(BigDecimal("6896.00"))
         assertThat(position.getMoneyValues(Position.In.PORTFOLIO).realisedGain)
-            .isEqualTo(amount)
+            .isEqualByComparingTo(amount)
     }
 }

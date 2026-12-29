@@ -55,4 +55,15 @@ class CashUtilsTest {
 
         assertThat(cashUtils.isCash(cashLikeAsset)).isFalse()
     }
+
+    @Test
+    fun `should count anything on the cash market as cash, and a bank account anywhere`() {
+        val noCategory = TestHelpers.createTestAsset(code = "NZD", market = "CASH", name = "NZD", category = "Equity")
+        val account = TestHelpers.createTestAsset(code = "DBS", market = "PRIVATE", name = "DBS", category = "ACCOUNT")
+        val stock = TestHelpers.createTestAsset(code = "AAPL", market = "NASDAQ", name = "Apple", category = "Equity")
+
+        assertThat(cashUtils.isCashOrOnCashMarket(noCategory)).isTrue()
+        assertThat(cashUtils.isCashOrOnCashMarket(account)).isTrue()
+        assertThat(cashUtils.isCashOrOnCashMarket(stock)).isFalse()
+    }
 }

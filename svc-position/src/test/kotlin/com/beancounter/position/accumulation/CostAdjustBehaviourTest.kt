@@ -117,6 +117,53 @@ class CostAdjustBehaviourTest {
     }
 
     @Test
+    fun `cost adjust with nothing left to carry it is realised at once`() {
+        val asset = createAsset("TEST")
+        val positions = Positions(createPortfolio())
+        val position = positions.add(Position(asset, positions.portfolio))
+        buyBehaviour.accumulate(trn(asset, positions, TrnType.BUY, "10", "1000"), positions, position)
+        SellBehaviour().accumulate(trn(asset, positions, TrnType.SELL, "10", "1100"), positions, position)
+
+        costAdjustBehaviour.accumulate(trn(asset, positions, TrnType.COST_ADJUST, "0", "800"), positions, position)
+
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.realisedGain).isEqualByComparingTo("-700")
+            assertThat(it.costBasis).isEqualByComparingTo("0")
+            assertThat(it.averageCost).isEqualByComparingTo("0")
+        }
+    }
+
+    @Test
+    fun `cost adjust before the first purchase does not add to its cost`() {
+        val asset = createAsset("TEST")
+        val positions = Positions(createPortfolio())
+        val position = positions.add(Position(asset, positions.portfolio))
+
+        costAdjustBehaviour.accumulate(trn(asset, positions, TrnType.COST_ADJUST, "0", "800"), positions, position)
+        buyBehaviour.accumulate(trn(asset, positions, TrnType.BUY, "10", "1000"), positions, position)
+
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.realisedGain).isEqualByComparingTo("-800")
+            assertThat(it.costBasis).isEqualByComparingTo("1000")
+        }
+    }
+
+    private fun trn(
+        asset: Asset,
+        positions: Positions,
+        type: TrnType,
+        quantity: String,
+        amount: String
+    ) = Trn(
+        trnType = type,
+        asset = asset,
+        quantity = BigDecimal(quantity),
+        tradeAmount = BigDecimal(amount),
+        tradeCurrency = positions.portfolio.currency,
+        portfolio = positions.portfolio
+    )
+
+    @Test
     fun `cost adjust does not impact cash`() {
         assertThat(TrnType.isCashImpacted(TrnType.COST_ADJUST)).isFalse()
     }

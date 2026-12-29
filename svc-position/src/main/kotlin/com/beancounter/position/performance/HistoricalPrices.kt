@@ -1,5 +1,6 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Currency
@@ -10,7 +11,6 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.CashUtils
 import org.slf4j.LoggerFactory
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 
 private val log = LoggerFactory.getLogger(HistoricalPrices::class.java)
@@ -22,9 +22,13 @@ private fun Position.key(): String = "${asset.market.code}:${asset.code}"
 /**
  * One performance pass's prices and FX rates, pre-fetched for every valuation date
  * and keyed by ISO date.
+ *
+ * A replay holds the quantities of each day, so it needs each day's price as traded. svc-data's
+ * closes are on the latest share basis instead, whatever basis their provider stored them on;
+ * [asTraded] converts them, and nothing else does.
  */
 class HistoricalPrices(
-    private val priceCache: Map<String, Collection<MarketData>>,
+    private val prices: BulkPriceResponse,
     private val fxCache: Map<String, FxPairResults>,
     private val boundary: TwrBoundary
 ) {
@@ -39,7 +43,9 @@ class HistoricalPrices(
      */
     private val latestPriceIndex: Map<String, MarketData> =
         buildMap {
-            for (marketData in priceCache.values.flatten().filter { it.close.signum() > 0 }) {
+            for (marketData in prices.data.values
+                .flatten()
+                .filter { it.close.signum() > 0 }) {
                 val existing = get(marketData.key())
                 if (existing == null || marketData.priceDate.isAfter(existing.priceDate)) {
                     put(marketData.key(), marketData)
@@ -55,11 +61,24 @@ class HistoricalPrices(
         val dateStr = date.toString()
         return PricesOnDate(
             dateStr,
-            (priceCache[dateStr] ?: emptyList()).associateBy { it.key() },
+            asTraded(dateStr, prices.data[dateStr].orEmpty()),
             { fxPair -> closestRate(dateStr, fxPair) },
-            latestPriceIndex,
+            asTraded(dateStr, latestPriceIndex.values),
             boundary
         )
+    }
+
+    /** The [closes] by asset, per share as held on [dateStr], before any later split. */
+    private fun asTraded(
+        dateStr: String,
+        closes: Collection<MarketData>
+    ): Map<String, MarketData> {
+        val factors = prices.splitFactors[dateStr].orEmpty()
+        return closes.associate { marketData ->
+            val factor = factors[marketData.asset.id]
+            val traded = if (factor == null) marketData else marketData.copy(close = marketData.close.multiply(factor))
+            marketData.key() to traded
+        }
     }
 
     /**
@@ -120,12 +139,11 @@ class PricesOnDate internal constructor(
         positions: Positions,
         currency: Currency
     ): BigDecimal =
-        positions.positions.values
-            .filter { it.quantityValues.getTotal().signum() != 0 && !boundary.isExcluded(it.asset) }
+        boundary
+            .held(positions)
             .mapNotNull { pos -> unitValue(pos, currency)?.let { pos to it } }
             .fold(BigDecimal.ZERO) { total, (pos, unitValue) ->
-                val positionMv = pos.quantityValues.getTotal().multiply(unitValue)
-                total.add(if (cashUtils.isCash(pos.asset)) positionMv else positionMv.setScale(2, RoundingMode.HALF_UP))
+                total.add(pos.quantityValues.getTotal().multiply(unitValue))
             }
 
     /**

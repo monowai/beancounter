@@ -169,7 +169,7 @@ internal class PortfolioControllerTests {
                         ).hasFieldOrProperty("owner")
                         .hasFieldOrPropertyWithValue(
                             "irr",
-                            java.math.BigDecimal.ZERO
+                            null
                         )
                 }
             )

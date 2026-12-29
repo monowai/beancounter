@@ -1,6 +1,5 @@
 package com.beancounter.marketdata.cash
 
-import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.trn.TrnRepository
 import org.slf4j.LoggerFactory
 import org.springframework.boot.CommandLineRunner
@@ -34,11 +33,11 @@ class AutoSettleBackfill(
     private val log = LoggerFactory.getLogger(AutoSettleBackfill::class.java)
 
     override fun run(vararg args: String) {
-        val candidates = trnRepository.findProposedMissingAutoSettleLegs(TRIGGER_TYPES)
+        val candidates = trnRepository.findProposedMissingAutoSettleLegs(CashAutoSettleService.triggerTypes)
         log.info("auto_settle_backfill: {} PROPOSED trade(s) missing cash legs", candidates.size)
         var emitted = 0
         for (trade in candidates) {
-            val result = cashAutoSettleService.emitCompensatingTransfer(trade)
+            val result = cashAutoSettleService.emitCompensatingTransfer(trade, trade)
             if (result.transactions.isNotEmpty()) {
                 emitted++
                 log.info(
@@ -52,17 +51,5 @@ class AutoSettleBackfill(
             result.warnings.forEach { log.warn("auto_settle_backfill {}: {}", trade.id, it) }
         }
         log.info("auto_settle_backfill: complete — emitted legs for {}/{} trade(s)", emitted, candidates.size)
-    }
-
-    companion object {
-        private val TRIGGER_TYPES =
-            listOf(
-                TrnType.BUY,
-                TrnType.SELL,
-                TrnType.DIVI,
-                TrnType.INCOME,
-                TrnType.EXPENSE,
-                TrnType.FX_BUY
-            )
     }
 }

@@ -199,7 +199,7 @@ class PerformanceAggregateTest {
         val sub1 = 1.06
         val sub2 = (66.0 / 106.0) + (40.0 / 106.0) * 1.20
         val expected = sub1 * sub2
-        assertThat(out[2].growthOf1000.toDouble())
+        assertThat(out[2].growthOf1000?.toDouble())
             .isCloseTo(1000.0 * expected, Offset.offset(0.5))
         assertThat(out[2].marketValue).isEqualByComparingTo("114000")
     }
@@ -237,7 +237,7 @@ class PerformanceAggregateTest {
         // Sub2: w_P1=100/120, w_P2=20/120. r_P1=1.0, r_P2=1.10
         //   subReturn = (100 + 20*1.10) / 120 = 122/120 = 1.01667
         val sub2 = (100.0 + 20.0 * 1.10) / 120.0
-        assertThat(out[2].growthOf1000.toDouble())
+        assertThat(out[2].growthOf1000?.toDouble())
             .isCloseTo(1000.0 * sub2, Offset.offset(0.5))
         // investmentGain: mv 122k − mv0 100k − periodContrib 20k = 2k (P2's gain)
         assertThat(out[2].investmentGain).isEqualByComparingTo("2000")
@@ -273,10 +273,10 @@ class PerformanceAggregateTest {
     }
 
     @Test
-    fun `non-positive growthFactor at sub-period boundary is skipped`() {
-        // Defensive: a backend bug or extreme drawdown could land growthOf1000
-        // at 0. The sub-period weighting must skip that portfolio rather than
-        // divide by zero, falling back to the other portfolio's pure return.
+    fun `a portfolio whose growth once fell to nothing still weighs in with what it is worth`() {
+        // A total loss leaves growthOf1000 at 0 for good, whatever is paid in later. A composite
+        // weights every portfolio that holds value, so P2 is measured from its value and
+        // contributions. Leaving it out reported 20% on money that made 10%.
         val p1 = portfolio("P1", usd)
         val p2 = portfolio("P2", usd)
         val p1Series =
@@ -286,7 +286,7 @@ class PerformanceAggregateTest {
             )
         val p2Series =
             listOf(
-                point("2025-01-01", "0", "50000", netContributions = "50000"), // zero growthFactor
+                point("2025-01-01", "0", "50000", netContributions = "50000"), // lost everything once
                 point("2025-12-01", "0", "50000", netContributions = "50000")
             )
 
@@ -301,14 +301,13 @@ class PerformanceAggregateTest {
                 fxRates = mapOf("USD" to BigDecimal.ONE)
             )
 
-        // P2 skipped from weighting (signum check). P1 alone drives composite:
-        // r_P1 = 1.2 / 1.0 = 1.20. cum = 1.20. growthOf1000 = 1200.
+        // 100,000 became 110,000 with nothing paid in: 1.10.
         assertThat(
             result.data.series
                 .last()
                 .growthOf1000
-                .toDouble()
-        ).isCloseTo(1200.0, Offset.offset(0.5))
+                ?.toDouble()
+        ).isCloseTo(1100.0, Offset.offset(0.5))
     }
 
     @Test
@@ -435,7 +434,7 @@ class PerformanceAggregateTest {
         assertThat(out[1].growthOf1000).isEqualByComparingTo("1000")
         // i=2 (Dec): Jun→Dec, P1 prev mv=10k weighted. P2 prev mv=0 excluded.
         // r_P1 = 1100/1000 = 1.10. subReturn = 1.10. cum = 1.10.
-        assertThat(out[2].growthOf1000.toDouble())
+        assertThat(out[2].growthOf1000?.toDouble())
             .isCloseTo(1100.0, Offset.offset(0.5))
     }
 
@@ -561,7 +560,7 @@ class PerformanceAggregateTest {
         assertThat(out[0].marketValue).isEqualByComparingTo("110000")
         assertThat(out[1].marketValue).isEqualByComparingTo("127000")
         val expected = (50.0 / 110.0) * 1.10 + (60.0 / 110.0) * 1.20
-        assertThat(out[1].growthOf1000.toDouble())
+        assertThat(out[1].growthOf1000?.toDouble())
             .isCloseTo(1000.0 * expected, Offset.offset(0.5))
     }
 

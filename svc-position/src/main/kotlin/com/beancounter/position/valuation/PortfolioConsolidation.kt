@@ -69,7 +69,7 @@ class PortfolioConsolidation(
      * aggregate keyed by asset. Quantities, cost and cash-flow history add
      * directly; TRADE and BASE buckets share a currency across a user's
      * portfolios so they sum exactly. The PORTFOLIO bucket adopts the
-     * context (reporting) currency — exact when the portfolios share it.
+     * context (reporting) currency — exact when [sourceView] finds it.
      * Market value, gains and IRR are (re)derived later by valuation.
      */
     private fun mergePositions(
@@ -82,14 +82,18 @@ class PortfolioConsolidation(
             positions.positions.values.forEach { source ->
                 val target = aggregated.getOrCreate(source.asset)
                 target.addQuantities(source)
-                source.moneyValues.forEach { (bucket, sourceMv) ->
-                    val targetCurrency = targetBucketCurrency(bucket, sourceMv.currency, contextPortfolio)
+                source.moneyValues.keys.forEach { bucket ->
+                    val from = sourceView(source, bucket, contextPortfolio)
+                    val sourceMv = source.getMoneyValues(from.bucket)
                     target
-                        .getMoneyValues(bucket, targetCurrency)
-                        .addConverted(sourceMv, conversionRate(sourceMv.currency, targetCurrency, rates))
+                        .getMoneyValues(bucket, from.targetCurrency)
+                        .addConverted(sourceMv, conversionRate(sourceMv.currency, from.targetCurrency, rates))
                 }
-                target.periodicCashFlows.addAll(source.periodicCashFlows.cashFlows)
-                target.periodicCashFlows.closedCycles.addAll(source.periodicCashFlows.closedCycles)
+                target.distinctCurrencies().forEach { bucket ->
+                    val from = sourceView(source, bucket, contextPortfolio)
+                    val rate = conversionRate(source.getMoneyValues(from.bucket).currency, from.targetCurrency, rates)
+                    target.cashFlowsIn(bucket).addConverted(source.cashFlowsIn(from.bucket), rate)
+                }
                 // Per-broker holdings survive aggregation so the UI can cap
                 // a sell at what the chosen broker actually holds.
                 source.held.forEach { (broker, qty) ->
@@ -130,6 +134,36 @@ class PortfolioConsolidation(
             }
 
     /**
+     * Where [bucket]'s figures come from in [source]. A view of the source already in the target
+     * currency holds them at the rate of each trade's day, so it is used before converting
+     * [bucket]'s own view at today's rate. When BASE and PORTFOLIO both report in one currency they
+     * share their cash flows, so both are then converted from the PORTFOLIO view.
+     */
+    private fun sourceView(
+        source: Position,
+        bucket: Position.In,
+        context: Portfolio
+    ): SourceView {
+        val own = source.getMoneyValues(bucket).currency
+        val target = targetBucketCurrency(bucket, own, context)
+        val exact =
+            if (own.code == target.code) {
+                bucket
+            } else {
+                source.moneyValues.entries
+                    .firstOrNull { it.value.currency.code == target.code }
+                    ?.key
+            }
+        val sharesFlows = bucket == Position.In.BASE && context.base.code == context.currency.code
+        return SourceView(exact ?: if (sharesFlows) Position.In.PORTFOLIO else bucket, target)
+    }
+
+    private class SourceView(
+        val bucket: Position.In,
+        val targetCurrency: Currency
+    )
+
+    /**
      * The currency each aggregated bucket is denominated in. TRADE stays in
      * the asset's own trade currency (shared across a user's portfolios);
      * PORTFOLIO adopts the context (reporting) currency and BASE the context
@@ -149,8 +183,8 @@ class PortfolioConsolidation(
 
     /**
      * Fetch the spot FX rates needed to convert each source bucket's cost
-     * into its aggregated (reporting) currency. Same-currency buckets need
-     * no rate; when every bucket already matches the context currency the
+     * into its aggregated (reporting) currency. A bucket [sourceView] finds
+     * in that currency needs no rate; when that is every bucket the
      * request is skipped entirely (the common single-currency case).
      *
      * Cost basis is accumulated at many historical rates, so a single spot
@@ -166,8 +200,9 @@ class PortfolioConsolidation(
             perPortfolio
                 .flatMap { it.positions.values }
                 .flatMap { position ->
-                    position.moneyValues.mapNotNull { (bucket, mv) ->
-                        IsoCurrencyPair.toPair(mv.currency, targetBucketCurrency(bucket, mv.currency, contextPortfolio))
+                    position.moneyValues.keys.mapNotNull { bucket ->
+                        val from = sourceView(position, bucket, contextPortfolio)
+                        IsoCurrencyPair.toPair(position.getMoneyValues(from.bucket).currency, from.targetCurrency)
                     }
                 }.plus(
                     perPortfolio
@@ -245,9 +280,10 @@ private fun MoneyValues.addConverted(
     fees = fees.add(source.fees.convertedAt(rate))
     expenses = expenses.add(source.expenses.convertedAt(rate))
     realisedGain = realisedGain.add(source.realisedGain.convertedAt(rate))
+    gainKnown = gainKnown && source.gainKnown
 }
 
-private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.multiply(this, rate) ?: this
+private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.convert(this, rate)
 
 private fun Position.adoptEarliestDates(source: Position) {
     dateValues.firstTransaction = earliest(dateValues.firstTransaction, source.dateValues.firstTransaction)

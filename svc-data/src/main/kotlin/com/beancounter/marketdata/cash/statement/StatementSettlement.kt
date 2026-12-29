@@ -4,8 +4,8 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
-import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.payslip.PayslipKey
+import com.beancounter.marketdata.payslip.PayslipResponse
 import com.beancounter.marketdata.payslip.PayslipService
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
@@ -24,15 +24,18 @@ class StatementSettlement(
     private val trnRepository: TrnRepository,
     private val trnSettlementService: TrnSettlementService
 ) {
-    /** Returns the ids of the transactions settled. */
     fun settle(
         portfolio: Portfolio,
         cashAssetId: String,
         lines: List<ConfirmedLine>
-    ): List<String> {
+    ): SettledEntries {
         val payslips =
-            lines.flatMap { line -> line.payslip?.let { settlePayslip(portfolio, cashAssetId, line, it) }.orEmpty() }
-        return payslips + settleTrns(portfolio, cashAssetId, lines.filter { it.payslip == null })
+            lines.mapNotNull { line -> line.payslip?.let { settlePayslip(portfolio, cashAssetId, line, it) } }
+        val trns = settleTrns(portfolio, cashAssetId, lines.filter { it.payslip == null })
+        return SettledEntries(
+            ids = payslips.flatMap { it.data.trnIds } + trns.ids,
+            warnings = payslips.flatMap { it.warnings } + trns.warnings
+        )
     }
 
     /** An amend with the payslip's own figures: it settles every leg, CPF too, on the new date. */
@@ -41,7 +44,7 @@ class StatementSettlement(
         cashAssetId: String,
         line: ConfirmedLine,
         ref: PayslipRef
-    ): List<String> {
+    ): PayslipResponse {
         val key = PayslipKey(ref.batch, ref.payDate)
         val payslip = payslipService.find(key)
         val waitsHere =
@@ -55,15 +58,15 @@ class StatementSettlement(
                 "The payslip for statement line ${line.id} is split between portfolios: accept it in Payslips first"
             )
         }
-        return payslipService.amend(key, payslip.requestOn(line.date)).trnIds
+        return payslipService.amend(key, payslip.requestOn(line.date))
     }
 
     private fun settleTrns(
         portfolio: Portfolio,
         cashAssetId: String,
         lines: List<ConfirmedLine>
-    ): List<String> {
-        if (lines.isEmpty()) return emptyList()
+    ): SettledEntries {
+        if (lines.isEmpty()) return SettledEntries()
         val found =
             trnRepository
                 .findAllById(lines.mapNotNull { it.trnId })
@@ -74,15 +77,17 @@ class StatementSettlement(
         if (ids.distinct().size != ids.size) {
             throw BusinessException("Two statement lines cannot settle one transaction")
         }
-        // A trade or a dividend keeps its own date, which its position is worked out from.
+        // The bank's date is the date of money that moved alone. A trade or a dividend keeps its own,
+        // which its position is worked out from.
         waiting
-            .filter { (_, trn) -> trn.trnType in DATED_BY_BANK }
+            .filter { (_, trn) -> trn.trnType.movesMoneyAlone }
             .forEach { (line, trn) -> trn.tradeDate = line.date }
         // One that cannot settle yet is left out of the answer, not refused.
-        if (trnSettlementService.settleTransactions(portfolio.id, ids).size != ids.size) {
+        val settled = trnSettlementService.settleTransactions(portfolio.id, ids)
+        if (settled.trns.size != ids.size) {
             throw BusinessException("A transaction the statement settles cannot settle yet")
         }
-        return ids
+        return SettledEntries(ids, settled.warnings)
     }
 
     /** The transaction [found] for [line], when it still waits in the account for that amount. */
@@ -103,10 +108,10 @@ class StatementSettlement(
 
     private fun refused(line: ConfirmedLine) =
         BusinessException("Statement line ${line.id} no longer matches what it was to settle")
-
-    companion object {
-        /** Money in or out alone, so the bank's date is its date. */
-        private val DATED_BY_BANK =
-            setOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL, TrnType.DEDUCTION, TrnType.INCOME, TrnType.EXPENSE)
-    }
 }
+
+/** The [ids] of the transactions settled, and what their owner should know of the cash that moved. */
+data class SettledEntries(
+    val ids: List<String> = emptyList(),
+    val warnings: List<String> = emptyList()
+)

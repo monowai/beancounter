@@ -8,6 +8,7 @@ import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.Constants.Companion.MSFT
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.portfolio.PortfolioService
+import com.beancounter.marketdata.portfolio.WritablePortfolios
 import com.beancounter.marketdata.trn.TrnRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -29,6 +30,7 @@ import org.mockito.kotlin.whenever
 class PortfolioMergeServiceTest {
     private lateinit var trnRepository: TrnRepository
     private lateinit var portfolioService: PortfolioService
+    private lateinit var writablePortfolios: WritablePortfolios
     private lateinit var positionMoveService: PositionMoveService
     private lateinit var portfolioMergeService: PortfolioMergeService
 
@@ -58,15 +60,17 @@ class PortfolioMergeServiceTest {
     fun setUp() {
         trnRepository = mock()
         portfolioService = mock()
+        writablePortfolios = mock()
         positionMoveService = mock()
         portfolioMergeService =
             PortfolioMergeService(
                 trnRepository,
                 portfolioService,
+                writablePortfolios,
                 positionMoveService
             )
-        whenever(portfolioService.find("source-id")).thenReturn(source)
-        whenever(portfolioService.find("target-id")).thenReturn(target)
+        whenever(writablePortfolios.findOwned("source-id")).thenReturn(source)
+        whenever(writablePortfolios.find("target-id")).thenReturn(target)
     }
 
     @Test
@@ -123,7 +127,7 @@ class PortfolioMergeServiceTest {
 
         portfolioMergeService.merge(source.id, target.id)
 
-        verify(portfolioService).find(source.id)
-        verify(portfolioService).find(target.id)
+        verify(writablePortfolios).findOwned(source.id)
+        verify(writablePortfolios).find(target.id)
     }
 }

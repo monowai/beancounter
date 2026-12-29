@@ -44,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController
 )
 class PortfolioController internal constructor(
     private val portfolioService: PortfolioService,
+    private val writablePortfolios: WritablePortfolios,
     private val portfolioHolders: PortfolioHolders,
     private val dateUtils: DateUtils,
     private val portfolioMergeService: PortfolioMergeService
@@ -178,8 +179,15 @@ class PortfolioController internal constructor(
             description = "Unique portfolio identifier",
             example = "portfolio-123"
         )
-        @PathVariable id: String
-    ): PortfolioResponse = PortfolioResponse(portfolioService.find(id))
+        @PathVariable id: String,
+        @Parameter(
+            description =
+                "True when the caller means to change the portfolio. One they may only view " +
+                    "is then refused (403)",
+            example = "false"
+        )
+        @RequestParam(defaultValue = "false") forWrite: Boolean
+    ): PortfolioResponse = PortfolioResponse(if (forWrite) writablePortfolios.find(id) else portfolioService.find(id))
 
     @DeleteMapping("/{id}")
     @Operation(
@@ -247,6 +255,10 @@ class PortfolioController internal constructor(
         value = [
             ApiResponse(responseCode = "200", description = "Portfolios merged"),
             ApiResponse(responseCode = "400", description = "Source equals target"),
+            ApiResponse(
+                responseCode = "403",
+                description = "A portfolio, or one with cash posted for its trades, cannot be changed by the caller"
+            ),
             ApiResponse(responseCode = "404", description = "Portfolio not found")
         ]
     )

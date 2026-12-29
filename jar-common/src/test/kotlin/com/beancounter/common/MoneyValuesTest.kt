@@ -22,7 +22,10 @@ class MoneyValuesTest {
         val moneyValues = MoneyValues(TestMarkets.USD)
         Assertions.assertThat(moneyValues).hasNoNullFieldsOrPropertiesExcept(
             "priceData",
-            "weight"
+            "weight",
+            "irr", // A return is unknown until it is worked out
+            "lifetimeIrr",
+            "roi"
         )
     }
 

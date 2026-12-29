@@ -3,6 +3,7 @@ package com.beancounter.common.model
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.PortfolioUtils
 import com.fasterxml.jackson.annotation.JsonFormat
+import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.persistence.Column
 import jakarta.persistence.Embedded
 import jakarta.persistence.Entity
@@ -111,6 +112,9 @@ data class Trn(
     var status: TrnStatus = TrnStatus.SETTLED,
     @Column(name = "model_id", length = 36)
     var modelId: String? = null,
+    /** On an automatic cash leg, the id of the trade it settles. Null on any other transaction. */
+    @Column(name = "settles_trn_id")
+    var settlesTrnId: String? = null,
     /**
      * The portfolio whose cash pays for this trade, or receives its proceeds. It comes before
      * [Portfolio.cashPortfolioId], also when it is the trade's own portfolio. Null leaves it to that.
@@ -130,6 +134,13 @@ data class Trn(
     // than fresh principal. Null for everything else.
     @Transient
     var contribution: BigDecimal? = null,
+    /**
+     * Read-time only (never persisted). Takes trade currency to the holding's own on the trade
+     * date, where no stored rate does. Null when none is needed or known.
+     */
+    @Transient
+    @get:JsonIgnore
+    var tradeHoldingRate: BigDecimal? = null,
     @ManyToOne
     var createdBy: SystemUser? = null,
     // Server-generated creation timestamp. Used as the chronological
@@ -151,3 +162,43 @@ data class Trn(
  */
 val Trn.costPaidOn: LocalDate
     get() = costDate?.takeIf { trnType == TrnType.ADD } ?: tradeDate
+
+/**
+ * The rate that takes this trn's trade-currency amount into [pool]'s currency:
+ * one for TRADE, the stored trade-to-base rate for BASE, the stored
+ * trade-to-portfolio rate for PORTFOLIO.
+ */
+fun Trn.rateFor(pool: Position.In): BigDecimal =
+    when (pool) {
+        Position.In.TRADE -> BigDecimal.ONE
+        Position.In.BASE -> tradeBaseRate
+        Position.In.PORTFOLIO -> tradePortfolioRate
+    }
+
+/**
+ * The rate that takes this trn's trade-currency amounts into [values], the holding's [pool], on the
+ * trade date. A cost or an income can be in another currency than the holding, so its TRADE view
+ * needs a rate too. With none, the rate is zero, the amounts stay as they are, and [values] is
+ * marked as having no known gain.
+ */
+fun Trn.rateInto(
+    pool: Position.In,
+    values: MoneyValues
+): BigDecimal {
+    if (pool != Position.In.TRADE) return rateFor(pool)
+    val rate = holdingRate(values.currency.code)
+    if (rate == null && returned.signum() != 0) values.gainKnown = false
+    return rate ?: BigDecimal.ZERO
+}
+
+private fun Trn.holdingRate(holdingCurrency: String): BigDecimal? =
+    when (holdingCurrency) {
+        tradeCurrency.code -> BigDecimal.ONE
+        portfolio.base.code -> tradeBaseRate
+        portfolio.currency.code -> tradePortfolioRate
+        else -> tradeHoldingRate
+    }?.takeIf { it.signum() != 0 }
+
+/** Whether the holding's currency is one that no rate stored on this trn reaches. */
+val Trn.needsHoldingRate: Boolean
+    get() = returned.signum() != 0 && holdingRate(Positions.holdingCurrency(this).code) == null

@@ -20,10 +20,14 @@ import com.beancounter.position.Constants.Companion.hundred
 import com.beancounter.position.Constants.Companion.twoK
 import com.beancounter.position.StubbedTest
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.hasAmount
 import com.beancounter.position.irr.IrrCalculator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -31,6 +35,7 @@ import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers
@@ -68,6 +73,9 @@ internal class FxValuationMvcTests {
 
     @Autowired
     private lateinit var portfolioService: PortfolioServiceClient
+
+    @MockitoSpyBean
+    private lateinit var marketValueUpdateProducer: MarketValueUpdateProducer
 
     lateinit var token: Jwt
 
@@ -131,6 +139,7 @@ internal class FxValuationMvcTests {
                 PositionResponse::class.java
             )
         assertThat(fromJson).isNotNull.hasFieldOrProperty(DATA)
+        verify(marketValueUpdateProducer, never()).publish(any())
         val jsonPositions = fromJson.data
         assertThat(jsonPositions).isNotNull
         assertThat(jsonPositions.positions).hasSize(positions.positions.size)
@@ -157,7 +166,7 @@ internal class FxValuationMvcTests {
         assertThat(moneyValues!!.weight.compareTo(BigDecimal.ONE)).isEqualTo(0)
         val moneyTotal = jsonPositions.totals[totalKey]
         assertThat(moneyTotal)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "marketValue",
                 moneyValues.marketValue
             )
@@ -208,13 +217,13 @@ internal class FxValuationMvcTests {
                 asset.market.currency
             )
         assertThat(moneyValues)
-            .hasFieldOrPropertyWithValue(
+            .hasAmount(
                 "unrealisedGain",
                 BigDecimal("8000.00")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "marketValue",
                 BigDecimal("10000.00")
-            ).hasFieldOrPropertyWithValue(
+            ).hasAmount(
                 "totalGain",
                 BigDecimal("8000.00")
             )

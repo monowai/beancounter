@@ -9,13 +9,17 @@ import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
+import com.beancounter.common.contracts.PerformanceDataPoint
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.NZD
@@ -25,10 +29,12 @@ import com.beancounter.position.Constants.Companion.usdCashBalance
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
+import com.beancounter.position.accumulation.CostAdjustBehaviour
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
+import com.beancounter.position.accumulation.SplitBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import org.assertj.core.api.Assertions.assertThat
@@ -93,7 +99,9 @@ class PerformanceInKindTransferTest {
                 TrnBehaviourFactory(
                     listOf(
                         BuyBehaviour(currencyResolver),
+                        CostAdjustBehaviour(currencyResolver),
                         ReduceBehaviour(currencyResolver),
+                        SplitBehaviour(currencyResolver),
                         SellBehaviour(currencyResolver),
                         DepositBehaviour(cashAccumulator),
                         WithdrawalBehaviour(cashAccumulator)
@@ -136,7 +144,8 @@ class PerformanceInKindTransferTest {
         // An NZD fund moved into a USD portfolio 14 months ago. The 12 month window
         // fetches prices and rates for its own dates only, so the day the units
         // arrived has neither: the units go in at cost, at the closest rate held.
-        val nzFund = Asset(code = "NZFUND", id = "NZFUND-id", name = "NZ Fund", market = Market("NZX", NZD.code))
+        val nzFund =
+            Asset(code = "NZFUND", id = "NZFUND-id", name = "NZ Fund", market = Market("NZX", currencyId = NZD.code))
         givenTrns(
             Trn(
                 trnType = TrnType.ADD,
@@ -198,6 +207,80 @@ class PerformanceInKindTransferTest {
         assertThat(last.netContributions).isEqualByComparingTo("1000")
     }
 
+    /** Ten units held, worth 1,000; then 100 more bought for 10,030, the cash coming from a funding portfolio. */
+    private fun purchaseFundedOn(
+        settled: LocalDate,
+        bought: LocalDate = today.minusMonths(3),
+        legStatus: TrnStatus = TrnStatus.SETTLED
+    ): List<PerformanceDataPoint> {
+        val purchase =
+            trade(TrnType.BUY, bought, quantity = "100", price = "100.30", settledInPortfolio = true)
+                .copy(callerRef = CallerRef("BC", "", "purchase-1"))
+        val leg =
+            deposit(bought, "10030").copy(
+                settleDate = settled,
+                callerRef = CallerRef(CallerRef.AUTO_SETTLE, "purchase-1", "leg-1"),
+                status = legStatus
+            )
+        givenTrns(inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "100"), purchase, leg)
+        givenPrices { "100" }
+        return performanceService.calculate(portfolio, 12).data.series
+    }
+
+    @Test
+    fun `should charge the cost of a purchase to the money that came in for it too`() {
+        val last = purchaseFundedOn(today.minusMonths(3)).last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("11000")
+        assertThat(last.growthOf1000?.toDouble()).isCloseTo(997.28, Offset.offset(0.001))
+    }
+
+    @Test
+    fun `should value a purchase that has not settled with the cash that paid for it`() {
+        // Bought on the last of a month and settled on the 2nd: the portfolio is valued on the 1st between.
+        val firstOfMonth = today.minusMonths(3).withDayOfMonth(1)
+        val series = purchaseFundedOn(settled = firstOfMonth.plusDays(1), bought = firstOfMonth.minusDays(1))
+
+        val between = series.single { it.date == firstOfMonth }
+        assertThat(between.marketValue).isEqualByComparingTo("11000")
+        assertThat(between.growthOf1000?.toDouble()).isCloseTo(997.28, Offset.offset(0.001))
+        assertThat(series.last().growthOf1000).isEqualByComparingTo(between.growthOf1000)
+    }
+
+    @Test
+    fun `should not count the cash of a purchase that is only proposed`() {
+        // The purchase is settled and its cash is not: the portfolio still owes 10,030.
+        val last = purchaseFundedOn(today.minusMonths(3).plusDays(2), legStatus = TrnStatus.PROPOSED).last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("970")
+        assertThat(last.netContributions).isEqualByComparingTo("1000")
+    }
+
+    @Test
+    fun `should not take a cost adjustment for money in or out`() {
+        // It restates what the units cost. No money or units moved, so growth does not move either.
+        givenTrns(
+            inKind(TrnType.ADD, today.minusMonths(6), quantity = "10", price = "20"),
+            inKind(
+                TrnType.COST_ADJUST,
+                today.minusMonths(3),
+                quantity = "0",
+                price = "0"
+            ).copy(tradeAmount = BigDecimal("-50"))
+        )
+        givenPrices { "20" }
+
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("200")
+        assertThat(last.netContributions).isEqualByComparingTo("200")
+        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
+    }
+
     @Test
     fun `should count price movement after an in-specie add as return`() {
         val arrived = today.minusMonths(3)
@@ -211,7 +294,7 @@ class PerformanceInKindTransferTest {
                 .last()
 
         assertThat(last.marketValue).isEqualByComparingTo("300")
-        assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.5, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.5, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("200")
     }
 
@@ -311,8 +394,37 @@ class PerformanceInKindTransferTest {
                 .last()
 
         assertThat(last.marketValue).isEqualByComparingTo("800")
-        assertThat(last.cumulativeReturn.toDouble()).isCloseTo(0.1, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.1, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("700")
+    }
+
+    @Test
+    fun `should not read a split as growth`() {
+        // 10 shares at 100 become 100 at 10. The price history is on today's basis: 10 throughout.
+        val exDate = today.minusMonths(2)
+        givenTrns(
+            deposit(today.minusMonths(6), "1000"),
+            trade(TrnType.BUY, today.minusMonths(5), quantity = "10", price = "100", settledInPortfolio = true),
+            trade(TrnType.SPLIT, exDate, quantity = "10", price = "0"),
+            // Bought on the split's own day, already in new shares.
+            inKind(TrnType.ADD, exDate, quantity = "50", price = "10")
+        )
+        val requests = mutableListOf<BulkPriceRequest>()
+        whenever(priceService.getBulkPrices(any(), any())).thenAnswer { invocation ->
+            val dates = invocation.getArgument<BulkPriceRequest>(0).also(requests::add).dates
+            BulkPriceResponse(
+                dates.associateWith {
+                    listOf(MarketData(asset = fund, priceDate = LocalDate.parse(it), close = BigDecimal.TEN))
+                },
+                dates.filter { it < exDate.toString() }.associateWith { mapOf(fund.id to BigDecimal.TEN) }
+            )
+        }
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+
+        assertThat(series.map { it.growthOf1000?.toDouble() }).allSatisfy { assertThat(it).isEqualTo(1000.0) }
+        assertThat(series.last().marketValue).isEqualByComparingTo("1500")
+        assertThat(requests.single().splits).isEqualTo(mapOf(fund.id to listOf(SplitEvent(exDate, BigDecimal.TEN))))
     }
 
     private fun givenTrns(vararg trns: Trn) {

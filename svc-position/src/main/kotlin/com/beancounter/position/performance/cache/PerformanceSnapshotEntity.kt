@@ -10,6 +10,10 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+// Enough that growth worked out from a cached series is the growth of a fresh one.
+private const val SNAPSHOT_PRECISION = 38
+private const val SNAPSHOT_SCALE = 12
+
 @Entity
 @Table(
     name = "performance_snapshot",
@@ -27,14 +31,18 @@ data class PerformanceSnapshotEntity(
     val portfolioId: String,
     @Column(name = "valuation_date", nullable = false)
     val valuationDate: LocalDate,
-    @Column(name = "market_value", nullable = false, precision = 19, scale = 4)
+    @Column(name = "market_value", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val marketValue: BigDecimal,
-    @Column(name = "external_cash_flow", nullable = false, precision = 19, scale = 4)
+    @Column(name = "external_cash_flow", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val externalCashFlow: BigDecimal = BigDecimal.ZERO,
-    @Column(name = "net_contributions", nullable = false, precision = 19, scale = 4)
+    @Column(name = "net_contributions", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val netContributions: BigDecimal = BigDecimal.ZERO,
-    @Column(name = "cumulative_dividends", nullable = false, precision = 19, scale = 4)
+    @Column(name = "cumulative_dividends", nullable = false, precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val cumulativeDividends: BigDecimal = BigDecimal.ZERO,
+    @Column(name = "holds_units", nullable = false)
+    val holdsUnits: Boolean = false,
+    @Column(name = "value_before_flow", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val valueBeforeFlow: BigDecimal? = null,
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the
     // configured beancounter.zone itself. The one caller (JpaPerformanceCacheService)
     // passes an explicit LocalDateTime.now(dateUtils.zoneId).

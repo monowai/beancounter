@@ -1,0 +1,50 @@
+package com.beancounter.position.performance.cache
+
+import org.assertj.core.api.Assertions.assertThat
+import org.flywaydb.core.Flyway
+import org.junit.jupiter.api.Test
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.DriverManagerDataSource
+import java.math.BigDecimal
+
+/** Runs the committed migrations, which test contexts skip because their schema comes from the entity. */
+class PerformanceSnapshotMigrationTest {
+    private val dataSource =
+        DriverManagerDataSource("jdbc:h2:mem:snapshots-${System.nanoTime()};MODE=PostgreSQL;DB_CLOSE_DELAY=-1")
+    private val jdbc = JdbcTemplate(dataSource)
+
+    private fun migrateTo(version: String) {
+        Flyway
+            .configure()
+            .dataSource(dataSource)
+            .target(version)
+            .load()
+            .migrate()
+    }
+
+    private fun store(value: String) =
+        jdbc.update(
+            "INSERT INTO performance_snapshot (id, portfolio_id, valuation_date, market_value) " +
+                "VALUES ('s1', 'p1', DATE '2024-01-02', $value)"
+        )
+
+    private fun values() = jdbc.queryForList("SELECT market_value FROM performance_snapshot", BigDecimal::class.java)
+
+    @Test
+    fun `should drop snapshots replayed under the old rules`() {
+        migrateTo("3")
+        store("100")
+
+        migrateTo("4")
+
+        assertThat(values()).isEmpty()
+    }
+
+    @Test
+    fun `should keep a snapshot at the precision it was worked out at`() {
+        migrateTo("5")
+        store("0.030068170000")
+
+        assertThat(values().single()).isEqualByComparingTo("0.03006817")
+    }
+}

@@ -21,10 +21,15 @@ object AccountNumbers {
     private val NUMBER =
         Regex("""(?:(?<![\d.,/-])$BANK_FIRST|(?<![\p{L}\d.,/-])$GROUPED)(?![\p{L}\d]|[.,/-]\d)""")
 
-    /** [text] with each number masked to its last four digits. */
+    /**
+     * [text] with each number masked to its last four digits, and set apart from a word it is printed
+     * against: the scrubber knows a name before a masked number by the space between them.
+     */
     fun masked(text: String): String =
         NUMBER.replace(text) {
-            if (isLong(it.value)) StatementScrubber.MASK + lastFour(it.value).orEmpty() else it.value
+            val start = it.range.first
+            val space = if (start > 0 && text[start - 1].isLetter()) " " else ""
+            if (isLong(it.value)) space + StatementScrubber.MASK + lastFour(it.value).orEmpty() else it.value
         }
 
     /** The numbers [text] prints whole, as printed: of those [masked] masks. */

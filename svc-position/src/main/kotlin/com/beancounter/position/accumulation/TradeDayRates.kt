@@ -19,7 +19,8 @@ import java.time.LocalDate
 @Component
 class TradeDayRates(
     fxService: FxService,
-    tokenService: TokenService
+    tokenService: TokenService,
+    private val pastRates: PastRates? = null
 ) {
     private val market = MarketRates(fxService, tokenService)
 
@@ -34,13 +35,12 @@ class TradeDayRates(
 
     /** [restate] for the trns of several views, whose rates are all read at once. */
     fun restateEach(trnsOfViews: List<Pair<Portfolio, List<Trn>>>): List<Pair<Portfolio, List<Trn>>> {
-        val rates =
-            market.of(
-                trnsOfViews
-                    .filterNot { (view, trns) -> trns.areKeptAs(view) }
-                    .flatMap { (view, trns) -> needed(trns, view) }
-                    .toSet()
-            )
+        val needed =
+            trnsOfViews
+                .filterNot { (view, trns) -> trns.areKeptAs(view) }
+                .flatMap { (view, trns) -> needed(trns, view) }
+                .toSet()
+        val rates = pastRates?.of(needed, market::of) ?: market.of(needed)
         return trnsOfViews.map { (view, trns) ->
             view to if (trns.areKeptAs(view)) trns else trns.map { it.restated(view, rates) }
         }

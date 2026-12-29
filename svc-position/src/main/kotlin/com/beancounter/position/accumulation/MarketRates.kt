@@ -12,8 +12,6 @@ import org.springframework.web.client.RestClientException
 import java.math.BigDecimal
 import java.time.LocalDate
 
-private typealias DayPair = Pair<LocalDate, IsoCurrencyPair>
-
 /** Reads the market's rates on past dates. A rate that cannot be read is left out: it is not known. */
 internal class MarketRates(
     private val fxService: FxService,

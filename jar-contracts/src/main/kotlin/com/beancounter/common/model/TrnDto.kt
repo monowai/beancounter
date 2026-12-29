@@ -53,7 +53,9 @@ data class TrnDto(
     val subAccounts: Map<String, BigDecimal>? = null,
     // Read-time BALANCE contribution stamped by svc-data; see Trn.contribution.
     val contribution: BigDecimal? = null,
-    val createdBy: SystemUser? = null
+    val createdBy: SystemUser? = null,
+    // The portfolio whose cash this moves; see Trn.cashPortfolioId.
+    val cashPortfolioId: String? = null
 ) {
     companion object {
         @JvmStatic
@@ -86,7 +88,8 @@ data class TrnDto(
                 modelId = trn.modelId,
                 subAccounts = trn.subAccounts,
                 contribution = trn.contribution,
-                createdBy = trn.createdBy
+                createdBy = trn.createdBy,
+                cashPortfolioId = trn.cashPortfolioId
             )
     }
 }

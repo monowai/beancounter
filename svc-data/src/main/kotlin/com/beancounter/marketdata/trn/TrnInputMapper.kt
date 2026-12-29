@@ -113,6 +113,7 @@ class TrnInputMapper(
             status = trnInput.status,
             modelId = trnInput.modelId ?: existing?.modelId,
             settlesTrnId = existing?.settlesTrnId,
+            cashPortfolioId = cashTrnServices.cashPortfolioId(portfolio, trnInput, existing),
             subAccounts = trnInput.subAccounts ?: existing?.subAccounts,
             cpfSource = trnInput.cpfSource ?: existing?.cpfSource
         )

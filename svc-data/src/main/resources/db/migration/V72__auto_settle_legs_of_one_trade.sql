@@ -1,4 +1,4 @@
--- V71: The cash legs of a trade name the trade they belong to, and are dated on its trade date.
+-- V72: The cash legs of a trade name the trade they belong to, and are dated on its trade date.
 --
 -- A leg (provider 'BC-AUTO', batch = the trade's caller_id) was tied to its trade by caller_id
 -- alone, which is unique only per provider and batch. settles_trn_id is the id of the trade.

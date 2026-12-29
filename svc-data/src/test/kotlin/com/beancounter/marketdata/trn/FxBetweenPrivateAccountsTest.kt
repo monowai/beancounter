@@ -24,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.mock
 
 /**
  * Test FX transactions between private bank accounts.
@@ -89,7 +90,7 @@ class FxBetweenPrivateAccountsTest {
     @BeforeEach
     fun setUp() {
         cashTrnServices =
-            CashTrnServices(assetFinder, assetService, currencyService, brokerSettlementAccountRepository)
+            CashTrnServices(assetFinder, assetService, currencyService, brokerSettlementAccountRepository, mock())
         bcRowAdapter = BcRowAdapter(ais, cashTrnServices)
     }
 

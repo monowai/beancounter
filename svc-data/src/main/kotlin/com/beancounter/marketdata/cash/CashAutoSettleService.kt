@@ -23,8 +23,9 @@ import java.math.BigDecimal
  * cash-impacting trade is saved against a portfolio that points (directly or
  * via its owner's default) at a funding portfolio.
  *
- * Resolution: trade.portfolio.cashPortfolioId overrides
- * owner.cashPortfolioId. null on both disables auto-settle.
+ * Resolution: trade.cashPortfolioId, which the person chose for that trade, overrides
+ * trade.portfolio.cashPortfolioId, which overrides owner.cashPortfolioId. null on all disables
+ * auto-settle, and so does the trade's own portfolio.
  *
  * Direction:
  *   debit  types (BUY / EXPENSE / FX_BUY)   — W from master,        D into trade.portfolio
@@ -55,7 +56,8 @@ import java.math.BigDecimal
  * Re-save of a trade (in-place edit or settle): its existing pair (see [TradeCashLegs]) is
  * deleted and re-posted, so the legs always track the current
  * amount / date / currency / status (idempotent per parent — never duplicates).
- * When the trade is skipped now, its earlier pair stays as it was.
+ * When the trade is skipped now, its earlier pair stays as it was, unless the person chose to have
+ * the trade's own portfolio pay: then the pair is deleted.
  *
  * When it is not certain whose an older pair is, no pair is posted or deleted and a warning is returned.
  * A new trade never takes an older pair: it posts its own, with a warning when one has no trade.
@@ -85,7 +87,7 @@ class CashAutoSettleService(
         before: Trn?
     ): AutoSettleResult {
         if (trade.trnType == TrnType.BALANCE && trade.status == TrnStatus.SETTLED) return cashLegDates.follow(trade)
-        val masterId = fundingPortfolioId(trade) ?: return AutoSettleResult()
+        val masterId = fundingPortfolioId(trade) ?: return AutoSettleResult(tradeCashLegs.takeBack(trade, before))
 
         // A funding portfolio IS configured, so from here on a skip is
         // surfaced as a warning rather than silently swallowed — the user
@@ -162,7 +164,7 @@ class CashAutoSettleService(
                 // in sync — a PROPOSED trade carries PROPOSED cash legs (no settled
                 // cash impact), a SETTLED trade carries SETTLED legs.
                 status = trade.status,
-                comments = "Auto-settle for ${trade.trnType} ${trade.asset.code}",
+                comments = legDescription(trade),
                 callerRef = CallerRef(CallerRef.AUTO_SETTLE, groupBatch, keyGenUtils.id),
                 tradeCashRate = BigDecimal.ONE
             ).copy(settleDate = trade.settleDate)
@@ -220,17 +222,14 @@ class CashAutoSettleService(
      *
      * It asks for no access: [com.beancounter.marketdata.trn.TrnChangeEffects.dropCashLegs] does.
      */
-    fun removeSiblings(parent: Trn): CashLegs {
-        val found = tradeCashLegs.of(parent)
-        if (found.legs.isNotEmpty()) trnRepository.deleteAll(found.legs)
-        return found
-    }
+    fun removeSiblings(parent: Trn): CashLegs = tradeCashLegs.remove(parent)
 
     /**
      * Whether [legs] follow [trade], whoever changes it, to be saved as [after] (itself when only its
      * status changes or it is deleted). They do while the pair was posted for it where it is now, and
      * each portfolio a leg is in has the same owner. A trade that moves to
-     * another portfolio, or is edited to one that posts no cash, does not take them along.
+     * another portfolio, is to be paid by another one, or is edited to one that posts no cash, does
+     * not take them along.
      */
     fun follow(
         legs: List<Trn>,
@@ -239,7 +238,10 @@ class CashAutoSettleService(
     ): Boolean =
         legs.arePostedFor(trade) &&
             legs.all { fundingPortfolios.find(it.portfolio.id, trade.portfolio.owner) != null } &&
-            (after === trade || (after.portfolio.id == trade.portfolio.id && posts(after)))
+            (
+                after === trade ||
+                    (after.portfolio.id == trade.portfolio.id && !choosesAnother(after, trade) && posts(after))
+            )
 
     /** Whether a write of [trade] posts a pair. */
     private fun posts(trade: Trn): Boolean =
@@ -254,7 +256,7 @@ class CashAutoSettleService(
      */
     private fun fundingPortfolioId(trade: Trn): String? {
         val portfolio = trade.portfolio
-        val masterId = portfolio.cashPortfolioId ?: portfolio.owner.cashPortfolioId
+        val masterId = trade.cashPortfolioId ?: portfolio.cashPortfolioId ?: portfolio.owner.cashPortfolioId
         return masterId.takeIf { trade.trnType in triggerTypes && it != portfolio.id }
     }
 
@@ -293,8 +295,9 @@ class CashAutoSettleService(
 }
 
 /**
- * [transactions] are the legs just posted; [replaced] the stale legs deleted to make way
- * for them. Both sets are cash the re-sync moved, possibly in the funding portfolio.
+ * [transactions] are the legs just posted; [replaced] the stale legs deleted, to make way
+ * for them or because no funding portfolio pays any more. Both sets are cash the re-sync
+ * moved, possibly in the funding portfolio.
  * [overdraft] is set when they overdraw it, and is only for those who can view that portfolio.
  */
 data class AutoSettleResult(
@@ -303,6 +306,9 @@ data class AutoSettleResult(
     val replaced: List<Trn> = emptyList(),
     val overdraft: Overdraft? = null
 ) {
+    /** [removed] legs, with none in their place. */
+    constructor(removed: CashLegs) : this(warnings = removed.warnings, replaced = removed.legs)
+
     /** Every cash leg the re-sync wrote or removed. */
     val cashLegs: List<Trn> get() = replaced + transactions
 }
@@ -315,3 +321,13 @@ data class Overdraft(
     val warning: String
         get() = "Cash portfolio ${portfolio.code} has no prior $currency balance; auto-settle will overdraw it"
 }
+
+/**
+ * What the cash legs of [trade] say. The comment of an expense or income is what the person said it
+ * was for; that of any other trade is a note, which does not name it.
+ */
+private fun legDescription(trade: Trn): String =
+    trade.comments?.takeIf { trade.trnType in describedTypes && it.isNotBlank() }
+        ?: "Auto-settle for ${trade.trnType} ${trade.asset.displayCode}"
+
+private val describedTypes = setOf(TrnType.EXPENSE, TrnType.INCOME)

@@ -6,6 +6,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.rateFor
 import com.beancounter.common.model.recordCrossing
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
@@ -70,7 +71,9 @@ class EdgeCrossings(
             }
             boundary.isInKindTransfer(trn) -> {
                 val units = positions.unitsOf(trn) - held
-                Crossing(trn.asset, trn.tradeDate, money = null, isIn = units.signum() > 0, units = units)
+                val isInItsCurrency = trn.tradeCurrency.code == Positions.holdingCurrency(trn).code
+                val stated = if (isInItsCurrency) trn.rateFor(Position.In.PORTFOLIO) else null
+                Crossing(trn.asset, trn.tradeDate, null, units.signum() > 0, units = units, statedRate = stated)
             }
             boundary.restatesBalance(trn) -> {
                 stated(trn, positions, positions.unitsOf(trn) - held)

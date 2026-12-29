@@ -16,7 +16,9 @@ data class Crossing(
     /** Whether a balance changed by an amount of which nobody said what was paid in or out. */
     val isUnsaid: Boolean = false,
     /** The trade that a funding portfolio paid for or was paid by: its other half is where the trade is. */
-    val funds: String? = null
+    val funds: String? = null,
+    /** The rate from the holding's currency into the portfolio's that the entry states, if it does. */
+    val statedRate: BigDecimal? = null
 ) {
     /** Whether units moved that no price says the worth of. */
     val isUnpriced: Boolean get() = units != null && money == null

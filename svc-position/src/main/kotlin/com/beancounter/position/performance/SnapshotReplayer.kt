@@ -8,7 +8,6 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.merged
-import com.beancounter.common.model.rateFor
 import com.beancounter.common.model.statedBalance
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
@@ -269,9 +268,7 @@ private class SnapshotReplay(
         crossing.funds?.takeIf { crossing.money == null }?.let(unratedTransfers::add)
         val units = crossing.units ?: return crossing.money
         val position = positions.getOrThrow(trn.asset)
-        val isQuotedAlike = trn.tradeCurrency.code == trn.asset.market.currency.code
-        val stated = if (isQuotedAlike) trn.rateFor(Position.In.PORTFOLIO) else null
-        return prices.on(trn.tradeDate).unitValue(position, portfolio.currency, stated)?.multiply(units)
+        return prices.on(trn.tradeDate).unitValue(position, portfolio.currency, crossing.statedRate)?.multiply(units)
     }
 }
 

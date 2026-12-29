@@ -78,6 +78,16 @@ class LastDayTest {
     }
 
     @Test
+    fun `should take units moved in at the rate the deal states when the day has none`() {
+        val moved = trn(TrnType.ADD, abroad, "10", "95")
+
+        assertThat(valued(portfolio, listOf(moved), mapOf(abroad to "8")).flowsOnDay)
+            .isEqualTo(DayFlows(BigDecimal("100.00"), BigDecimal.ZERO))
+        val unrated = moved.copy(tradePortfolioRate = BigDecimal.ZERO)
+        assertThat(valued(portfolio, listOf(unrated), mapOf(abroad to "8")).flowsOnDay).isEqualTo(DayFlows(null, null))
+    }
+
+    @Test
     fun `should name what left on a day without a price, and nothing that left before`() {
         val held = trn(TrnType.BUY, share, "200", "20000", before)
 

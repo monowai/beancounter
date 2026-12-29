@@ -100,7 +100,7 @@ private fun Position.gainOnLastDay(asAt: LocalDate): BigDecimal? {
     return if (isKnown) BigDecimal.ZERO minusKnown deals.map { it.paid }.sumKnown() else null
 }
 
-/** Units moved in or out were worth what those held are, at [rate] into the portfolio's currency. */
+/** Units moved in or out were worth what those held are, at [rate] into the portfolio's currency, else the deal's. */
 private fun Positions.valueMovedUnits(
     marketData: MarketData,
     rate: BigDecimal?
@@ -110,7 +110,11 @@ private fun Positions.valueMovedUnits(
     crossings =
         crossings.map { crossing ->
             val units = crossing.units?.takeIf { toKey(crossing.asset) == key }
-            if (units == null) crossing else crossing.copy(money = marketData.close.multiply(units) convertedAt rate)
+            if (units == null) {
+                crossing
+            } else {
+                crossing.copy(money = marketData.close.multiply(units) convertedAt (rate ?: crossing.statedRate))
+            }
         }
 }
 

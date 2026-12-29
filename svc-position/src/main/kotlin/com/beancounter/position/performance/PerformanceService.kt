@@ -117,7 +117,7 @@ class PerformanceService(
         return History(
             transactions,
             Omitted(
-                replayer.withoutCost(portfolio, transactions),
+                replayer.leftOut(portfolio, transactions),
                 replayer.withoutIncomeRate(portfolio, transactions)
             ),
             replayer.assetIds(transactions)
@@ -297,8 +297,10 @@ class PerformanceService(
             } else {
                 concurrently(own) { chart ->
                     val also =
-                        Omitted(chart.heldOf(omitted.leftOut, own), chart.heldOf(omitted.incomeApart, own)) -
-                            chart.omitted
+                        Omitted(
+                            omitted.leftOut.filter { it.assetId in chart.assetIds },
+                            chart.heldOf(omitted.incomeApart, own)
+                        ) - chart.omitted
                     if (also.isNothing) chart else chart(chart.portfolio, startDate, endDate, also, chart.history)
                 }
             }

@@ -55,9 +55,14 @@ class AggregatePerformanceComposer(
             "Portfolios can only be added up on days that each of them is valued"
         }
         val allTotals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
-        val leftOut = perPortfolio.flatMap { it.second.leftOut }.merged()
+        val named = perPortfolio.flatMap { it.second.leftOut }.merged()
+        val assetIds = perPortfolio.flatMap { it.second.assetIds }.toSet()
         // With all that is held left out, there is nothing to have grown, nor is what was paid in known.
-        val isMeasured = leftOut.isEmpty() || allTotals.any { it.holdsUnits }
+        val isMeasured =
+            named.isEmpty() || allTotals.any { it.holdsUnits } ||
+                (assetIds - named.map { it.assetId }.toSet()).isNotEmpty()
+        // A portfolio of nothing but what charts never measure names it; beside others it is left out unsaid.
+        val leftOut = if (isMeasured && assetIds.isNotEmpty()) named.filter { it.assetId in assetIds } else named
         val totals =
             if (isMeasured) {
                 allTotals

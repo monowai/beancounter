@@ -31,11 +31,25 @@ class SnapshotReplayer(
     private val cashUtils = CashUtils()
 
     /**
+     * What growth leaves out: holdings of a cost that is not known, and what is outside the [boundary] when there
+     * is nothing beside those. A chart of nothing else measures nothing, and says so by naming them.
+     */
+    fun leftOut(
+        portfolio: Portfolio,
+        transactions: List<Trn>
+    ): List<LeftOut> {
+        val unknown = withoutCost(portfolio, transactions)
+        if (transactions.any(boundary.leavingOut(unknown)::measures)) return unknown
+        val outside = transactions.map { it.asset }.filter(boundary::isExcluded).distinctBy { it.id }
+        return unknown + outside.map { LeftOut.of(it, LeftOut.Reason.NO_COST) }
+    }
+
+    /**
      * The holdings growth leaves out, as what they cost in [portfolio]'s currency is not known. It needs every
      * trn: one that comes late in the series leaves its holding out of all of it. A sale or a dividend with no rate
      * does not: growth is known until its day.
      */
-    fun withoutCost(
+    private fun withoutCost(
         portfolio: Portfolio,
         transactions: List<Trn>
     ): List<LeftOut> {

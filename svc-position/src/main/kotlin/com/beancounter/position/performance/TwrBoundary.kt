@@ -40,6 +40,9 @@ class TwrBoundary internal constructor(
                 !asset.includeInPerformance
         )
 
+    /** Whether [trn] is of an asset time-weighted return measures, or moves money of an account it does. */
+    fun measures(trn: Trn): Boolean = !isExcluded(trn.asset) || isExcludedCashLeg(trn)
+
     /** The positions time-weighted return measures that hold any units. */
     fun held(positions: Positions): List<Position> =
         positions.positions.values.filter { it.quantityValues.hasPosition() && !isExcluded(it.asset) }

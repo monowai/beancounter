@@ -14,6 +14,7 @@ import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
@@ -207,6 +208,38 @@ class MoneyOfItsDayTest {
         val chart = alone(trn(TrnType.ADD, share, "70", "0")).data.series.last()
 
         assertThat(listOf(chart.cumulativeIncome, chart.cumulativeDividends)).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should need no rate for money that only moves between two portfolios of a combined chart`() {
+        rates = { _, day -> if (day == later) null else "0.60" }
+        val payer = portfolio.copy(id = "payer", code = "PAYER")
+        val leg = { type: TrnType ->
+            trn(type, kiwis, "400", "400", later).copy(
+                tradeCurrency = NZD,
+                tradePortfolioRate = BigDecimal.ZERO,
+                tradeBaseRate = BigDecimal.ZERO,
+                callerRef = CallerRef(CallerRef.AUTO_SETTLE, "trade-1", "leg-$type")
+            )
+        }
+        val opening = trn(TrnType.DEPOSIT, kiwis, "500", "500").copy(tradeCurrency = NZD)
+        val service =
+            service(
+                listOf(opening, leg(TrnType.DEPOSIT)) +
+                    listOf(opening, leg(TrnType.WITHDRAWAL)).map { it.copy(portfolio = payer) }
+            )
+
+        repeat(2) {
+            val both = service.aggregate(listOf(portfolio, payer), 12, eur).last()
+            assertThat(both.lifetimeContributions).isEqualByComparingTo("600")
+            assertThat(both.growthOf1000).isEqualByComparingTo("1000")
+
+            // On its own each paid or was paid an amount that is not known.
+            listOf(portfolio, payer).forEach {
+                val one = service.aggregate(listOf(it), 12, eur).last()
+                assertThat(listOf(one.lifetimeContributions, one.growthOf1000)).containsOnlyNulls()
+            }
+        }
     }
 
     @Test

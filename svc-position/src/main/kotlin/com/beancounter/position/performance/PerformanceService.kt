@@ -304,9 +304,33 @@ class PerformanceService(
                     if (also.isNothing) chart else chart(chart.portfolio, startDate, endDate, also, chart.history)
                 }
             }
-        val (valued, shown) = valued(charts, startDate)
+        val (valued, shown) = valuedTogether(charts, startDate, endDate)
         val everyDay = charts.zip(valued) { chart, series -> chart.portfolio to response(chart, series) }
         return aggregateComposer.compose(everyDay, displayCurrency) { it in shown }
+    }
+
+    /** [valued], with what two of [charts] moved between them at a rate that is not known taken as never moved. */
+    private fun valuedTogether(
+        charts: List<Chart>,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): Pair<List<List<CachedSnapshot>>, Set<LocalDate>> {
+        val valued = valued(charts, startDate)
+        val moved = valued.first.map { it.lastOrNull()?.unratedTransfers.orEmpty() }
+        val inside =
+            moved
+                .flatten()
+                .groupingBy { it }
+                .eachCount()
+                .filterValues { it > 1 }
+                .keys
+        if (inside.isEmpty()) return valued
+        val settled =
+            concurrently(charts.zip(moved)) { (chart, own) ->
+                val also = chart.also + Omitted(transfers = own intersect inside)
+                if (also == chart.also) chart else chart(chart.portfolio, startDate, endDate, also, chart.history)
+            }
+        return valued(settled, startDate)
     }
 
     /**

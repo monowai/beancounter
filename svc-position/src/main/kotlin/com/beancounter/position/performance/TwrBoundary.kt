@@ -19,7 +19,9 @@ import org.springframework.stereotype.Component
 @Component
 class TwrBoundary internal constructor(
     private val leftOut: Set<String>,
-    private val includesAll: Boolean = false
+    private val includesAll: Boolean = false,
+    /** The trades one portfolio pays or is paid for in another inside the same line: that money never crosses it. */
+    internal val transfers: Set<String> = emptySet()
 ) {
     @Autowired
     constructor() : this(emptySet())
@@ -124,6 +126,13 @@ class TwrBoundary internal constructor(
     }
 }
 
-/** This line, with the assets [leftOut] names on the outside too. */
-internal fun TwrBoundary.leavingOut(leftOut: List<LeftOut>): TwrBoundary =
-    if (leftOut.isEmpty()) this else TwrBoundary(leftOut.map { it.assetId }.toSet())
+/** This line, with the assets [leftOut] names on the outside too, and what is paid for [transfers] inside. */
+internal fun TwrBoundary.leavingOut(
+    leftOut: List<LeftOut>,
+    transfers: Set<String> = emptySet()
+): TwrBoundary =
+    if (leftOut.isEmpty() && transfers.isEmpty()) {
+        this
+    } else {
+        TwrBoundary(leftOut.map { it.assetId }.toSet(), transfers = transfers)
+    }

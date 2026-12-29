@@ -11,19 +11,26 @@ import java.util.UUID
 
 /**
  * What a portfolio's series is without: growth without the holdings of [leftOut], and the income lines without
- * those of [incomeApart], whose income is kept apart.
+ * those of [incomeApart], whose income is kept apart. Nor does growth see money come or go for [transfers]: trades
+ * that one portfolio of a combined chart pays or is paid for in another.
  */
 data class Omitted(
     val leftOut: List<LeftOut> = emptyList(),
-    val incomeApart: List<LeftOut> = emptyList()
+    val incomeApart: List<LeftOut> = emptyList(),
+    val transfers: Set<String> = emptySet()
 ) {
-    val isNothing get() = leftOut.isEmpty() && incomeApart.isEmpty()
+    val isNothing get() = leftOut.isEmpty() && incomeApart.isEmpty() && transfers.isEmpty()
 
     operator fun plus(other: Omitted) =
-        Omitted((leftOut + other.leftOut).merged(), (incomeApart + other.incomeApart).merged())
+        Omitted(
+            (leftOut + other.leftOut).merged(),
+            (incomeApart + other.incomeApart).merged(),
+            transfers + other.transfers
+        )
 
     /** What this has beside what [own] has too. */
-    operator fun minus(own: Omitted) = Omitted(leftOut.beside(own.leftOut), incomeApart.beside(own.incomeApart))
+    operator fun minus(own: Omitted) =
+        Omitted(leftOut.beside(own.leftOut), incomeApart.beside(own.incomeApart), transfers - own.transfers)
 
     private fun List<LeftOut>.beside(own: List<LeftOut>) = filter { asset -> own.none { it.assetId == asset.assetId } }
 }
@@ -87,8 +94,11 @@ class PerformanceSnapshotCache(
     /** Of one length however many there are. */
     private fun keyOf(also: Omitted) =
         UUID
-            .nameUUIDFromBytes("${idsOf(also.leftOut)};${idsOf(also.incomeApart)}".toByteArray())
-            .toString()
+            .nameUUIDFromBytes(
+                listOf(idsOf(also.leftOut), idsOf(also.incomeApart), also.transfers.sorted().joinToString(","))
+                    .joinToString(";")
+                    .toByteArray()
+            ).toString()
 
     private fun idsOf(assets: List<LeftOut>) = assets.map { it.assetId }.sorted().joinToString(",")
 

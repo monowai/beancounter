@@ -103,7 +103,8 @@ class JpaPerformanceCacheService(
                     measuredValue = snapshot.measuredValue,
                     leftOut = snapshot.leftOut,
                     incomeApart = snapshot.incomeApart,
-                    assetIds = snapshot.assetIds.joinToString(",")
+                    assetIds = snapshot.assetIds.joinToString(","),
+                    unratedTransfers = snapshot.unratedTransfers.joinToString(",")
                 )
             }
         repository.saveAll(toSave)
@@ -139,6 +140,8 @@ class JpaPerformanceCacheService(
 
     override fun isAvailable(): Boolean = true
 
+    private fun String.toIds() = if (isEmpty()) emptySet() else split(",").toSet()
+
     private fun PerformanceSnapshotEntity.toCachedSnapshot() =
         CachedSnapshot(
             valuationDate = valuationDate,
@@ -156,6 +159,7 @@ class JpaPerformanceCacheService(
             measuredValue = measuredValue,
             leftOut = leftOut,
             incomeApart = incomeApart,
-            assetIds = if (assetIds.isEmpty()) emptySet() else assetIds.split(",").toSet()
+            assetIds = assetIds.toIds(),
+            unratedTransfers = unratedTransfers.toIds()
         )
 }

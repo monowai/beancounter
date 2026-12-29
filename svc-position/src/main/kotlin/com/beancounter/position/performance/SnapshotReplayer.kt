@@ -116,7 +116,7 @@ class SnapshotReplayer(
         prices: HistoricalPrices,
         omitted: Omitted = Omitted(incomeApart = withoutIncomeRate(portfolio, transactions))
     ): List<CachedSnapshot> {
-        val measured = boundary.leavingOut(omitted.leftOut)
+        val measured = boundary.leavingOut(omitted.leftOut, omitted.transfers)
         val inOrder = transactions.withSameDayReversalsRated().sortedWith(TrnType.inTradeOrder)
         val income = IncomeReplay(portfolio, measured, omitted.incomeApart)
         val edge = EdgeCrossings(accumulator, measured, prices)
@@ -167,6 +167,9 @@ private class SnapshotReplay(
     /** Whether money ever came in from outside, be it an amount that is not known. */
     private var isPaidInto = false
 
+    /** The trades that money moved for between this portfolio and another, at a rate that is not known. */
+    private val unratedTransfers = mutableSetOf<String>()
+
     /**
      * The last day anything measured was dealt in, but for what was taken back, and whether a day before it ended
      * with some of it.
@@ -208,7 +211,8 @@ private class SnapshotReplay(
             growthValue = measuredValue ?: growthValueOn(valDate),
             measuredValue = measuredValue,
             owes = owes,
-            isUnpaid = beganUnpaid || isUnpaid
+            isUnpaid = beganUnpaid || isUnpaid,
+            unratedTransfers = unratedTransfers.toSet()
         )
     }
 
@@ -238,10 +242,16 @@ private class SnapshotReplay(
 
     /**
      * Accumulates [trn] and returns the external flow it carries across the TWR boundary, in portfolio
-     * currency: zero when it carries none, null when what it carries is not known. See [EdgeCrossings].
+     * currency: zero when it carries none, null when what it carries is not known. See [EdgeCrossings]. What
+     * one of its [TwrBoundary.transfers] moves stays inside the portfolios charted together.
      */
     private fun accumulateFlow(trn: Trn): BigDecimal? {
         val crossing = edge.accumulate(trn, positions) ?: return BigDecimal.ZERO
+        if (crossing.funds in boundary.transfers) {
+            isPaidInto = isPaidInto || crossing.isIn
+            return BigDecimal.ZERO
+        }
+        crossing.funds?.takeIf { crossing.money == null }?.let(unratedTransfers::add)
         val units = crossing.units ?: return crossing.money
         val position = positions.getOrThrow(trn.asset)
         val isQuotedAlike = trn.tradeCurrency.code == trn.asset.market.currency.code

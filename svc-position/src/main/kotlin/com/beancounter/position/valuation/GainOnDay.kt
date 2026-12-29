@@ -4,6 +4,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.leavesOutDebt
 import com.beancounter.common.model.withKnownChange
 import com.beancounter.common.utils.CashUtils
 import java.math.BigDecimal
@@ -23,9 +24,11 @@ fun Positions.gainOnDay(bucket: Position.In): BigDecimal? =
         .withKnownChange(bucket)
         .sumOfHeld { it.getMoneyValues(bucket).gainOnDay }
 
-/** What the holdings that [gainOnDay] counts are worth now, and the cash beside them; see [Totals.gainOnDayValue]. */
-fun Positions.gainOnDayValue(bucket: Position.In): BigDecimal? =
-    positions.values
-        .knownIn(bucket)
-        .withKnownChange(bucket)
-        .total
+/**
+ * What the holdings that [gainOnDay] counts are worth now, and the cash beside them, see [Totals.gainOnDayValue].
+ * Null when a debt is left out.
+ */
+fun Positions.gainOnDayValue(bucket: Position.In): BigDecimal? {
+    val known = positions.values.knownIn(bucket)
+    return if (known.leftOut.leavesOutDebt()) null else known.withKnownChange(bucket).total
+}

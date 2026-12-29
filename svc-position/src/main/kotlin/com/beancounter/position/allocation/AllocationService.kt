@@ -14,6 +14,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.heldAssetIds
 import com.beancounter.common.model.known
+import com.beancounter.common.model.leavesOutDebt
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
 import com.beancounter.common.utils.bothKnown
@@ -77,7 +78,7 @@ class AllocationService(
                 }
 
         // Aggregate into retirement plan categories
-        val hasShares = totalValue == null || totalValue.signum() > 0
+        val hasShares = if (totalValue == null) !leftOut.leavesOutDebt() else totalValue.signum() > 0
         val cashAllocation = sumCategoryPercentage(categoryBreakdown, CASH_CATEGORIES).takeIf { hasShares }
         val equityAllocation = sumCategoryPercentage(categoryBreakdown, EQUITY_CATEGORIES).takeIf { hasShares }
         val housingAllocation = sumCategoryPercentage(categoryBreakdown, HOUSING_CATEGORIES).takeIf { hasShares }

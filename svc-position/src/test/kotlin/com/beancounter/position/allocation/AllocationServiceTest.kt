@@ -10,6 +10,7 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -223,6 +224,25 @@ class AllocationServiceTest {
         return TestHelpers.createTestPositions(nzdPortfolio, held).apply {
             totals[Position.In.PORTFOLIO] = Totals(nzd, marketValue = BigDecimal("1000") + BigDecimal(cash))
         }
+    }
+
+    @Test
+    fun `should have no shares when an overdrawn account without a rate is left out`() {
+        val positions = sharesAnd(cash = "0")
+        val account = positions.positions.values.single { it.asset.code == "NZD" }
+        account.moneyValues[Position.In.TRADE] = MoneyValues(nzd).apply { marketValue = BigDecimal("-200") }
+        account.getMoneyValues(Position.In.PORTFOLIO).marketValue = null
+        positions.totals[Position.In.PORTFOLIO] =
+            Totals(nzd, marketValue = null, leftOut = listOf(LeftOut.of(account)))
+
+        val data = allocationService.calculateAllocation(positions)
+
+        assertThat(listOf(data.totalValue, data.cashAllocation, data.equityAllocation, data.housingAllocation))
+            .containsOnlyNulls()
+        assertThat(data.categoryBreakdown.values.map { it.percentage }).containsOnlyNulls()
+        assertThat(data.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY).marketValue)
+            .isEqualByComparingTo("1000")
+        assertThat(data.leftOut).singleElement().matches { it.debt }
     }
 
     @Test

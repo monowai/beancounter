@@ -101,11 +101,7 @@ class PerformanceFxRateTest {
             )
     }
 
-    @Test
-    fun `should value cash in a currency no trade is in at the fetched rate`() {
-        // A USD fund bought from NZD cash: 200 USD paid with 300 NZD.
-        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
-            .thenReturn(TrnResponse(listOf(buyFromNzdCash(today.minusMonths(3)))))
+    private fun stubPrices() {
         whenever(priceService.getBulkPrices(any(), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<BulkPriceRequest>(0)
             BulkPriceResponse(
@@ -114,11 +110,14 @@ class PerformanceFxRateTest {
                 }
             )
         }
-        // Answers only the pairs asked for, at 0.6 USD per NZD.
+    }
+
+    /** Answers only the pairs asked for, on a day that [hasRate], at 0.6 USD per NZD. */
+    private fun stubRates(hasRate: (LocalDate) -> Boolean = { true }) {
         whenever(fxRateService.getBulkRates(any(), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<BulkFxRequest>(0)
             BulkFxResponse(
-                request.dates.associateWith {
+                request.dates.filter { hasRate(LocalDate.parse(it)) }.associateWith {
                     FxPairResults(
                         request.pairs
                             .filter { pair -> pair == IsoCurrencyPair(NZD.code, USD.code) }
@@ -127,6 +126,36 @@ class PerformanceFxRateTest {
                 }
             )
         }
+    }
+
+    @Test
+    fun `should have no growth only on a day an overdrawn account has no rate`() {
+        val paidFromOutside =
+            buyFromNzdCash(today.minusMonths(5)).copy(
+                id = "outside",
+                cashAsset = null,
+                cashCurrency = null,
+                cashAmount = BigDecimal.ZERO,
+                tradePortfolioRate = BigDecimal.ONE
+            )
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
+            .thenReturn(TrnResponse(listOf(paidFromOutside, buyFromNzdCash(today.minusMonths(3)))))
+        stubPrices()
+        stubRates { it != today }
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+
+        assertThat(listOf(series.last().marketValue, series.last().growthOf1000)).containsOnlyNulls()
+        assertThat(series.dropLast(1).map { it.growthOf1000 }).isNotEmpty().doesNotContainNull()
+    }
+
+    @Test
+    fun `should value cash in a currency no trade is in at the fetched rate`() {
+        // A USD fund bought from NZD cash: 200 USD paid with 300 NZD.
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
+            .thenReturn(TrnResponse(listOf(buyFromNzdCash(today.minusMonths(3)))))
+        stubPrices()
+        stubRates()
 
         val last =
             performanceService

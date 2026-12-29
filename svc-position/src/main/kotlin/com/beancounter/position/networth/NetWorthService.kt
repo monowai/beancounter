@@ -17,8 +17,8 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.model.heldAssetIds
-import com.beancounter.common.model.known
 import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.leavesOutDebt
 import com.beancounter.common.model.merged
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.bothKnown
@@ -96,11 +96,13 @@ class NetWorthService(
                 standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
             ).filterNotNull()
         val gainOnDayValue =
-            holdingsTotals.gainOnDayValue.convertedAt(rates[holdingsTotals.currency.code])?.let(::money).withAccounts(
-                standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
-            )
-        // Nothing beside what is left out is not a known 0.
-        val totalValue = if (known.isEmpty() && withoutValue.isNotEmpty()) null else known.sumKnown()
+            holdingsTotals.gainOnDayValue
+                .convertedAt(rates[holdingsTotals.currency.code])
+                ?.let(::money)
+                .withAccounts(
+                    standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
+                ).takeUnless { withoutValue.leavesOutDebt() }
+        val totalValue = known.totalWithout(withoutValue)
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
         val changes = periodChanges(positions, asAt)
         val weekChangeAmount = changes.week?.let(::money)
@@ -271,7 +273,12 @@ class NetWorthService(
             positions.positions.values
                 .groupBy { liquidityGroup(it.asset.effectiveReportCategory) }
                 .mapValues { (_, holdings) -> holdings.knownIn(Position.In.PORTFOLIO) }
-        val total = byGroup.values.mapNotNull { it.total }.sumKnown()
+        val isWhole = byGroup.values.none { it.leftOut.leavesOutDebt() }
+        val total =
+            byGroup.values
+                .mapNotNull { it.total }
+                .sumKnown()
+                .takeIf { isWhole }
         return byGroup.entries
             .sortedByDescending { it.value.total }
             .map { (group, known) ->
@@ -287,7 +294,7 @@ class NetWorthService(
 
     /** [account], whose currency has no rate, as the asset it is kept on. */
     private fun withoutRate(account: StandaloneAccount): LeftOut =
-        LeftOut.of(assets.find(account.assetId), LeftOut.Reason.NO_RATE)
+        LeftOut.of(assets.find(account.assetId), LeftOut.Reason.NO_RATE, debt = account.balance.signum() < 0)
 
     /** [portfolio]'s part of the [positions]; [rate] is from its base currency, for the stored change on day. */
     private fun row(
@@ -303,15 +310,19 @@ class NetWorthService(
         // Null until the portfolio's first valuation: no change to report.
         val gainOnDay =
             ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { part.leftOut.isEmpty() } convertedAt rate)?.let(::money)
+        val isWhole = !part.leftOut.leavesOutDebt()
         // The change was stored with the value it was measured on, unless that valuation is an older one.
-        val gainOnDayValue = ((portfolio.gainOnDayValue convertedAt rate) ?: part.withoutRestated())?.let(::money)
+        val gainOnDayValue =
+            ((portfolio.gainOnDayValue convertedAt rate) ?: part.withoutRestated())
+                .takeIf { isWhole }
+                ?.let(::money)
         return NetWorthPortfolio(
             id = portfolio.id,
             code = portfolio.code,
             name = portfolio.name,
             value = value,
             percentage = bothKnown(value, totalValue, ::shareOf),
-            irr = portfolio.irr,
+            irr = portfolio.irr.takeIf { isWhole },
             gainOnDay = gainOnDay,
             gainOnDayPercent = bothKnown(gainOnDay, gainOnDayValue, ::changePercent),
             gainOnDayValue = gainOnDayValue,
@@ -370,14 +381,21 @@ private fun Iterable<Position>.restatedOnDay(): List<LeftOut> =
 private fun Positions.heldBy(portfolio: Portfolio): List<Position> =
     positions.values.filter { holding -> holding.portfolioBreakdown.any { it.portfolioId == portfolio.id } }
 
-/** [portfolio]'s share, by the units it holds, of each holding of these positions. */
+/** [portfolio]'s share, by the units it holds, of each holding of these positions. It owes what it owes itself. */
 private fun Positions.partOf(portfolio: Portfolio): KnownPart<Pair<Position, BigDecimal?>> =
-    positions.values
-        .flatMap { holding ->
-            holding.portfolioBreakdown
-                .filter { it.portfolioId == portfolio.id }
-                .map { holding to holding.valueOf(it.quantity) }
-        }.known()
+    KnownPart(
+        parts =
+            positions.values.flatMap { holding ->
+                holding.unitsIn(portfolio).map { holding to holding.valueOf(it) }
+            },
+        value = { it.second },
+        leftOut = { (holding, _) ->
+            LeftOut.of(holding).copy(debt = holding.unitsIn(portfolio).sumOf { it }.signum() < 0)
+        }
+    )
+
+private fun Position.unitsIn(portfolio: Portfolio): List<BigDecimal> =
+    portfolioBreakdown.filter { it.portfolioId == portfolio.id }.map { it.quantity }
 
 /** What the parts are worth whose change on the day is known. Null when there are only others. */
 private fun KnownPart<Pair<Position, BigDecimal?>>.withoutRestated(): BigDecimal? {
@@ -402,6 +420,13 @@ private fun Positions.currencies(portfolios: Collection<Portfolio>): Set<String>
         portfolios.forEach { add(it.base.code) }
         if (!flowsOnDay.isZero()) add(portfolio.currency.code)
     }
+
+/**
+ * What these come to, [leftOut] not in them. Nothing beside what is left out is not a known 0, and what is beside
+ * a debt is not what there is.
+ */
+private fun List<BigDecimal>.totalWithout(leftOut: List<LeftOut>): BigDecimal? =
+    if (leftOut.leavesOutDebt() || (isEmpty() && leftOut.isNotEmpty())) null else sumKnown()
 
 /** What the change on the day is measured on: the holdings it counts, and [accounts] kept beside them. */
 private fun BigDecimal?.withAccounts(accounts: BigDecimal?): BigDecimal? =

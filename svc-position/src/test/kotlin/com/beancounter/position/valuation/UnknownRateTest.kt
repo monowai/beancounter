@@ -33,6 +33,25 @@ class UnknownRateTest {
     private val bought = VALUED_ON.minusYears(2)
     private val rateNow = mapOf((USD to NZD) to "1.60")
 
+    private val eur = Currency("EUR")
+    private val euros = cash("EUR")
+    private val pounds = cash("GBP")
+
+    private fun cash(currency: String) =
+        Asset(
+            code = currency,
+            id = currency,
+            name = currency,
+            market = Market("CASH", currencyId = currency),
+            category = "CASH",
+            assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+        )
+
+    private fun euros(
+        type: TrnType,
+        amount: String
+    ) = trn(type, amount, "1", units = amount).copy(asset = euros, tradeCurrency = eur)
+
     private fun trn(
         type: TrnType,
         amount: String,
@@ -55,6 +74,12 @@ class UnknownRateTest {
         rates: Map<Pair<Currency, Currency>, String>,
         vararg trns: Trn
     ): Positions = valued(portfolio, trns.toList(), mapOf(shares to "120"), rates)
+
+    private fun Positions.returnOfOnlyClass() =
+        groupReturns
+            .getValue(GroupByPreference.ASSET_CLASS)
+            .values
+            .single()[Position.In.PORTFOLIO]
 
     private fun Positions.sharesIn(view: Position.In): MoneyValues = getOrThrow(shares).getMoneyValues(view)
 
@@ -100,17 +125,7 @@ class UnknownRateTest {
     @Test
     fun `should weigh by its own total in a view that leaves out cash the base view counts`() {
         val inUsdBase = Portfolio("P", currency = NZD, base = USD)
-        val euros =
-            Asset(
-                code = "EUR",
-                id = "EUR",
-                name = "Euros",
-                market = Market("CASH", currencyId = "EUR"),
-                category = "CASH",
-                assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
-            )
-        val eur = Currency("EUR")
-        val paidIn = trn(TrnType.DEPOSIT, "500", "1", units = "500").copy(asset = euros, tradeCurrency = eur)
+        val paidIn = euros(TrnType.DEPOSIT, "500")
         val trns = listOf(trn(TrnType.BUY, "1000", "1.50"), paidIn).map { it.copy(portfolio = inUsdBase) }
         val rates = mapOf((USD to NZD) to "1.60", (eur to USD) to "0.6")
 
@@ -120,6 +135,72 @@ class UnknownRateTest {
         assertThat(valued.sharesIn(Position.In.TRADE).weight).isEqualByComparingTo("0.8")
         assertThat(valued.sharesIn(Position.In.PORTFOLIO).weight).isEqualByComparingTo("1")
         assertThat(valued.getOrThrow(euros).getMoneyValues(Position.In.PORTFOLIO).weight).isNull()
+    }
+
+    @Test
+    fun `should not know the total that an overdrawn account without a rate is left out of, but know the gain`() {
+        val overdrawn = euros(TrnType.WITHDRAWAL, "500")
+        val inPounds =
+            trn(TrnType.DEPOSIT, "100", "1", units = "100")
+                .copy(asset = pounds, tradeCurrency = Currency("GBP"))
+        val trns = listOf(trn(TrnType.BUY, "1000", "1.50"), overdrawn, inPounds)
+
+        val valued =
+            valued(portfolio, trns, mapOf(shares to "120", euros to "1", pounds to "1"), rateNow)
+
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(listOf(total.marketValue, total.cash, total.irr, total.gainOnDayValue)).containsOnlyNulls()
+        assertThat(total.getGainOnDayPercent()).isNull()
+        assertThat(valued.positions.values.map { it.getMoneyValues(Position.In.PORTFOLIO).weight }).containsOnlyNulls()
+        assertThat(total.purchases).isEqualByComparingTo("1500")
+        assertThat(total.gain).isEqualByComparingTo("420")
+        assertThat(
+            total.gainOnDay
+        ).isEqualTo(valuedWith(rateNow, trns.first()).totals[Position.In.PORTFOLIO]?.gainOnDay)
+        assertThat(total.leftOut.associate { it.code to it.debt }).isEqualTo(mapOf("EUR" to true, "GBP" to false))
+        // The shares are a group without the debt.
+        assertThat(valued.returnOfOnlyClass()).isNotNull()
+    }
+
+    @Test
+    fun `should have no return of a group that a loan without a rate is left out of`() {
+        val loan = Asset(code = "LOAN", id = "LOAN", name = "Loan", market = Market("PRIVATE", currencyId = "EUR"))
+        val stated = trn(TrnType.BALANCE, "-500", "1.70", units = "-500").copy(asset = loan, tradeCurrency = eur)
+        val trns = listOf(trn(TrnType.BUY, "1000", "1.50"), stated)
+
+        val valued = valued(portfolio, trns, mapOf(shares to "120", loan to "1"), rateNow)
+
+        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).leftOut).singleElement().matches { it.debt }
+        assertThat(valued.returnOfOnlyClass()).isNull()
+    }
+
+    @Test
+    fun `should not know what is held when all there is is an overdrawn account without a rate`() {
+        val total =
+            valued(portfolio, listOf(euros(TrnType.WITHDRAWAL, "500")), mapOf(euros to "1"), emptyMap())
+                .totals
+                .getValue(Position.In.PORTFOLIO)
+
+        assertThat(listOf(total.marketValue, total.cash)).containsOnlyNulls()
+        assertThat(total.leftOut)
+            .containsExactly(LeftOut("EUR", "EUR", "EUR", LeftOut.Reason.NO_RATE, debt = true))
+    }
+
+    @Test
+    fun `should lose only the total of the view that can't convert an overdrawn account`() {
+        val inUsdBase = Portfolio("P", currency = NZD, base = USD)
+        val trns =
+            listOf(trn(TrnType.BUY, "1000", "1.50"), euros(TrnType.WITHDRAWAL, "500"))
+                .map { it.copy(portfolio = inUsdBase) }
+        val rates = mapOf((USD to NZD) to "1.60", (eur to USD) to "0.6")
+
+        val valued = valued(inUsdBase, trns, mapOf(shares to "120", euros to "1"), rates)
+
+        assertThat(valued.totals.getValue(Position.In.BASE).marketValue).isEqualByComparingTo("900")
+        assertThat(valued.sharesIn(Position.In.BASE).weight).isEqualByComparingTo("1.333333")
+        assertThat(valued.sharesIn(Position.In.TRADE).weight).isEqualByComparingTo("1.333333")
+        assertThat(valued.totals.getValue(Position.In.PORTFOLIO).marketValue).isNull()
+        assertThat(valued.sharesIn(Position.In.PORTFOLIO).weight).isNull()
     }
 
     @Test

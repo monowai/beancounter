@@ -393,6 +393,60 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should not know net worth beside an overdrawn account outside the portfolios that has no rate`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "700")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "700", *shares(portfolio to "700"))
+        stubAggregated(listOf(portfolio), positions, "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(
+            listOf(config("thb-policy", "THB", SubAccountDto(code = "POL", balance = BigDecimal("-500"))))
+        )
+        stubRates(emptyMap())
+        val policy = TestHelpers.createTestAsset("THB-POLICY", "PRIVATE").copy(id = "thb-policy")
+        whenever(assets.find("thb-policy")).thenReturn(policy)
+
+        val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(listOf(netWorth.totalValue, netWorth.standaloneCompositeValue)).containsOnlyNulls()
+        assertThat(netWorth.holdingsValue).isEqualByComparingTo("700")
+        assertThat(netWorth.leftOut).containsExactly(LeftOut.of(policy, LeftOut.Reason.NO_RATE, debt = true))
+        assertThat(netWorth.portfolios.single().percentage).isNull()
+    }
+
+    @Test
+    fun `should not know net worth, nor the row, that an overdrawn account without a rate is left out of`() {
+        val owing = portfolio("p1", "SGD", marketValue = "700", irr = "0.1", gainOnDay = "7")
+        val other = portfolio("p2", "SGD", marketValue = "300", gainOnDay = "3")
+        val positions =
+            positions(owing, "SGD", totalMarketValue = "0", *shares(owing to "700", other to "300"))
+        val overdrawn =
+            position(TestHelpers.createTestAsset("EUR", "CASH"), owing, "SGD", marketValue = "0").apply {
+                quantityValues = QuantityValues(sold = BigDecimal("-50"))
+                moneyValues[Position.In.TRADE] = MoneyValues(Currency("EUR")).apply { marketValue = BigDecimal("-50") }
+                getMoneyValues(Position.In.PORTFOLIO).marketValue = null
+                portfolioBreakdown = listOf(PortfolioBreakdown("p1", "P1", "Portfolio p1", BigDecimal("-50")))
+            }
+        positions.add(overdrawn)
+        positions.totals[Position.In.PORTFOLIO] =
+            Totals(Currency("SGD"), marketValue = null, leftOut = listOf(LeftOut.of(overdrawn)))
+        stubAggregated(listOf(owing, other), positions, "SGD")
+        val account = config("cpf", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("500")))
+        whenever(assetConfigClient.findAll()).thenReturn(listOf(account))
+
+        val result = netWorthService.calculate(listOf(owing, other), asAt, "SGD")
+
+        assertThat(listOf(result.totalValue, result.holdingsValue, result.gainOnDayPercent, result.gainOnDayValue))
+            .containsOnlyNulls()
+        assertThat(result.standaloneCompositeValue).isEqualByComparingTo("500")
+        assertThat(result.leftOut).singleElement().matches { it.debt }
+        assertThat(result.portfolios.map { it.percentage } + result.classificationBreakdown.map { it.percentage })
+            .containsOnlyNulls()
+        val (row, otherRow) = result.portfolios
+        assertThat(listOf(row.value, row.irr, row.gainOnDayPercent, row.gainOnDayValue)).containsOnlyNulls()
+        assertThat(otherRow.value).isEqualByComparingTo("300")
+        assertThat(otherRow.gainOnDay).isEqualByComparingTo("3")
+    }
+
+    @Test
     fun `should sum gain on day over every position, as the published portfolio figure does`() {
         // Cash carries zero. A price whose changePercent reads zero still moved by
         // close - previousClose; that move counts, as it does in the totals.

@@ -53,7 +53,7 @@ class HoldingExpenseTest {
         valued(
             portfolio,
             trns,
-            mapOf(flat to "510000"),
+            mapOf(flat to "510000", usdCashBalance to "1"),
             mapOf((USD to NZD) to "1.60")
         )
 

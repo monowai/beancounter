@@ -5,6 +5,7 @@ import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.leavesOutDebt
 import com.beancounter.common.model.withKnownCost
 import com.beancounter.common.utils.CashUtils
 import java.math.BigDecimal
@@ -20,7 +21,10 @@ class PooledReturns(
 ) {
     private val cashUtils = CashUtils()
 
-    /** Sets the IRR of each of [positions]' totals, except a TRADE total of mixed currencies. */
+    /**
+     * Sets the IRR of each of [positions]' totals, except a TRADE total of mixed currencies. There is none where a
+     * debt is left out.
+     */
     fun total(positions: Positions) {
         val holdings = holdings(positions)
         positions.periodicCashFlows.cashFlows.addAll(
@@ -28,15 +32,15 @@ class PooledReturns(
         )
         val views = positions.totals.filterKeys { it != Position.In.TRADE || !positions.isMixedCurrencies }
         val irrs = irrs(holdings, views.mapValues { it.value.currency.code })
-        views.forEach { (view, total) -> total.irr = irrs[view] }
+        views.forEach { (view, total) -> total.irr = irrs[view].takeUnless { total.leftOut.leavesOutDebt() } }
     }
 
-    /** [Positions.groupReturns] for [positions]. */
+    /** [Positions.groupReturns] for [positions]. A group that a debt is left out of has none. */
     fun byGroup(positions: Positions): Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>> {
         val holdings = holdings(positions)
         return GroupByPreference.entries.associateWith { groupBy ->
             holdings.groupBy { groupBy.groupKey(it) }.mapValues { (_, group) ->
-                irrs(group, Position.In.entries.associateWith { sharedCurrency(group.measuredIn(it), it) })
+                irrs(group, Position.In.entries.associateWith { sharedCurrency(group, it) })
             }
         }
     }
@@ -57,11 +61,17 @@ class PooledReturns(
 
     private fun List<Position>.measuredIn(view: Position.In) = knownIn(view).withKnownCost(view).counted
 
-    /** The currency all of [counted]'s values in [view] are in, or null when they are in several. */
+    /**
+     * The currency that the values in [view] are in, of those of [group] that count. Null when they are in
+     * several, or when a debt does not count.
+     */
     private fun sharedCurrency(
-        counted: List<Position>,
+        group: List<Position>,
         view: Position.In
-    ): String? = counted.map { it.getMoneyValues(view).currency.code }.distinct().singleOrNull()
+    ): String? {
+        val currencies = group.measuredIn(view).map { it.getMoneyValues(view).currency.code }.distinct()
+        return currencies.singleOrNull().takeUnless { group.knownIn(view).leftOut.leavesOutDebt() }
+    }
 
     private fun holdings(positions: Positions) = positions.positions.values.filterNot { cashUtils.isCash(it.asset) }
 

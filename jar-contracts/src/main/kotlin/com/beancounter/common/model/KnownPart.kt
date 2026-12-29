@@ -24,8 +24,8 @@ class KnownPart<T>(
 
     private val hasValue = this.leftOut.isEmpty() || counted.any(isHeld)
 
-    /** What is held is worth. Null when it is all left out. */
-    val total: BigDecimal? get() = sumOfHeld(value)
+    /** What is held is worth. Null when it is all left out, or a debt is. */
+    val total: BigDecimal? get() = if (leftOut.leavesOutDebt()) null else sumOfHeld(value)
 
     /** [figure] of each part that is counted, added up. Null when one of those is not known, or none counts. */
     fun sum(figure: (T) -> BigDecimal?): BigDecimal? =

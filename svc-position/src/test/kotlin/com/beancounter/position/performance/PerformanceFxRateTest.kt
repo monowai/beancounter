@@ -28,6 +28,7 @@ import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
+import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import org.assertj.core.api.Assertions.assertThat
@@ -90,6 +91,7 @@ class PerformanceFxRateTest {
                         TrnBehaviourFactory(
                             listOf(
                                 BuyBehaviour(currencyResolver),
+                                SellBehaviour(currencyResolver),
                                 DepositBehaviour(cashAccumulator),
                                 WithdrawalBehaviour(cashAccumulator)
                             )
@@ -186,6 +188,43 @@ class PerformanceFxRateTest {
         assertThat(data.leftOut).containsExactly(LeftOut.of(fund, LeftOut.Reason.NO_COST))
         assertThat(data.series.map { it.netContributions }).allSatisfy { assertThat(it).isEqualByComparingTo("0") }
         assertThat(data.series.last().growthOf1000).isNull()
+    }
+
+    @Test
+    fun `should know growth until the day of a sale at a rate that is not known, and leave nothing out`() {
+        val bought =
+            buyFromNzdCash(today.minusMonths(5)).copy(
+                id = "bought",
+                cashAsset = null,
+                cashCurrency = null,
+                cashAmount = BigDecimal.ZERO,
+                tradePortfolioRate = BigDecimal.ONE
+            )
+        val sold =
+            bought.copy(
+                id = "sold",
+                trnType = TrnType.SELL,
+                tradeDate = today.minusMonths(2),
+                quantity = BigDecimal("4"),
+                tradeCurrency = NZD,
+                tradePortfolioRate = BigDecimal.ZERO
+            )
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenReturn(TrnResponse(listOf(bought, sold)))
+        stubPrices()
+        stubRates()
+
+        val together = performanceService.aggregate(listOf(portfolio), 12, USD).data
+        val alone = performanceService.calculate(portfolio, 12).data
+
+        assertThat(alone.leftOut + together.leftOut).isEmpty()
+        listOf(
+            alone.series.map { it.date to it.growthOf1000 },
+            together.series.map { it.date to it.growthOf1000 }
+        ).forEach { growth ->
+            val (before, since) = growth.partition { (day) -> day < sold.tradeDate }
+            assertThat(before.map { it.second }).isNotEmpty().allSatisfy { assertThat(it).isEqualByComparingTo("1000") }
+            assertThat(since.map { it.second }).isNotEmpty().containsOnlyNulls()
+        }
     }
 
     @Test

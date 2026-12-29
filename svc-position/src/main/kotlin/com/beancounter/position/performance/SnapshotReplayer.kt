@@ -28,7 +28,8 @@ class SnapshotReplayer(
 
     /**
      * The holdings growth leaves out, as what they cost in [portfolio]'s currency is not known. It needs every
-     * trn: one that comes late in the series leaves its holding out of all of it.
+     * trn: one that comes late in the series leaves its holding out of all of it. A sale or a dividend with no rate
+     * does not: growth is known until its day.
      */
     fun withoutCost(
         portfolio: Portfolio,
@@ -38,7 +39,7 @@ class SnapshotReplayer(
         transactions.sortedWith(TrnType.inTradeOrder).forEach { accumulator.accumulate(it, positions) }
         return positions.positions.values
             .filterNot { cashUtils.isCash(it.asset) || boundary.isExcluded(it.asset) }
-            .filterNot { it.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).isCostKnown() }
+            .filterNot { it.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).isPaidInKnown() }
             .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
     }
 

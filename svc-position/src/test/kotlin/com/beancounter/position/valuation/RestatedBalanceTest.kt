@@ -180,6 +180,15 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should know the return of what was opened after an account of unknown cost was closed`() {
+        val again = valuedWith(stated("1000", 0), stated("0", 3), stated("50000", 6)).pension
+
+        assertThat(again.totalGain).isNull()
+        assertThat(again.irr).isEqualByComparingTo("0")
+        assertThat(again.lifetimeIrr).isNull()
+    }
+
+    @Test
     fun `should lose what is left of the cost when recorded withdrawals do not empty it`() {
         val withdrawn = trn(TrnType.WITHDRAWAL, "40000", 3, units = "-40000")
         val values = valuedWith(stated("100000", 0), withdrawn, stated("0", 6)).pension

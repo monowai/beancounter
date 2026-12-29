@@ -7,7 +7,6 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
-import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
@@ -272,7 +271,7 @@ class PositionValuationService(
             val roi = calculationSupport.calculateRoi(moneyValues)
             val irr =
                 irrs.getOrPut(position.getMoneyValues(bucket).currency.code) {
-                    holdingIrr(position, bucket, moneyValues, positionContext.asAtDate)
+                    holdingIrr(position, bucket, positionContext.asAtDate)
                 }
             moneyValues.lifetimeIrr = irr.lifetime
             calculationSupport.recordReturns(moneyValues, roi, irr.current)
@@ -282,11 +281,11 @@ class PositionValuationService(
     private fun holdingIrr(
         position: Position,
         bucket: Position.In,
-        moneyValues: MoneyValues,
         asAtDate: LocalDate
     ): HoldingIrr {
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
-        if (moneyValues.totalGain == null) return HoldingIrr(current = null, lifetime = null)
+        val isWorthUnknown = position.quantityValues.hasPosition() && position.getMoneyValues(bucket).marketValue == null
+        if (isWorthUnknown) return HoldingIrr(current = null, lifetime = null)
         val current = positionIrr.ofPosition(position, bucket)
         val heldOnce = position.cashFlowsIn(bucket).closedCycles.isEmpty()
         return HoldingIrr(current, lifetime = if (heldOnce) current else positionIrr.lifetime(position, bucket))

@@ -210,13 +210,15 @@ class PositionValuationService(
             }
         val all = holdings.knownIn(view)
         val measured = investments.withKnownCost(view)
+        val dividends = { holding: Position -> holding.getMoneyValues(view).dividends }
         return Totals(
             currency,
             marketValue = all.total,
             purchases = measured.sum { it.getMoneyValues(view).purchases },
             sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
             cash = cash.total,
-            income = all.sumOfKnown { it.getMoneyValues(view).dividends },
+            // Cash alone does not make it known.
+            income = investments.sumOfKnown(dividends)?.let { all.sumOfKnown(dividends) },
             gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
             leftOut = (all.leftOut + measured.leftOut).merged()

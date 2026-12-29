@@ -160,7 +160,7 @@ class UnknownFiguresTest {
 
         assertThat(total.marketValue).isEqualByComparingTo("250")
         assertThat(total.cash).isEqualByComparingTo("250")
-        assertThat(listOf(total.purchases, total.gain, total.gainOnDay)).containsOnlyNulls()
+        assertThat(listOf(total.purchases, total.gain, total.gainOnDay, total.income)).containsOnlyNulls()
     }
 
     @Test

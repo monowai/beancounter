@@ -167,7 +167,10 @@ private class SnapshotReplay(
     /** Whether money ever came in from outside, be it an amount that is not known. */
     private var isPaidInto = false
 
-    /** The last day anything measured was dealt in, and whether a day before it ended with some of it. */
+    /**
+     * The last day anything measured was dealt in, but for what was taken back, and whether a day before it ended
+     * with some of it.
+     */
     private var dealtOn: LocalDate? = null
     private var wasHeld = false
 
@@ -222,7 +225,7 @@ private class SnapshotReplay(
         while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
             if (!wasHeld && trn.tradeDate != dealtOn) endDay()
-            if (boundary.measures(trn)) dealtOn = trn.tradeDate
+            if (boundary.measures(trn) && trn !in positions.takenBack) dealtOn = trn.tradeDate
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
             isPaidInto = isPaidInto || amount == null || amount.signum() > 0

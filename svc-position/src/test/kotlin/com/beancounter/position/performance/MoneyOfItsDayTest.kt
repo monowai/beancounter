@@ -210,6 +210,16 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should grow by nothing when all there is was taken back the same day`() {
+        val taken = trn(TrnType.DEDUCTION, kiwis, "435.80", "435.80").copy(tradeCurrency = NZD)
+        val back = taken.copy(quantity = BigDecimal("-435.80"), tradeAmount = BigDecimal("-435.80"))
+
+        assertThat(growthFrom(today.minusMonths(12), taken, back)).isNotEmpty.allSatisfy {
+            assertThat(it).isEqualByComparingTo("1000")
+        }
+    }
+
+    @Test
     fun `should earn nothing by an entry reversed the same day, without a rate for it`() {
         rates = { _, day -> if (day == later) null else "1.50" }
         val bought = trn(TrnType.BUY, share, "10", "100")
@@ -321,7 +331,12 @@ class MoneyOfItsDayTest {
 
     private fun service(trns: List<Trn>) =
         performanceService(
-            trnService = mock<TrnService> { on { query(any<Portfolio>(), any()) } doReturn TrnResponse(trns) },
+            trnService =
+                mock<TrnService> {
+                    on { query(any<Portfolio>(), any()) } doAnswer { asked ->
+                        TrnResponse(trns.filter { it.portfolio.id == asked.getArgument<Portfolio>(0).id })
+                    }
+                },
             accumulator = fullAccumulator(),
             priceService =
                 mock<PriceService> {
@@ -345,7 +360,8 @@ class MoneyOfItsDayTest {
                         BulkFxResponse(request.dates.associateWith { ratesOn(LocalDate.parse(it), request.pairs) })
                     }
                 },
-            tokenService = mock<TokenService> { on { bearerToken } doReturn "token" }
+            tokenService = mock<TokenService> { on { bearerToken } doReturn "token" },
+            cacheService = MemoryCache()
         )
 
     private fun ratesOn(

@@ -106,6 +106,7 @@ class PortfolioServiceTest {
                 marketValue = BigDecimal("1234.56"),
                 irr = BigDecimal("0.05"),
                 gainOnDay = BigDecimal("12.34"),
+                gainOnDayValue = BigDecimal("1000.56"),
                 valuedAt = java.time.LocalDate.of(2026, 5, 27)
             )
         )
@@ -127,6 +128,7 @@ class PortfolioServiceTest {
         assertThat(updated.marketValue).isEqualByComparingTo(BigDecimal("1234.56"))
         assertThat(updated.irr).isEqualByComparingTo(BigDecimal("0.05"))
         assertThat(updated.gainOnDay).isEqualByComparingTo(BigDecimal("12.34"))
+        assertThat(updated.gainOnDayValue).isEqualByComparingTo(BigDecimal("1000.56"))
         assertThat(updated.valuedAt).isEqualTo(java.time.LocalDate.of(2026, 5, 27))
     }
 

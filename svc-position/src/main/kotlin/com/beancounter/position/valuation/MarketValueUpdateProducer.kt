@@ -73,7 +73,9 @@ class MarketValueUpdateProducer(
             gainOnDay,
             valuedAt
         )
-        return portfolio.setMarketValue(marketValue, irr, gainOnDay, assetClassification(valued), valuedAt)
+        return portfolio
+            .setMarketValue(marketValue, irr, gainOnDay, assetClassification(valued), valuedAt)
+            .copy(gainOnDayValue = valued.gainOnDayValue(Position.In.BASE)?.let(::toMoney))
     }
 
     fun sendMessage(payload: Portfolio) {

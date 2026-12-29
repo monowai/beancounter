@@ -838,6 +838,22 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should divide a portfolio's stored change by the value stored with it`() {
+        val portfolio =
+            portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
+                .copy(gainOnDayValue = BigDecimal("10250"))
+        val shares = shares(portfolio to "51200")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "51200", *shares), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "SGD").portfolios.single()
+
+        assertThat(row.gainOnDayValue).isEqualByComparingTo("13120")
+        assertThat(row.gainOnDayPercent).isEqualByComparingTo("2.5")
+    }
+
+    @Test
     fun `should group index assets as investment`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "1000")
         val index =

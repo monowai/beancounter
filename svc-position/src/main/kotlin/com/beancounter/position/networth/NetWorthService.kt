@@ -310,7 +310,8 @@ class NetWorthService(
         // Null until the portfolio's first valuation: no change to report.
         val gainOnDay =
             ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { part.leftOut.isEmpty() } convertedAt rate)?.let(::money)
-        val gainOnDayValue = part.withoutRestated()?.let(::money)
+        // The change was stored with the value it was measured on, unless that valuation is an older one.
+        val gainOnDayValue = ((portfolio.gainOnDayValue convertedAt rate) ?: part.withoutRestated())?.let(::money)
         return NetWorthPortfolio(
             id = portfolio.id,
             code = portfolio.code,

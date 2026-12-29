@@ -39,6 +39,8 @@ class PortfolioStreamConsumerTest {
                 name = "Stale Name",
                 marketValue = BigDecimal.TEN,
                 irr = BigDecimal.ONE,
+                gainOnDay = BigDecimal("2"),
+                gainOnDayValue = BigDecimal("8"),
                 cashPortfolioId = null
             )
 
@@ -55,6 +57,8 @@ class PortfolioStreamConsumerTest {
         // Valuation comes from the stream.
         assertThat(saved.marketValue).isEqualTo(BigDecimal.TEN)
         assertThat(saved.irr).isEqualTo(BigDecimal.ONE)
+        assertThat(saved.gainOnDay).isEqualTo(BigDecimal("2"))
+        assertThat(saved.gainOnDayValue).isEqualTo(BigDecimal("8"))
         assertThat(saved.lastUpdated).isNotNull()
     }
 

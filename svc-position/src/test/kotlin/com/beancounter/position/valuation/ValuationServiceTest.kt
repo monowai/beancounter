@@ -1378,6 +1378,7 @@ class ValuationServiceTest {
         assertThat(sentPortfolio.gainOnDay)
             .describedAs("gainOnDay should be sum of all position gainOnDay values")
             .isEqualTo(BigDecimal("100.00"))
+        assertThat(sentPortfolio.gainOnDayValue).isEqualTo(BigDecimal("14000.00"))
     }
 
     @Test

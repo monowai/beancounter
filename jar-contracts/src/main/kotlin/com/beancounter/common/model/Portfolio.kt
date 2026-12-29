@@ -54,5 +54,12 @@ data class Portfolio(
     var cashPortfolioId: String? = null,
     // The owner's broker preselected for imports and new trades. Cleared when that broker is deleted.
     @Column(name = "default_broker_id")
-    var defaultBrokerId: String? = null
+    var defaultBrokerId: String? = null,
+    // What gainOnDay is the change of, in base currency: the market value without balances stated again that
+    // day. Null when it was not stored with the change.
+    @Column(
+        precision = 15,
+        scale = 4
+    )
+    val gainOnDayValue: BigDecimal? = null
 )

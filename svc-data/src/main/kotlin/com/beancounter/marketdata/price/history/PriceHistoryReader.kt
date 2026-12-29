@@ -106,6 +106,27 @@ class PriceHistoryReader(
         return BulkPriceResponse(result, splitFactors(splits, dates))
     }
 
+    /**
+     * [prices] per share as it is after [knownSplits], by asset id. A split after the last stored close, or
+     * after the date that was asked for, leaves that close per share of before it.
+     */
+    fun afterSplits(
+        prices: Collection<MarketData>,
+        knownSplits: Map<String, List<SplitEvent>>
+    ): Collection<MarketData> =
+        if (knownSplits.isEmpty()) {
+            prices
+        } else {
+            prices.map { price ->
+                val splits =
+                    SplitAdjuster.splitEvents(
+                        listOf(PricePoint.from(price)),
+                        knownSplits[price.asset.id].orEmpty()
+                    )
+                adjustSeriesForSplits(listOf(price), splits).single()
+            }
+        }
+
     /** By date, then asset id, what one share held that day has since become; one is left out. */
     private fun splitFactors(
         splits: Map<String, Map<LocalDate, BigDecimal>>,

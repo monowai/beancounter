@@ -326,6 +326,21 @@ class PriceHistoryReaderBulkTest {
     }
 
     @Test
+    fun `should give a single close from before a split the caller knows of per share of after it, once`() {
+        val splits = mapOf(AAPL.id to listOf(SplitEvent(exDate, BigDecimal("4"))))
+        val before = MarketData(asset = AAPL, priceDate = beforeSplit, close = BigDecimal("500.00"))
+        before.previousClose = BigDecimal("480")
+        val after = MarketData(asset = AAPL, priceDate = afterSplit, close = BigDecimal("130.00"))
+
+        val given = priceHistoryReader.afterSplits(listOf(before, after), splits).toList()
+
+        assertThat(given.first().close).isEqualByComparingTo("125")
+        assertThat(given.first().previousClose).isEqualByComparingTo("120")
+        assertThat(given.last().close).isEqualByComparingTo("130")
+        assertThat(before.close).isEqualByComparingTo("500")
+    }
+
+    @Test
     fun `should apply a split once when the caller dates it a day after the stored row`() {
         given(
             MarketData(asset = AAPL, priceDate = beforeSplit, close = BigDecimal("500.00")),

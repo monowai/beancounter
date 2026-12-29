@@ -80,8 +80,8 @@ class MarketDataService(
 
     @Transactional(readOnly = true)
     fun getAssetPrices(priceRequest: PriceRequest): PriceResponse {
-        val withResolvedAssets = assetService.resolveAssets(priceRequest)
-        return getPriceResponse(withResolvedAssets)
+        val prices = getPriceResponse(assetService.resolveAssets(priceRequest)).data
+        return PriceResponse(priceHistoryReader.afterSplits(prices, priceRequest.splits))
     }
 
     /**

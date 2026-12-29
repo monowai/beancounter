@@ -1,5 +1,6 @@
 package com.beancounter.common.model
 
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.convertedAt
@@ -98,15 +99,11 @@ class Position(
             }
         val units = trn.quantity.abs().multiply(direction)
         if (trn.trnType == TrnType.ADD || trn.trnType == TrnType.REDUCE) {
-            recordDeal(DayDeal(trn.tradeDate, units, paid = null, isInKind = true))
+            deals.add(DayDeal(trn.tradeDate, units, paid = null, isInKind = true))
             return
         }
         val paid = trn.tradeAmount.multiply(direction) convertedAt trn.rateInto(In.TRADE, getMoneyValues(In.TRADE))
-        recordDeal(DayDeal(trn.tradeDate, units, paid))
-    }
-
-    fun recordDeal(deal: DayDeal) {
-        deals.add(deal)
+        deals.add(DayDeal(trn.tradeDate, units, paid))
     }
 
     /**
@@ -116,8 +113,16 @@ class Position(
      */
     var restatedOnDay: Boolean = false
 
-    /** Each unit is [ratio] units from here on. The money of what was dealt in stays. */
-    fun applySplit(ratio: BigDecimal) {
+    /** The splits its units are restated for: a price from before one is of another unit. */
+    @JsonIgnore
+    val splits: MutableSet<SplitEvent> = mutableSetOf()
+
+    /** From [date], each unit is [ratio] units. The money of what was dealt in stays. */
+    fun applySplit(
+        date: LocalDate,
+        ratio: BigDecimal
+    ) {
+        splits.add(SplitEvent(date, ratio))
         quantityValues.applySplit(ratio)
         deals.replaceAll { it.copy(units = it.units.multiply(ratio)) }
     }

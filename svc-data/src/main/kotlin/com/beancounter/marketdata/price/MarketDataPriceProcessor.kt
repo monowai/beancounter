@@ -296,7 +296,8 @@ class MarketDataPriceProcessor(
                 priceDate.toString(),
                 assets = assetInputs,
                 currentMode = request.currentMode,
-                closePrice = request.closePrice
+                closePrice = request.closePrice,
+                splits = request.splits
             )
         return marketDataPriceProvider.getMarketData(priceRequest)
     }

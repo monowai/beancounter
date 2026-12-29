@@ -2,6 +2,7 @@ package com.beancounter.marketdata.providers.custom
 
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Market
@@ -9,9 +10,11 @@ import com.beancounter.common.model.MarketData
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.price.MarketDataRepo
+import com.beancounter.marketdata.price.history.SplitAdjuster
 import com.beancounter.marketdata.providers.MarketDataPriceProvider
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.LocalDate
 
 /**
@@ -32,13 +35,20 @@ class PrivateMarketDataProvider(
     private fun isCashLike(asset: Asset): Boolean =
         cashUtils.isCash(asset) || asset.assetCategory.id == AssetCategory.POLICY
 
+    /** What was last said a unit is worth, in units of after [splits]: the price given is dated today. */
+    private fun MarketData.closeAfter(splits: List<SplitEvent>): BigDecimal =
+        close.divide(
+            SplitAdjuster.factorAfter(splits.associate { it.date to it.factor }, priceDate),
+            MathContext.DECIMAL64
+        )
+
     /** Null when nobody has said what [asset] is worth: a price of zero would say it is worth nothing. */
     private fun resolvePrice(
         asset: Asset,
-        closest: MarketData?,
+        closest: BigDecimal?,
         defaultPrice: BigDecimal
     ): MarketData? {
-        val close = if (isCashLike(asset)) BigDecimal.ONE else closest?.close ?: defaultPrice
+        val close = if (isCashLike(asset)) BigDecimal.ONE else closest ?: defaultPrice
         return close.takeIf { it.signum() > 0 }?.let { MarketData(asset, priceDate, close = it) }
     }
 
@@ -65,7 +75,8 @@ class PrivateMarketDataProvider(
             }
 
         return assets.mapNotNull { asset ->
-            resolvePrice(asset, closestByAssetId[asset.id], priceRequest.closePrice)
+            val splits = priceRequest.splits[asset.id].orEmpty()
+            resolvePrice(asset, closestByAssetId[asset.id]?.closeAfter(splits), priceRequest.closePrice)
         }
     }
 

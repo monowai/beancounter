@@ -111,7 +111,7 @@ class PriceRequestTest {
         val positions = Positions(Portfolio("TEST"))
         listOf(0L, 10L, 11L).forEach { daysAgo ->
             val sold = Position(AssetUtils.getTestAsset(Market("NASDAQ"), "SOLD$daysAgo"), positions.portfolio)
-            sold.recordDeal(DayDeal(day.minusDays(daysAgo), BigDecimal("-1"), BigDecimal("-100")))
+            sold.deals.add(DayDeal(day.minusDays(daysAgo), BigDecimal("-1"), BigDecimal("-100")))
             positions.add(sold)
         }
 

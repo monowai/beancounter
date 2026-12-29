@@ -7,14 +7,21 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.DateUtils.Companion.TODAY
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.annotation.JsonInclude
 import java.math.BigDecimal
 import java.time.LocalDate
 
+/**
+ * [splits], by asset id, are those the units of the caller are restated for. A price from before one, which is
+ * the last there is or that of an earlier [date], comes back per unit of after it.
+ */
 data class PriceRequest(
     val date: String = TODAY,
     val assets: List<PriceAsset> = listOf(),
     val currentMode: Boolean = date == TODAY,
-    val closePrice: BigDecimal = BigDecimal.ZERO
+    val closePrice: BigDecimal = BigDecimal.ZERO,
+    @field:JsonInclude(JsonInclude.Include.NON_EMPTY)
+    val splits: Map<String, List<SplitEvent>> = emptyMap()
 ) {
     @JsonIgnore
     var resolvedAsset: Asset? = null
@@ -76,13 +83,14 @@ data class PriceRequest(
             includeZeroQuantity: Boolean = false
         ): PriceRequest {
             val day = DateUtils().getFormattedDate(date)
-            return PriceRequest(
-                date,
+            val toPrice =
                 positions.positions.values
                     .filter { includeZeroQuantity || it.quantityValues.hasPosition() || it.isDealtBy(day) }
-                    .map { parse(it.asset) },
-                currentMode
-            )
+            return PriceRequest(date, toPrice.map { parse(it.asset) }, currentMode, splits = splitsOf(toPrice))
         }
+
+        /** By asset id; what never split is left out. */
+        fun splitsOf(positions: Collection<Position>): Map<String, List<SplitEvent>> =
+            positions.filter { it.splits.isNotEmpty() }.associate { it.asset.id to it.splits.toList() }
     }
 }

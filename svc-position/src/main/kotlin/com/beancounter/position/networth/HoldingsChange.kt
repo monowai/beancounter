@@ -126,7 +126,8 @@ class HoldingsChange(
             position.asset,
             IsoCurrencyPair(trade.currency.code, portfolio.currency.code),
             valueNow,
-            closeNow
+            closeNow,
+            position
         )
     }
 
@@ -178,7 +179,8 @@ class HoldingsChange(
             PriceRequest(
                 date = since.toString(),
                 assets = priced.map { PriceAsset(it.asset.market.code, it.asset.code, assetId = it.asset.id) },
-                currentMode = false
+                currentMode = false,
+                splits = PriceRequest.splitsOf(priced.map { it.position })
             )
         return try {
             priceService
@@ -205,7 +207,8 @@ class HoldingsChange(
         val asset: Asset,
         val pair: IsoCurrencyPair,
         val valueNow: BigDecimal,
-        val closeNow: BigDecimal
+        val closeNow: BigDecimal,
+        val position: Position
     )
 
     companion object {

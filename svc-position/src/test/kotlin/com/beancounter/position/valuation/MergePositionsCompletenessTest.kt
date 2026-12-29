@@ -28,6 +28,7 @@ class MergePositionsCompletenessTest {
             "subAccounts", // per-sub-account balances, summed by code
             "dateValues", // adoptDates
             "deals", // each portfolio's, one after the other
+            "splits", // each once, however many portfolios recorded it
             "earmarkedQuantity" // signed net PROPOSED cash-leg qty, summed
         )
 

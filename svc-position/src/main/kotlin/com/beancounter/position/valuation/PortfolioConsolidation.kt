@@ -5,11 +5,11 @@ import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
-import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.recordCrossing
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
@@ -116,6 +116,7 @@ private fun Position.addHolding(source: Position) {
     quantityValues.add(source.quantityValues)
     earmarkedQuantity = earmarkedQuantity.add(source.earmarkedQuantity)
     deals.addAll(source.deals)
+    splits.addAll(source.splits)
     source.moneyValues.forEach { (bucket, values) -> getMoneyValues(bucket, values.currency).add(values) }
     // Per-broker holdings survive aggregation so the UI can cap
     // a sell at what the chosen broker actually holds.

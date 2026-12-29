@@ -23,7 +23,7 @@ class SplitBehaviour(
         positions: Positions,
         position: Position
     ): Position {
-        position.applySplit(trn.quantity)
+        position.applySplit(trn.tradeDate, trn.quantity)
         Position.In.entries.forEach { bucket ->
             val currency = currencyResolver.resolve(bucket, trn.portfolio, trn.tradeCurrency)
             averageCost.restate(position, position.getMoneyValues(bucket, currency))

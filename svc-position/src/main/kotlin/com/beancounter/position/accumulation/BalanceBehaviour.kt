@@ -59,7 +59,7 @@ class BalanceBehaviour(
                 restate(trn, position, held, moved)
             } else if (position.moneyMovedOn == trn.tradeDate && position.dateValues.opened != trn.tradeDate) {
                 // It is another balance than before the day, so its change is of more than this day.
-                position.recordDeal(DayDeal(trn.tradeDate, moved, paid = null, isRestated = true))
+                position.deals.add(DayDeal(trn.tradeDate, moved, paid = null, isRestated = true))
             }
             position.moneyMovedOn = null
         }
@@ -97,7 +97,7 @@ class BalanceBehaviour(
                 position.cashFlowsIn(it).add((paidIn convertedAt trn.rateFor(it))?.negate(), trn.tradeDate)
             }
         }
-        position.recordDeal(DayDeal(trn.tradeDate, moved, paidIn, isRestated = true))
+        position.deals.add(DayDeal(trn.tradeDate, moved, paidIn, isRestated = true))
     }
 
     /**

@@ -302,7 +302,14 @@ class RestatedBalanceTest {
     }
 
     @ParameterizedTest
-    @CsvSource("ADD, 120000", "ADD, 125000", "BUY, 120000", "BUY, 125000", "DEPOSIT, 120000", "DEPOSIT, 125000")
+    @CsvSource(
+        "ADD, 120000.01",
+        "ADD, 125000",
+        "BUY, 119999.99",
+        "BUY, 125000",
+        "DEPOSIT, 120000.01",
+        "DEPOSIT, 125000"
+    )
     fun `should not know the change of a day a balance was stated on, with money recorded that day too`(
         type: TrnType,
         balance: String
@@ -312,6 +319,22 @@ class RestatedBalanceTest {
 
         assertThat(valued.pension.gainOnDay).isNull()
         assertThat(valued.total.leftOut.map { it.reason }).containsExactly(LeftOut.Reason.NO_COST)
+    }
+
+    @ParameterizedTest
+    @CsvSource("ADD, 0", "BUY, 0", "BUY, 5000")
+    fun `should know the change of a day whose balance confirms what the entries come to`(
+        type: TrnType,
+        gained: BigDecimal
+    ) {
+        val paid = BigDecimal("20000") - gained
+        val today = trn(type, "$paid", 0, units = "20000").copy(tradeDate = VALUED_ON)
+        val confirmed = trn(TrnType.BALANCE, "120000", 0).copy(tradeDate = VALUED_ON)
+        val valued = valuedWith(stated("100000", 0), today, confirmed)
+
+        assertThat(valued.isPensionRestated()).isFalse()
+        assertThat(valued.pension.gainOnDay).isEqualByComparingTo(gained)
+        assertThat(valued.total.leftOut).isEmpty()
     }
 
     @Test

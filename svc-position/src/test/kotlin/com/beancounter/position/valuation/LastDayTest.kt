@@ -1,0 +1,101 @@
+package com.beancounter.position.valuation
+
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Currency
+import com.beancounter.common.model.DayFlows
+import com.beancounter.common.model.GroupByPreference
+import com.beancounter.common.model.LeftOut
+import com.beancounter.common.model.Market
+import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
+import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.irr.VALUED_ON
+import com.beancounter.position.irr.valued
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/** What is known of a holding on the day it was sold out, or of one that could not be measured in part. In USD. */
+class LastDayTest {
+    private val portfolio = Portfolio("last-day", currency = USD, base = USD)
+    private val share = Asset(code = "SHARE", id = "SHARE", name = "Share", market = Market("US"))
+    private val other = Asset(code = "OTHER", id = "OTHER", name = "Other", market = Market("US"))
+    private val abroad = Asset(code = "FAR", id = "FAR", name = "Far", market = Market("LON", currencyId = "GBP"))
+    private val house = Asset(code = "HOUSE", id = "HOUSE", name = "House", market = Market("PRIVATE"))
+    private val before = VALUED_ON.minusMonths(2)
+
+    @Test
+    fun `should measure what was sold out on a day without a price from the last close of at most ten days before`() {
+        val trns =
+            listOf(
+                trn(TrnType.BUY, share, "100", "50000", before),
+                trn(TrnType.SELL, share, "170", "68000"),
+                trn(TrnType.BUY, share, "70", "30000")
+            )
+        val change = { days: Long ->
+            valued(portfolio, trns, mapOf(share to "390"), pricedOn = VALUED_ON.minusDays(days)).of(share).gainOnDay
+        }
+
+        // 68,000 came in, 30,000 went out, and 100 at 390 were there.
+        assertThat(change(1)).isEqualByComparingTo("-1000")
+        assertThat(change(10)).isEqualByComparingTo("-1000")
+        assertThat(change(11)).isNull()
+        assertThat(valued(portfolio, trns, emptyMap()).of(share).gainOnDay).isNull()
+    }
+
+    @Test
+    fun `should not take a balance stated after a sale of all the same day for money paid in`() {
+        val valued =
+            valued(
+                portfolio,
+                listOf(
+                    trn(TrnType.BALANCE, house, "110000", "110000", before),
+                    trn(TrnType.SELL, house, "110000", "100000"),
+                    trn(TrnType.BALANCE, house, "1000", "1000")
+                ),
+                mapOf(house to "1")
+            )
+
+        assertThat(valued.getOrThrow(house).restatedOnDay).isTrue()
+        assertThat(valued.of(house).gainOnDay).isNull()
+        assertThat(valued.of(house).totalGain).isNull()
+        assertThat(valued.total.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NO_COST))
+    }
+
+    /** Of all that has no sector, in the currency it trades in. */
+    private val Positions.tradeReturn
+        get() =
+            groupReturns
+                .getValue(GroupByPreference.SECTOR)
+                .values
+                .single()[Position.In.TRADE]
+
+    private fun Positions.of(asset: Asset): MoneyValues = getOrThrow(asset).getMoneyValues(Position.In.PORTFOLIO)
+
+    private val Positions.total get() = totals.getValue(Position.In.PORTFOLIO)
+
+    private fun trn(
+        type: TrnType,
+        asset: Asset,
+        units: String,
+        amount: String,
+        date: LocalDate = VALUED_ON
+    ) = Trn(
+        trnType = type,
+        asset = asset,
+        tradeDate = date,
+        quantity = BigDecimal(units),
+        tradeAmount = BigDecimal(amount),
+        tradeCurrency = asset.market.currency,
+        tradePortfolioRate = if (asset == abroad) BigDecimal("1.25") else BigDecimal.ONE,
+        tradeBaseRate = if (asset == abroad) BigDecimal("1.25") else BigDecimal.ONE,
+        portfolio = portfolio
+    )
+}

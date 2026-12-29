@@ -2,6 +2,7 @@ package com.beancounter.position.valuation
 
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Totals
 import com.beancounter.common.model.knownIn
 import com.beancounter.common.model.withKnownChange
 import com.beancounter.common.utils.CashUtils
@@ -21,3 +22,10 @@ fun Positions.gainOnDay(bucket: Position.In): BigDecimal? =
         .knownIn(bucket)
         .withKnownChange(bucket)
         .sumOfHeld { it.getMoneyValues(bucket).gainOnDay }
+
+/** What the holdings that [gainOnDay] counts are worth now, and the cash beside them; see [Totals.gainOnDayValue]. */
+fun Positions.gainOnDayValue(bucket: Position.In): BigDecimal? =
+    positions.values
+        .knownIn(bucket)
+        .withKnownChange(bucket)
+        .total

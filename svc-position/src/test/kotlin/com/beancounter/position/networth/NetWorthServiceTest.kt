@@ -189,6 +189,35 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should measure the day's change without a balance stated again today`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "37000", gainOnDay = "20")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "37000", *shares(portfolio to "36000"))
+        positions.positions.values
+            .single()
+            .restatedOnDay = true
+        val moved =
+            position(TestHelpers.createTestAsset("moved"), portfolio, "SGD", marketValue = "1000").apply {
+                quantityValues = QuantityValues(purchased = BigDecimal.ONE)
+                getMoneyValues(Position.In.PORTFOLIO).gainOnDay = BigDecimal("20")
+                portfolioBreakdown = listOf(PortfolioBreakdown("p1", "P1", "Portfolio p1", BigDecimal.ONE))
+            }
+        positions.add(moved)
+        positions.totals.getValue(Position.In.PORTFOLIO).gainOnDayValue = BigDecimal("1000")
+        stubAggregated(listOf(portfolio), positions, "SGD")
+        val account = config("cpf", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("500")))
+        whenever(assetConfigClient.findAll()).thenReturn(listOf(account))
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(result.totalValue).isEqualByComparingTo("37500")
+        assertThat(result.gainOnDayValue).isEqualByComparingTo("1500")
+        assertThat(result.gainOnDayPercent).isEqualByComparingTo("1.35")
+        val row = result.portfolios.single()
+        assertThat(row.gainOnDayValue).isEqualByComparingTo("1000")
+        assertThat(row.gainOnDayPercent).isEqualByComparingTo("2.04")
+    }
+
+    @Test
     fun `should convert today's cash flows when the aggregate reports in another currency`() {
         val portfolio = portfolio("p1", "USD", marketValue = "0")
         val positions =

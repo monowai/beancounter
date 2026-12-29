@@ -288,6 +288,19 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should measure the day's change against what it counts, without a balance stated that day`() {
+        val today = trn(TrnType.BALANCE, "125000", 0).copy(tradeDate = VALUED_ON)
+        val boughtToday = trn(TrnType.BUY, "1000", 0, shares, "10").copy(tradeDate = VALUED_ON)
+
+        val total = valuedWith(stated("100000", 0), boughtToday, today).total
+
+        assertThat(total.marketValue).isEqualByComparingTo("126200")
+        assertThat(total.gainOnDayValue).isEqualByComparingTo("1200")
+        assertThat(total.getGainOnDayPercent()).isEqualByComparingTo("20")
+        assertThat(valuedWith(stated("100000", 0), today).total.gainOnDayValue).isNull()
+    }
+
+    @Test
     fun `should say which balance was stated again on the day`() {
         val opened = stated("100000", 0)
         val today = { amount: String -> trn(TrnType.BALANCE, amount, 0).copy(tradeDate = VALUED_ON) }

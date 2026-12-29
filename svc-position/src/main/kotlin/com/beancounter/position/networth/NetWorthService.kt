@@ -103,6 +103,11 @@ class NetWorthService(
                 holdingsValue.takeIf { held.isNotEmpty() || it?.signum() != 0 },
                 standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
             ).filterNotNull()
+        val gainOnDayValue =
+            listOf(
+                (holdingsTotals.gainOnDayValue convertedAt rates[holdingsTotals.currency.code])?.let(::money),
+                standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
+            ).filterNotNull().takeIf { it.isNotEmpty() }?.sumKnown()
         // Nothing beside what is left out is not a known 0.
         val totalValue = if (known.isEmpty() && withoutValue.isNotEmpty()) null else known.sumKnown()
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
@@ -120,7 +125,8 @@ class NetWorthService(
             standaloneCompositeValue = standaloneCompositeValue,
             healthcareReserve = healthcareReserve,
             gainOnDay = gainOnDay,
-            gainOnDayPercent = bothKnown(gainOnDay, totalValue, ::changePercent),
+            gainOnDayPercent = bothKnown(gainOnDay, gainOnDayValue, ::changePercent),
+            gainOnDayValue = gainOnDayValue,
             flowsInOnDay = flows.inflow,
             flowsOutOnDay = flows.outflow,
             flowsOnDay = flows.inflow plusKnown flows.outflow,
@@ -304,6 +310,7 @@ class NetWorthService(
         // Null until the portfolio's first valuation: no change to report.
         val gainOnDay =
             ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { part.leftOut.isEmpty() } convertedAt rate)?.let(::money)
+        val gainOnDayValue = part.withoutRestated()?.let(::money)
         return NetWorthPortfolio(
             id = portfolio.id,
             code = portfolio.code,
@@ -312,7 +319,8 @@ class NetWorthService(
             percentage = bothKnown(value, totalValue, ::shareOf),
             irr = portfolio.irr,
             gainOnDay = gainOnDay,
-            gainOnDayPercent = bothKnown(gainOnDay, value, ::changePercent),
+            gainOnDayPercent = bothKnown(gainOnDay, gainOnDayValue, ::changePercent),
+            gainOnDayValue = gainOnDayValue,
             leftOut = (part.leftOut + positions.heldBy(portfolio).restatedOnDay()).merged()
         )
     }
@@ -376,6 +384,12 @@ private fun Positions.partOf(portfolio: Portfolio): KnownPart<Pair<Position, Big
                 .filter { it.portfolioId == portfolio.id }
                 .map { holding to holding.valueOf(it.quantity) }
         }.known()
+
+/** What the parts are worth whose change on the day is known. Null when there are only others. */
+private fun KnownPart<Pair<Position, BigDecimal?>>.withoutRestated(): BigDecimal? {
+    val changed = counted.filterNot { (holding, _) -> holding.restatedOnDay }
+    return if (changed.isEmpty()) total.takeIf { counted.isEmpty() } else changed.map { it.second }.sumKnown()
+}
 
 /** What [units] of the holding are worth. Portfolios that cancel out hold none together: then by the price. */
 private fun Position.valueOf(units: BigDecimal): BigDecimal? {

@@ -29,9 +29,15 @@ data class Totals(
     /** Change on day across every position, in [currency]; zero in the TRADE view, which can mix currencies. */
     @get:Money
     var gainOnDay: BigDecimal? = BigDecimal.ZERO,
-    var leftOut: List<LeftOut> = emptyList()
+    var leftOut: List<LeftOut> = emptyList(),
+    /**
+     * What is worth now what [gainOnDay] is the change of: [marketValue] without the balances stated again that
+     * day. Null when nothing else is held.
+     */
+    @get:Money
+    var gainOnDayValue: BigDecimal? = marketValue
 ) {
     /** [gainOnDay] against the value before it, in percentage points. */
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-    fun getGainOnDayPercent(): BigDecimal? = bothKnown(gainOnDay, marketValue, ::changePercent)
+    fun getGainOnDayPercent(): BigDecimal? = bothKnown(gainOnDay, gainOnDayValue, ::changePercent)
 }

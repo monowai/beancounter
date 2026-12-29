@@ -22,6 +22,7 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
 import com.beancounter.position.valuation.gainOnDay
+import com.beancounter.position.valuation.gainOnDayValue
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -223,6 +224,7 @@ class PositionValuationService(
             income = investments.sumOfKnown(dividends)?.let { all.sumOfKnown(dividends) },
             gain = measured.sum { it.getMoneyValues(view).totalGain },
             gainOnDay = positions.gainOnDay(view),
+            gainOnDayValue = positions.gainOnDayValue(view),
             leftOut = (all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut).merged()
         )
     }

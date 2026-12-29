@@ -26,17 +26,22 @@ data class NetWorth(
     /** All MA sub-account balances across composite configs, in [currency]. */
     val healthcareReserve: BigDecimal? = BigDecimal.ZERO,
     val gainOnDay: BigDecimal? = BigDecimal.ZERO,
-    /** [gainOnDay] against the previous day's net worth, in percentage points. */
+    /** [gainOnDay] against the previous day's [gainOnDayValue], in percentage points. */
     val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO,
+    /** [totalValue] without the balances stated again today, whose change [gainOnDay] does not count. */
+    val gainOnDayValue: BigDecimal? = totalValue,
     /**
-     * Money into the selected portfolios today from outside, in [currency]: a DEPOSIT or INCOME, and
-     * a purchase or cost that names no account to pay it.
-     * Zero or more. Not part of [gainOnDay], which is the market move only.
+     * Money into the selected portfolios today from outside, in [currency]: a DEPOSIT, a purchase or cost
+     * that names no account to pay it, units moved in at what they are worth, and the rise a stated cash
+     * balance makes. Zero or more. Not part of [gainOnDay], which is what the holdings gained. Cash moved
+     * between the selected portfolios to settle a trade is in neither, nor is a balance restated today that
+     * [leftOut] names. Null when what moved is not known.
      */
     val flowsInOnDay: BigDecimal? = BigDecimal.ZERO,
     /**
-     * Money out of the selected portfolios today in [currency]: a WITHDRAWAL, DEDUCTION or EXPENSE,
-     * and proceeds, a dividend or income that name no account to receive them. Signed negative. Zero or less.
+     * Money out of the selected portfolios today in [currency], read as [flowsInOnDay] is: a WITHDRAWAL, a
+     * DEDUCTION or EXPENSE taken from cash, and proceeds, a dividend or income that name no account to receive
+     * them. Signed negative. Zero or less.
      */
     val flowsOutOnDay: BigDecimal? = BigDecimal.ZERO,
     /** [flowsInOnDay] + [flowsOutOnDay]: the day's net external cash flow. */
@@ -95,9 +100,11 @@ data class NetWorthPortfolio(
      * out: that change is of the whole portfolio.
      */
     val gainOnDay: BigDecimal? = BigDecimal.ZERO,
-    /** [gainOnDay] against the portfolio's previous value, in percentage points. */
+    /** [gainOnDay] against the previous [gainOnDayValue], in percentage points. */
     val gainOnDayPercent: BigDecimal? = BigDecimal.ZERO,
-    val leftOut: List<LeftOut> = emptyList()
+    val leftOut: List<LeftOut> = emptyList(),
+    /** What the part of it that [gainOnDay] counts is worth: without a balance stated again that day. */
+    val gainOnDayValue: BigDecimal? = value
 )
 
 data class NetWorthResponse(

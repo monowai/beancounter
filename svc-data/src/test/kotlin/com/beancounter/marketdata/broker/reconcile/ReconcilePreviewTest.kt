@@ -773,7 +773,7 @@ class ReconcilePreviewTest {
     /** Previews [rows] for a caller who holds none of them. */
     private fun previewOf(
         code: String,
-        valueAsCost: Boolean,
+        recordDate: LocalDate?,
         vararg rows: ShownHolding
     ): List<PreviewRow> {
         login(code.lowercase())
@@ -781,8 +781,7 @@ class ReconcilePreviewTest {
             ShownHoldings(
                 portfolioId = portfolio(code).id,
                 rows = rows.toList(),
-                valueAsCost = valueAsCost,
-                recordDate = LocalDate.of(2026, 3, 9)
+                recordDate = recordDate
             )
         return reconcileService.preview(request).rows
     }
@@ -835,7 +834,7 @@ class ReconcilePreviewTest {
         val rows =
             previewOf(
                 "RCN-GAIN",
-                false,
+                null,
                 shown,
                 shown.copy(gainLoss = BigDecimal("-50")),
                 // A gain above the value is a misread: no cost is negative.
@@ -863,14 +862,14 @@ class ReconcilePreviewTest {
                 valued.copy(costBasis = BigDecimal("700"))
             )
 
-        val unasked = previewOf("RCN-WORTH0", false, *shown)
-        val asked = previewOf("RCN-WORTH1", true, *shown)
+        val undated = previewOf("RCN-WORTH0", null, *shown)
+        val dated = previewOf("RCN-WORTH1", RECORD_DATE, *shown)
 
-        assertThat(unasked.map { it.status }.take(4)).containsOnly(RowStatus.NEEDS_COST)
-        assertThat(asked.map { it.cost?.toPlainString() })
+        assertThat(undated.map { it.status }.take(4)).containsOnly(RowStatus.NEEDS_COST)
+        assertThat(dated.map { it.cost?.toPlainString() })
             .containsExactly("1000.00", "996.00", "1000.00", "1000.00", "700.00")
-        assertThat(asked.map { it.status }).containsOnly(RowStatus.READY)
-        assertThat(asked.map { it.costEstimated }).containsExactly(true, true, true, true, false)
+        assertThat(dated.map { it.status }).containsOnly(RowStatus.READY)
+        assertThat(dated.map { it.costEstimated }).containsExactly(true, true, true, true, false)
     }
 
     @Test
@@ -889,7 +888,7 @@ class ReconcilePreviewTest {
         }
         val foreign = shown("RCNV2", "5").copy(marketValue = BigDecimal("135"), currency = "SGD")
 
-        val rows = previewOf("RCN-WORTH2", true, shown("RCNV2", "5"), foreign, shown("RCNV3", "5"))
+        val rows = previewOf("RCN-WORTH2", RECORD_DATE, shown("RCNV2", "5"), foreign, shown("RCNV3", "5"))
 
         assertThat(rows.map { it.cost?.toPlainString() }).containsExactly("100.00", "100.00", null)
         assertThat(rows.map { it.status })
@@ -905,7 +904,7 @@ class ReconcilePreviewTest {
         val onAsx = valued.copy(code = aud.code, market = ASX.code)
 
         val foreign = listOf("€", "£", "S$", "GBp", "SGD", "usd").map { valued.copy(currency = it) }
-        val rows = previewOf("RCN-WORTH4", true, *foreign.toTypedArray(), onAsx.copy(currency = "$"))
+        val rows = previewOf("RCN-WORTH4", RECORD_DATE, *foreign.toTypedArray(), onAsx.copy(currency = "$"))
 
         assertThat(rows.dropLast(1).map { it.status }).containsOnly(RowStatus.NEEDS_COST)
         assertThat(rows.last().cost).isEqualByComparingTo("1000")
@@ -922,7 +921,7 @@ class ReconcilePreviewTest {
 
         val row =
             reconcileService
-                .preview(ShownHoldings(portfolio.id, broker.id, rows = listOf(shown), valueAsCost = true))
+                .preview(ShownHoldings(portfolio.id, broker.id, rows = listOf(shown), recordDate = RECORD_DATE))
                 .rows
                 .single()
 
@@ -1118,5 +1117,9 @@ class ReconcilePreviewTest {
 
         assertThatThrownBy { reconcileService.preview(ShownHoldings(portfolioId = portfolio.id, rows = rows)) }
             .isInstanceOf(BusinessException::class.java)
+    }
+
+    companion object {
+        private val RECORD_DATE = LocalDate.of(2026, 3, 9)
     }
 }

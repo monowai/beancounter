@@ -18,9 +18,9 @@ import java.time.LocalDate
  * recording: with no [brokerId], the preview uses this firm and matches no account
  * @property brokerName the firm's name as printed on the statement
  * @property accountNumber the visible digits of the account number, e.g. "482"
- * @property valueAsCost the user asked for a holding with no cost to be costed at what it is
- * worth: its value on the statement, else its price on [recordDate]
- * @property recordDate the date the holdings would be recorded on; today when absent
+ * @property recordDate the date the holdings would be recorded on. A holding with no cost is
+ * then costed at what it is worth: its value on the statement, else its price on this date.
+ * Null from a client that cannot tell its user a cost is an estimate: the cost is asked for.
  */
 data class ShownHoldings(
     val portfolioId: String? = null,
@@ -29,7 +29,6 @@ data class ShownHoldings(
     val brokerName: String? = null,
     val accountNumber: String? = null,
     val rows: List<ShownHolding> = emptyList(),
-    val valueAsCost: Boolean = false,
     val recordDate: LocalDate? = null
 )
 

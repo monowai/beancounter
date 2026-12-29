@@ -1,7 +1,6 @@
 package com.beancounter.marketdata.broker.reconcile
 
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.price.PriceService
 import com.beancounter.marketdata.registration.SystemUserService
@@ -38,7 +37,10 @@ class ReconcileService(
         val match = brokerMatcher.match(shown, systemUserService.getOrThrow())
         val held = match.broker?.let { trnBrokerService.getBrokerHoldings(it.id).holdings }.orEmpty()
         val resolved = shown.rows.map { shownAssetResolver.resolve(it, match.firm, held) }
-        val worth = if (shown.valueAsCost) worth(resolved, shown.recordDate ?: DateUtils().date) else null
+        val worth =
+            shown.recordDate?.let { date ->
+                worth(resolved.zip(shown.rows).filter { ShownCost.printed(it.second) == null }.map { it.first }, date)
+            }
         val rows = shown.rows.zip(resolved) { row, asset -> previewRow(row, asset, held, worth) }
         return ReconcilePreview(
             globalBroker = match.firm,

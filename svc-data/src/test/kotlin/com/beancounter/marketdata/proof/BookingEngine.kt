@@ -102,22 +102,22 @@ class BookingEngine {
         mock<FxService>(stubOnly = true) {
             on { getRates(any(), anyOrNull()) } doAnswer { books.rates(it.getArgument(0)) }
         }
-    private val mapper =
-        TrnInputMapper(
-            assetFinder,
-            currencyService,
-            TradeCalculator(NumberUtils()),
-            CashTrnServices(assetFinder, assetService, currencyService, mock(stubOnly = true)),
-            FxTransactions(fxService),
-            KeyGenUtils(),
-            brokerRepository
-        )
     private val accessControl = PortfolioAccessControl(systemUserService, mock(stubOnly = true))
     private val portfolioRepository =
         mock<PortfolioRepository>(stubOnly = true) {
             on { findById(any()) } doAnswer { Optional.ofNullable(books.portfolios[it.getArgument<String>(0)]) }
         }
     private val fundingPortfolios = FundingPortfolios(portfolioRepository, accessControl)
+    private val mapper =
+        TrnInputMapper(
+            assetFinder,
+            currencyService,
+            TradeCalculator(NumberUtils()),
+            CashTrnServices(assetFinder, assetService, currencyService, mock(stubOnly = true), fundingPortfolios),
+            FxTransactions(fxService),
+            KeyGenUtils(),
+            brokerRepository
+        )
     private val tradeCashLegs = TradeCashLegs(database.trns)
     private val postProcessor =
         TrnPostProcessor(

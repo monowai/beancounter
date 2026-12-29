@@ -613,6 +613,10 @@ internal class PriceControllerTests
             val from = LocalDate.of(2024, 1, 1)
             val to = LocalDate.of(2024, 1, 3)
             val backfilledRow = MarketData(asset, close = BigDecimal("21.00"), priceDate = from)
+            org.mockito.Mockito
+                .doNothing()
+                .`when`(marketDataService)
+                .backFill(eq(asset.id), any())
             `when`(assetFinder.find(asset.id)).thenReturn(asset)
             // First call (no history yet) returns empty; after backfill the second
             // call returns the freshly-persisted row.
@@ -657,6 +661,10 @@ internal class PriceControllerTests
             val today = LocalDate.now()
             val from = today.minusYears(15)
             val to = today
+            org.mockito.Mockito
+                .doNothing()
+                .`when`(marketDataService)
+                .backFill(eq(asset.id), any())
             `when`(assetFinder.find(asset.id)).thenReturn(asset)
             `when`(marketDataRepo.findPriceHistory(asset.id, from, to))
                 .thenReturn(emptyList())

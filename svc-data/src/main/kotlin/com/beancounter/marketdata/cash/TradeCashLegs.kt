@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.cash
 
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.takesCash
@@ -10,7 +11,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * Finds the auto-settled cash legs that belong to a trade: a WITHDRAWAL and a DEPOSIT.
+ * Finds, and removes, the auto-settled cash legs that belong to a trade: a WITHDRAWAL and a DEPOSIT.
  *
  * Each leg names its trade in [Trn.settlesTrnId]. Older ones carry only the trade's caller id, which
  * is unique per provider and batch, so that several trades can share it. Such legs are the trade's
@@ -33,6 +34,26 @@ class TradeCashLegs(
         val linked = trnRepository.findBySettlesTrnId(trade.id)
         return if (linked.isEmpty()) unlinked(trade, before) else CashLegs(linked)
     }
+
+    /**
+     * Deletes the legs of a [trade] that no funding portfolio pays for, when an edit chose that: one
+     * paid for it [before]. Returns them. Any other trade keeps what it has.
+     */
+    fun takeBack(
+        trade: Trn,
+        before: Trn?
+    ): CashLegs {
+        if (before == null || trade.trnType !in CashAutoSettleService.triggerTypes || !choosesAnother(trade, before)) {
+            return CashLegs()
+        }
+        return remove(trade, before)
+    }
+
+    /** Deletes the legs [of] a [trade], and returns them. */
+    fun remove(
+        trade: Trn,
+        before: Trn = trade
+    ): CashLegs = of(trade, before).also { if (it.legs.isNotEmpty()) trnRepository.deleteAll(it.legs) }
 
     /**
      * What the owner of [trade], a new one, should know of older cash legs of theirs with its caller
@@ -149,15 +170,6 @@ class TradeCashLegs(
         }
     }
 
-    private fun doubtful(trade: Trn) =
-        CashLegs(
-            warnings =
-                listOf(
-                    "Trade ${trade.id} (${trade.trnType} ${trade.asset.code}) may already have cash legs, but they " +
-                        "could be another trade's; no cash was changed. Check its cash by hand"
-                )
-        )
-
     /** What the two legs of one pair have in common. */
     private data class LegTerms(
         val cashAssetId: String,
@@ -167,6 +179,15 @@ class TradeCashLegs(
         constructor(leg: Trn) : this(leg.asset.id, leg.tradeAmount.abs().stripTrailingZeros(), leg.tradeDate)
     }
 }
+
+private fun doubtful(trade: Trn) =
+    CashLegs(
+        warnings =
+            listOf(
+                "Trade ${trade.id} (${trade.trnType} ${trade.asset.code}) may already have cash legs, but they " +
+                    "could be another trade's; no cash was changed. Check its cash by hand"
+            )
+    )
 
 private fun isPair(legs: List<Trn>): Boolean =
     legs.map { it.trnType }.sorted() == listOf(TrnType.DEPOSIT, TrnType.WITHDRAWAL)
@@ -181,6 +202,26 @@ internal fun ownSide(trade: Trn): TrnType = if (trade.takesCash) TrnType.DEPOSIT
 internal fun List<Trn>.arePostedFor(trade: Trn): Boolean =
     all { it.callerRef?.provider == CallerRef.AUTO_SETTLE && it.settlesTrnId == trade.id } &&
         any { it.portfolio.id == trade.portfolio.id && it.trnType == ownSide(trade) }
+
+/** Whether the person chose another portfolio to pay for [after] than for the same trade [before]. */
+internal fun choosesAnother(
+    after: Trn,
+    before: Trn
+): Boolean = after.cashPortfolioId != before.cashPortfolioId
+
+/**
+ * The portfolio chosen to pay for [trade] once it is in portfolio [to]. One that pays for itself
+ * still does. A portfolio pays only for trades of its owner.
+ */
+internal fun payerIn(
+    to: Portfolio,
+    trade: Trn
+): String? =
+    when {
+        to.owner.id != trade.portfolio.owner.id -> null
+        trade.cashPortfolioId == trade.portfolio.id -> to.id
+        else -> trade.cashPortfolioId
+    }
 
 internal fun sameOwner(
     one: Trn,

@@ -113,6 +113,7 @@ class AssetSearchPublicFallbackTest {
                     ),
                 marketService = marketService,
                 systemUserService = mock<SystemUserService>(),
+                assetAccessControl = mock { on { isPublicOrOwn(any()) } doReturn true },
                 mdFactory = mdFactory
             )
         return service to alphaProxy

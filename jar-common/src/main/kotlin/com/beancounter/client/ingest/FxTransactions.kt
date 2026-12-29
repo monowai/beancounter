@@ -59,11 +59,15 @@ class FxTransactions(
         trn: Trn
     ) = resolve(portfolio, TrnRates(trn))
 
-    /** As [setRates], but one the day of [trnInput] has none of stays unset: what it converts is then not known. */
-    fun setKnownRates(
+    /**
+     * As [setRates]. Unless each [isRequired], one the day of [trnInput] has none of stays unset: what it
+     * converts is then not known.
+     */
+    fun setRates(
         portfolio: Portfolio,
-        trnInput: TrnInput
-    ) = resolve(portfolio, TrnInputRates(trnInput), isRequired = false)
+        trnInput: TrnInput,
+        isRequired: Boolean
+    ) = resolve(portfolio, TrnInputRates(trnInput), isRequired)
 
     /** Gives [trn], which now moves its cash on another day than its rates are of, those of its day. */
     fun renewRates(trn: Trn) {

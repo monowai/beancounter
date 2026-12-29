@@ -95,13 +95,10 @@ class MarketValueUpdateProducer(
         }
     }
 
-    /** BASE market value summed by each position's effectiveReportCategory. */
+    /** BASE market value summed by each position's effectiveReportCategory, of those that have one. */
     private fun assetClassification(positions: Positions): Map<String, BigDecimal> =
         positions.positions.values
-            .groupBy { it.asset.effectiveReportCategory }
-            .mapValues { (_, positionsInCategory) ->
-                positionsInCategory
-                    .mapNotNull { it.moneyValues[Position.In.BASE]?.marketValue }
-                    .fold(BigDecimal.ZERO) { acc, value -> acc.add(value) }
-            }
+            .mapNotNull { held -> held.moneyValues[Position.In.BASE]?.marketValue?.let { held to it } }
+            .groupBy({ (held, _) -> held.asset.effectiveReportCategory }, { (_, value) -> value })
+            .mapValues { (_, values) -> values.fold(BigDecimal.ZERO, BigDecimal::add) }
 }

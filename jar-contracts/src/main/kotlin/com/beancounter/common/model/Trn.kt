@@ -115,6 +115,12 @@ data class Trn(
     /** On an automatic cash leg, the id of the trade it settles. Null on any other transaction. */
     @Column(name = "settles_trn_id")
     var settlesTrnId: String? = null,
+    /**
+     * The portfolio whose cash pays for this trade, or receives its proceeds. It comes before
+     * [Portfolio.cashPortfolioId], also when it is the trade's own portfolio. Null leaves it to that.
+     */
+    @Column(name = "cash_portfolio_id")
+    var cashPortfolioId: String? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     var subAccounts: Map<String, BigDecimal>? = null,
     // A payslip's CPF legs only: whether its CPF was calculated or keyed. Null elsewhere.

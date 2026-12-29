@@ -27,6 +27,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
+import org.mockito.kotlin.mock
 import java.math.BigDecimal
 
 /**
@@ -41,7 +42,7 @@ internal class CashTrnServicesTest {
     private val currencyService = Mockito.mock(CurrencyService::class.java)
     private val brokerSettlementAccountRepository = Mockito.mock(BrokerSettlementAccountRepository::class.java)
     private val cashTrnServices =
-        CashTrnServices(assetFinder, assetService, currencyService, brokerSettlementAccountRepository)
+        CashTrnServices(assetFinder, assetService, currencyService, brokerSettlementAccountRepository, mock())
 
     private val broker = Broker(id = "ib-broker", name = "Interactive Brokers", owner = systemUser)
     private val ibrkUsd =

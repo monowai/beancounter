@@ -430,6 +430,15 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should start growth when shares fell between two valuations before they were paid for`() {
+        // Bought and paid for since the last valuation, when nothing was held: worth 97 of the 100 paid.
+        val days = snapshots("0" to "0", "97" to "100", "106.7" to "0")
+        val paid = days[1].copy(holdsUnits = true, valueBeforeFlow = BigDecimal("-3"))
+
+        assertThat(growth(listOf(days[0], paid, days[2]))).containsExactly(1000.0, 1000.0, 1100.0)
+    }
+
+    @Test
     fun `should stay at nothing after a total loss`() {
         val days = arrayOf("1000" to "0", "0" to "0", "500" to "500", "600" to "0")
 

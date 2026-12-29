@@ -155,6 +155,19 @@ class AggregatePerformanceComposerTest {
     }
 
     @Test
+    fun `should start the composite when the money for a first purchase arrives`() {
+        val paidLater =
+            listOf(
+                Day(null, "0", "0", holdsUnits = true),
+                Day(null, "3", "0", holdsUnits = true),
+                Day("1000", "103", "100", beforeFlow = "3", holdsUnits = true),
+                Day("1030", "106.09", "100", holdsUnits = true)
+            )
+
+        assertThat(composite(paidLater)).containsExactly(null, null, 1000.0, 1030.0)
+    }
+
+    @Test
     fun `should have no composite while everything held adds up to nothing`() {
         assertThat(composite(List(2) { Day(null, "0", "0", holdsUnits = true) })).containsExactly(null, null)
     }

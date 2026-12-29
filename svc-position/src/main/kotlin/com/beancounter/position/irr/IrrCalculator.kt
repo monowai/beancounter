@@ -28,8 +28,6 @@ class IrrCalculator(
     @param:Value("\${beancounter.irr:365}") val minHoldingDays: Int = 365,
     private val dateUtils: DateUtils
 ) {
-    private val solver = BrentSolver(ACCURACY)
-
     /**
      * The return of [periodicCashFlows], negative amounts being money put in, each day's netted
      * first. Null when there is none: every day nets to nothing, no money went in, or no rate makes
@@ -135,17 +133,27 @@ class IrrCalculator(
             val low =
                 when {
                     height.value(far) <= 0 -> far
-                    slope.value(near) < 0 && slope.value(far) > 0 -> solver.solve(MAX_EVALUATIONS, slope, near, far)
+                    slope.value(near) < 0 && slope.value(far) > 0 -> solve(slope, near, far)
                     else -> null
                 }
             if (low != null && height.value(low) <= 0) {
-                return side * solver.solve(MAX_EVALUATIONS, height, near, low)
+                return side * solve(height, near, low)
             }
             near = far
             step *= WIDEN
         }
         return null
     }
+
+    /**
+     * Where [function] is nothing between [from] and [to]. A solver keeps the solve it is on in fields, so
+     * each solve has its own.
+     */
+    private fun solve(
+        function: UnivariateFunction,
+        from: Double,
+        to: Double
+    ): Double = BrentSolver(ACCURACY).solve(MAX_EVALUATIONS, function, from, to)
 
     /**
      * What flows of [amounts] at [times] are worth at the start, at a log growth so far from zero on one

@@ -280,6 +280,17 @@ class RestatedBalanceTest {
         assertThat(corrected).usingRecursiveComparison().isEqualTo(valuedWith(stated("1500", 0)).pension)
     }
 
+    @Test
+    fun `should count a loan against the rest`() {
+        val valued = valuedWith(trn(TrnType.BUY, "1000", 0, shares, "10"), stated("-200", 0))
+
+        assertThat(valued.total.marketValue).isEqualByComparingTo("1000")
+        assertThat(valued.pension.marketValue).isEqualByComparingTo("-200")
+        assertThat(valued.pension.weight).isEqualByComparingTo("-0.2")
+        assertThat(valued.getOrThrow(shares).getMoneyValues(Position.In.PORTFOLIO).weight).isEqualByComparingTo("1.2")
+        assertThat(valued.total.leftOut).isEmpty()
+    }
+
     @ParameterizedTest
     @CsvSource("ADD, 120000", "ADD, 125000", "BUY, 120000", "BUY, 125000", "DEPOSIT, 120000", "DEPOSIT, 125000")
     fun `should not know the change of a day a balance was stated on, with money recorded that day too`(

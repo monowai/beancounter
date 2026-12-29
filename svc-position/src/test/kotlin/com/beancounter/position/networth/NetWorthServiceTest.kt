@@ -413,6 +413,25 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should add up what an account outside the portfolios is made of before telling whether it is a debt`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "700")
+        stubAggregated(
+            listOf(portfolio),
+            positions(portfolio, "SGD", totalMarketValue = "700", *shares(portfolio to "700")),
+            "SGD"
+        )
+        val parts = arrayOf("-500", "600").map { SubAccountDto(code = "P$it", balance = BigDecimal(it)) }
+        whenever(assetConfigClient.findAll()).thenReturn(listOf(config("mixed", "THB", *parts.toTypedArray())))
+        stubRates(emptyMap())
+        whenever(assets.find("mixed")).thenReturn(TestHelpers.createTestAsset("MIXED", "PRIVATE"))
+
+        val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(netWorth.leftOut).singleElement().matches { !it.debt }
+        assertThat(netWorth.totalValue).isEqualByComparingTo("700")
+    }
+
+    @Test
     fun `should not know net worth, nor the row, that an overdrawn account without a rate is left out of`() {
         val owing = portfolio("p1", "SGD", marketValue = "700", irr = "0.1", gainOnDay = "7")
         val other = portfolio("p2", "SGD", marketValue = "300", gainOnDay = "3")

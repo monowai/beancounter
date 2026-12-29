@@ -43,6 +43,8 @@ import org.assertj.core.data.Offset
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
@@ -390,6 +392,25 @@ class PerformanceInKindTransferTest {
         assertThat(last.marketValue).isEqualByComparingTo("1200")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
         assertThat(last.netContributions).isEqualByComparingTo("1200")
+    }
+
+    @ParameterizedTest
+    @CsvSource("BUY, 3, false", "BUY, 3, true", "BUY, 12, false", "ADD, 3, false", "ADD, 12, false")
+    fun `should not know the growth of units that were the first holding and cost nothing`(
+        type: TrnType,
+        monthsAgo: Long,
+        settledInPortfolio: Boolean
+    ) {
+        val date = today.minusMonths(monthsAgo)
+        givenTrns(trade(type, date, quantity = "10", price = "0", settledInPortfolio = settledInPortfolio))
+        givenPrices { "20" }
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+        val combined = performanceService.aggregate(listOf(portfolio), 12, USD).data.series
+
+        assertThat(series.last().marketValue).isEqualByComparingTo("200")
+        assertThat(series.last().growthOf1000).isNull()
+        assertThat(combined.last().growthOf1000).isNull()
     }
 
     @Test

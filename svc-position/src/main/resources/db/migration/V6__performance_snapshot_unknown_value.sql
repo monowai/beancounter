@@ -40,3 +40,6 @@ ALTER TABLE performance_snapshot ADD COLUMN asset_ids TEXT NOT NULL DEFAULT '';
 
 -- Growth waits while units are held that no money ever came in for.
 ALTER TABLE performance_snapshot ADD COLUMN is_unpaid BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- What holdings with an entry of no known rate earned is not in the sums above.
+ALTER TABLE performance_snapshot ADD COLUMN income_apart TEXT NOT NULL DEFAULT '[]';

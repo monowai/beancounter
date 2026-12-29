@@ -2,11 +2,31 @@ package com.beancounter.position.performance.cache
 
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.merged
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Component
 import java.time.LocalDate
 import java.util.UUID
+
+/**
+ * What a portfolio's series is without: growth without the holdings of [leftOut], and the income lines without
+ * those of [incomeApart], whose income is kept apart.
+ */
+data class Omitted(
+    val leftOut: List<LeftOut> = emptyList(),
+    val incomeApart: List<LeftOut> = emptyList()
+) {
+    val isNothing get() = leftOut.isEmpty() && incomeApart.isEmpty()
+
+    operator fun plus(other: Omitted) =
+        Omitted((leftOut + other.leftOut).merged(), (incomeApart + other.incomeApart).merged())
+
+    /** What this has beside what [own] has too. */
+    operator fun minus(own: Omitted) = Omitted(leftOut.beside(own.leftOut), incomeApart.beside(own.incomeApart))
+
+    private fun List<LeftOut>.beside(own: List<LeftOut>) = filter { asset -> own.none { it.assetId == asset.assetId } }
+}
 
 /**
  * A portfolio's performance snapshots as last computed. A cache failure never fails a performance request.
@@ -25,9 +45,9 @@ class PerformanceSnapshotCache(
     fun fresh(
         portfolio: Portfolio,
         endDate: LocalDate,
-        alsoLeftOut: List<LeftOut> = emptyList()
+        also: Omitted = Omitted()
     ): List<CachedSnapshot> {
-        val cached = load(portfolio.seriesKey(alsoLeftOut))
+        val cached = load(portfolio.seriesKey(also))
         val isFresh = cached.any { it.valuationDate == endDate }
         log.debug(
             "Cache {}: portfolio={}, snapshots={}",
@@ -41,11 +61,11 @@ class PerformanceSnapshotCache(
     fun store(
         portfolio: Portfolio,
         snapshots: List<CachedSnapshot>,
-        alsoLeftOut: List<LeftOut> = emptyList()
+        also: Omitted = Omitted()
     ) {
         try {
             if (!cacheService.isAvailable()) return
-            cacheService.storeSnapshots(portfolio.seriesKey(alsoLeftOut), snapshots)
+            cacheService.storeSnapshots(portfolio.seriesKey(also), snapshots)
         } catch (e: DataAccessException) {
             log.warn("Cache store failed, computation unaffected: {}", e.message)
         }
@@ -61,19 +81,16 @@ class PerformanceSnapshotCache(
         }
     }
 
-    private fun Portfolio.seriesKey(alsoLeftOut: List<LeftOut>) =
-        SeriesKey(id, currency.code, if (alsoLeftOut.isEmpty()) "" else keyOf(alsoLeftOut))
+    private fun Portfolio.seriesKey(also: Omitted) =
+        SeriesKey(id, currency.code, if (also.isNothing) "" else keyOf(also))
 
     /** Of one length however many there are. */
-    private fun keyOf(leftOut: List<LeftOut>) =
+    private fun keyOf(also: Omitted) =
         UUID
-            .nameUUIDFromBytes(
-                leftOut
-                    .map { it.assetId }
-                    .sorted()
-                    .joinToString(",")
-                    .toByteArray()
-            ).toString()
+            .nameUUIDFromBytes("${idsOf(also.leftOut)};${idsOf(also.incomeApart)}".toByteArray())
+            .toString()
+
+    private fun idsOf(assets: List<LeftOut>) = assets.map { it.assetId }.sorted().joinToString(",")
 
     companion object {
         private val log = LoggerFactory.getLogger(PerformanceSnapshotCache::class.java)

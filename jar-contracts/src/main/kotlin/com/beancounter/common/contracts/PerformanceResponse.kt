@@ -29,13 +29,10 @@ data class PerformanceDataPoint(
     @get:Money
     val netContributions: BigDecimal? = BigDecimal.ZERO,
     val cumulativeReturn: BigDecimal? = null,
-    /** Null from the first dividend paid at a rate that is not known. */
+    /** That of the holdings [PerformanceData.incomeLeftOut] does not name. Null when it names all there are. */
     @get:Money
     val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
-    /**
-     * [cumulativeDividends] and other income, such as rent, and interest on cash. Null from the first of them
-     * paid at a rate that is not known.
-     */
+    /** [cumulativeDividends] and other income, such as rent, and interest on cash. */
     @get:Money
     val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
     /**
@@ -67,7 +64,13 @@ data class PerformanceDataPoint(
      * from clients like [valueBeforeFlow].
      */
     @JsonIgnore
-    val isUnpaid: Boolean = false
+    val isUnpaid: Boolean = false,
+    /**
+     * What holdings with an entry of no known rate earned so far; the sums above are without it. Kept from
+     * clients like [valueBeforeFlow].
+     */
+    @JsonIgnore
+    val incomeApart: List<IncomeApart> = emptyList()
 )
 
 data class PerformanceData(
@@ -79,7 +82,15 @@ data class PerformanceData(
      * Holdings that growth and contributions leave out on every day, as what they cost is not known. Their
      * value is in [PerformanceDataPoint.marketValue].
      */
-    val leftOut: List<LeftOut> = emptyList()
+    val leftOut: List<LeftOut> = emptyList(),
+    /**
+     * Holdings and accounts that the dividend and income lines leave out on every day, as something they earned
+     * in that time has no known rate. Growth counts them, unless [leftOut] names them too.
+     */
+    val incomeLeftOut: List<LeftOut> = emptyList(),
+    /** The assets that are charted or left out, but for cash. Kept from clients. */
+    @JsonIgnore
+    val assetIds: Set<String> = emptySet()
 )
 
 data class PerformanceResponse(

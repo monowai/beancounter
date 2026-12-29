@@ -28,6 +28,8 @@ import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DepositBehaviour
+import com.beancounter.position.accumulation.DividendBehaviour
+import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
@@ -92,6 +94,8 @@ class PerformanceFxRateTest {
                             listOf(
                                 BuyBehaviour(currencyResolver),
                                 SellBehaviour(currencyResolver),
+                                DividendBehaviour(currencyResolver),
+                                IncomeBehaviour(currencyResolver),
                                 DepositBehaviour(cashAccumulator),
                                 WithdrawalBehaviour(cashAccumulator)
                             )
@@ -194,6 +198,71 @@ class PerformanceFxRateTest {
         assertThat(data.series.flatMap { listOf(it.cumulativeIncome, it.cumulativeDividends) }).containsOnlyNulls()
         assertThat(together.flatMap { listOf(it.cumulativeIncome, it.cumulativeDividends) }).containsOnlyNulls()
         assertThat(data.series.last().growthOf1000).isNull()
+    }
+
+    @Test
+    fun `should leave out of the income lines what earned at a rate that is not known, and name it`() {
+        val other = fund.copy(code = "OTHER", id = "OTHER-id", name = "Other")
+
+        fun paid(
+            id: String,
+            asset: Asset,
+            amount: String,
+            monthsAgo: Long,
+            rate: String = "1",
+            type: TrnType = TrnType.DIVI
+        ) = buyFromNzdCash(today.minusMonths(monthsAgo)).copy(
+            id = id,
+            trnType = type,
+            asset = asset,
+            tradeAmount = BigDecimal(amount),
+            cashAsset = null,
+            cashCurrency = null,
+            cashAmount = BigDecimal.ZERO,
+            tradeCurrency = if (rate == "0") NZD else USD,
+            tradePortfolioRate = BigDecimal(rate)
+        )
+        val bought =
+            listOf(paid("b1", fund, "200", 30, type = TrnType.BUY), paid("b2", other, "200", 30, type = TrnType.BUY))
+        val second = portfolio.copy(id = "second", code = "SECOND")
+        val held =
+            bought +
+                listOf(
+                    paid("old", fund, "10", 20, rate = "0"),
+                    paid("rated", fund, "4", 5),
+                    paid("others", other, "3", 5),
+                    paid("rent", other, "2", 4, type = TrnType.INCOME)
+                )
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenAnswer {
+            val isSecond = it.getArgument<Portfolio>(0).id == second.id
+            TrnResponse(if (isSecond) bought + paid("recent", other, "7", 3, rate = "0") else held)
+        }
+        whenever(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse())
+        whenever(fxRateService.getBulkRates(any(), any())).thenReturn(BulkFxResponse())
+
+        // Of all the time it was held: the fund's old dividend is in it.
+        val alone = performanceService.calculate(portfolio, 12).data
+        assertThat(alone.incomeLeftOut.map { it.code }).containsExactly("FUND")
+        assertThat(alone.leftOut).isEmpty()
+        assertThat(alone.series.last().cumulativeDividends).isEqualByComparingTo("3")
+        assertThat(alone.series.last().cumulativeIncome).isEqualByComparingTo("5")
+
+        // From the first day of the chart: the old one is before it.
+        val sinceStart = performanceService.aggregate(listOf(portfolio), 12, USD).data
+        assertThat(sinceStart.incomeLeftOut).isEmpty()
+        assertThat(sinceStart.series.last().cumulativeDividends).isEqualByComparingTo("7")
+        assertThat(performanceService.aggregate(listOf(portfolio), 24, USD).data.incomeLeftOut).hasSize(1)
+
+        // Left out of both portfolios, also of the one where all it earned has a rate.
+        val together = performanceService.aggregate(listOf(portfolio, second), 12, USD).data
+        assertThat(together.incomeLeftOut.map { it.code }).containsExactly("OTHER")
+        assertThat(together.series.last().cumulativeDividends).isEqualByComparingTo("4")
+        assertThat(together.series.last().cumulativeIncome).isEqualByComparingTo("4")
+
+        // Nothing it holds has all its income known.
+        val none = performanceService.aggregate(listOf(portfolio, second), 24, USD).data
+        assertThat(none.incomeLeftOut.map { it.code }).containsExactlyInAnyOrder("FUND", "OTHER")
+        assertThat(none.series.map { it.cumulativeIncome }).containsOnlyNulls()
     }
 
     @Test

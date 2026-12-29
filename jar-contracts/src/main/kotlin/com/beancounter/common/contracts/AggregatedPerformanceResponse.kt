@@ -18,8 +18,8 @@ import java.time.LocalDate
  * Composite TWR (`growthOf1000`, `cumulativeReturn`) is chained sub-period
  * with beginning-of-sub-period AUM weights in display currency, per GIPS. Both are null
  * from the first day the portfolios together are worth less than nothing, and on a day
- * [marketValue] is: when the price or rate of something held is not known. The contributions,
- * dividends and gain are null from the first day money moved at a rate that is not known.
+ * [marketValue] is: when the price or rate of something held is not known. The contributions and
+ * gain are null from the first day money moved at a rate that is not known.
  */
 data class AggregatedPerformanceDataPoint(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
@@ -49,7 +49,9 @@ data class AggregatedPerformanceData(
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     val firstTradeDate: LocalDate? = null,
     /** See [PerformanceData.leftOut]; named once however many portfolios hold it. */
-    val leftOut: List<LeftOut> = emptyList()
+    val leftOut: List<LeftOut> = emptyList(),
+    /** See [PerformanceData.incomeLeftOut]: a holding is left out of the lines of all portfolios that have it. */
+    val incomeLeftOut: List<LeftOut> = emptyList()
 )
 
 data class AggregatedPerformanceResponse(

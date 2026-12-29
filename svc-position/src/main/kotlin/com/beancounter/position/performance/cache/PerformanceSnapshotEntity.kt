@@ -1,5 +1,6 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.common.contracts.IncomeApart
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.utils.KeyGenUtils
 import jakarta.persistence.Column
@@ -62,6 +63,9 @@ data class PerformanceSnapshotEntity(
     @Convert(converter = LeftOutConverter::class)
     @Column(name = "left_out", nullable = false, columnDefinition = "TEXT")
     val leftOut: List<LeftOut> = emptyList(),
+    @Convert(converter = IncomeApartConverter::class)
+    @Column(name = "income_apart", nullable = false, columnDefinition = "TEXT")
+    val incomeApart: List<IncomeApart> = emptyList(),
     @Column(name = "also_left_out", nullable = false, length = 36)
     val alsoLeftOut: String = "",
     @Column(name = "asset_ids", nullable = false, columnDefinition = "TEXT")

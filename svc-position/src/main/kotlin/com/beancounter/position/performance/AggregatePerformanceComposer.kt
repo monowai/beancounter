@@ -56,33 +56,30 @@ class AggregatePerformanceComposer(
         }
         val allTotals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
         val leftOut = perPortfolio.flatMap { it.second.leftOut }.merged()
-        // With all that is held left out, there is nothing to have grown, nor is what was paid in or earned known.
+        // With all that is held left out, there is nothing to have grown, nor is what was paid in known.
         val isMeasured = leftOut.isEmpty() || allTotals.any { it.holdsUnits }
         val totals =
             if (isMeasured) {
                 allTotals
             } else {
-                allTotals.map {
-                    it.copy(
-                        contrib = null,
-                        divs = null,
-                        income = null
-                    )
-                }
+                allTotals.map { it.copy(contrib = null) }
             }
         val cumFactor = if (isMeasured) chainedFactors(perPortfolioDays, totals) else totals.map { null }
 
+        val sorted = perPortfolio.map { (_, data) -> data.copy(series = data.series.sortedBy { it.date }) }
+        val income = IncomeLines(sorted, isSinceStart = true)
         val firstKnown = totals.firstOrNull { it.mv != null && isMeasured }
         val points =
             dates.indices.filter { isShown(dates[it]) }.map { i ->
-                toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i])
+                toPoint(dates[i], totals[i], totals[0], firstKnown, cumFactor[i]).withIncome(income, i)
             }
         return AggregatedPerformanceResponse(
             AggregatedPerformanceData(
                 currency = displayCurrency,
                 series = points,
                 xirr = if (isMeasured) xirr(perPortfolioDays) else null,
-                leftOut = leftOut
+                leftOut = leftOut,
+                incomeLeftOut = income.leftOut
             )
         )
     }
@@ -100,8 +97,6 @@ class AggregatePerformanceComposer(
                             mv = p.measuredValue,
                             marketValue = p.marketValue,
                             contrib = p.netContributions,
-                            divs = p.cumulativeDividends,
-                            income = p.cumulativeIncome,
                             beforeFlow = p.valueBeforeFlow,
                             flowOnDay = p.flowOnDay,
                             holdsUnits = p.holdsUnits,
@@ -117,8 +112,6 @@ class AggregatePerformanceComposer(
             mv = onDay.map { it.mv }.sumKnown(),
             marketValue = onDay.map { it.marketValue }.sumKnown(),
             contrib = onDay.map { it.contrib }.sumKnown(),
-            divs = onDay.map { it.divs }.sumKnown(),
-            income = onDay.map { it.income }.sumKnown(),
             holdsUnits = onDay.any { it.holdsUnits },
             growthValue = onDay.map { it.growthValue }.sumKnown(),
             isUnpaid = onDay.any { it.isUnpaid } && onDay.none { it.holdsUnits && !it.isUnpaid }
@@ -173,8 +166,6 @@ class AggregatePerformanceComposer(
         cumFactor: BigDecimal?
     ): AggregatedPerformanceDataPoint {
         val periodContrib = row.contrib minusKnown baseline.contrib
-        val periodDivs = row.divs minusKnown baseline.divs
-        val periodIncome = row.income minusKnown baseline.income
         val investmentGain =
             row.mv minusKnown firstKnown?.mv minusKnown (row.contrib minusKnown firstKnown?.contrib)
         return AggregatedPerformanceDataPoint(
@@ -190,11 +181,20 @@ class AggregatePerformanceComposer(
             marketValue = row.marketValue?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             netContributions = periodContrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             lifetimeContributions = row.contrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-            cumulativeDividends = periodDivs?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-            cumulativeIncome = periodIncome?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             investmentGain = investmentGain?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
         )
     }
+
+    /** This with what was earned from the first day to [day]. */
+    private fun AggregatedPerformanceDataPoint.withIncome(
+        lines: IncomeLines,
+        day: Int
+    ) = copy(
+        cumulativeDividends =
+            (lines.dividends(day) minusKnown lines.dividends(0))?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+        cumulativeIncome =
+            (lines.income(day) minusKnown lines.income(0))?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+    )
 
     /**
      * Pool per-portfolio investor cash flows over the window into a single
@@ -240,8 +240,6 @@ class AggregatePerformanceComposer(
         val mv: BigDecimal?,
         val marketValue: BigDecimal?,
         val contrib: BigDecimal?,
-        val divs: BigDecimal?,
-        val income: BigDecimal?,
         val beforeFlow: BigDecimal?,
         val flowOnDay: BigDecimal?,
         val holdsUnits: Boolean,
@@ -253,8 +251,6 @@ class AggregatePerformanceComposer(
         val mv: BigDecimal?,
         val marketValue: BigDecimal?,
         val contrib: BigDecimal?,
-        val divs: BigDecimal?,
-        val income: BigDecimal?,
         val holdsUnits: Boolean,
         val growthValue: BigDecimal?,
         val isUnpaid: Boolean

@@ -102,6 +102,7 @@ class JpaPerformanceCacheService(
                     charted = snapshot.charted,
                     measuredValue = snapshot.measuredValue,
                     leftOut = snapshot.leftOut,
+                    incomeApart = snapshot.incomeApart,
                     assetIds = snapshot.assetIds.joinToString(",")
                 )
             }
@@ -154,6 +155,7 @@ class JpaPerformanceCacheService(
             charted = charted,
             measuredValue = measuredValue,
             leftOut = leftOut,
+            incomeApart = incomeApart,
             assetIds = if (assetIds.isEmpty()) emptySet() else assetIds.split(",").toSet()
         )
 }

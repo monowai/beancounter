@@ -1,17 +1,20 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.contracts.IncomeApart
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.merged
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.expecting
 import com.beancounter.position.accumulation.withSameDayReversalsRated
 import com.beancounter.position.performance.cache.CachedSnapshot
+import com.beancounter.position.performance.cache.Omitted
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -45,6 +48,17 @@ class SnapshotReplayer(
             .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
     }
 
+    /** What earned something at a rate into [portfolio]'s currency that is not known. */
+    fun withoutIncomeRate(
+        portfolio: Portfolio,
+        transactions: List<Trn>
+    ): List<LeftOut> =
+        transactions
+            .withSameDayReversalsRated()
+            .filter { boundary.isEarned(it) && it.signedAmountIn(portfolio) == null }
+            .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+            .merged()
+
     /** The assets of [transactions] that growth can measure, but for cash. */
     fun assetIds(transactions: List<Trn>): Set<String> =
         transactions
@@ -76,20 +90,25 @@ class SnapshotReplayer(
             .sorted()
     }
 
-    /** One snapshot per date in [valuationDates], each in [portfolio]'s currency, its growth without [leftOut]. */
+    /**
+     * One snapshot per date in [valuationDates], each in [portfolio]'s currency, without
+     * what [omitted] names.
+     */
     fun replay(
         portfolio: Portfolio,
         transactions: List<Trn>,
         valuationDates: List<LocalDate>,
         prices: HistoricalPrices,
-        leftOut: List<LeftOut> = emptyList()
+        omitted: Omitted = Omitted(incomeApart = withoutIncomeRate(portfolio, transactions))
     ): List<CachedSnapshot> {
-        val measured = boundary.leavingOut(leftOut)
+        val measured = boundary.leavingOut(omitted.leftOut)
         val inOrder = transactions.withSameDayReversalsRated().sortedWith(TrnType.inTradeOrder)
-        val replay = SnapshotReplay(portfolio, inOrder, prices, EdgeCrossings(accumulator, measured), measured)
+        val income = IncomeReplay(portfolio, measured, omitted.incomeApart)
+        val edge = EdgeCrossings(accumulator, measured)
+        val replay = SnapshotReplay(portfolio, inOrder, prices, edge, measured, income)
         return valuationDates.map { date ->
             val snapshot = replay.snapshotOn(date)
-            if (leftOut.isEmpty()) snapshot else snapshot.copy(leftOut = leftOut)
+            if (omitted.leftOut.isEmpty()) snapshot else snapshot.copy(leftOut = omitted.leftOut)
         }
     }
 
@@ -117,7 +136,8 @@ private class SnapshotReplay(
     private val transactions: List<Trn>,
     private val prices: HistoricalPrices,
     private val edge: EdgeCrossings,
-    private val boundary: TwrBoundary
+    private val boundary: TwrBoundary,
+    private val income: IncomeReplay
 ) {
     private val positions = Positions(portfolio).expecting(transactions)
     private var trnIndex = 0
@@ -125,8 +145,6 @@ private class SnapshotReplay(
     /** What was paid in so far. Null from the first flow whose amount is not known. */
     private var netContributions: BigDecimal? = BigDecimal.ZERO
     private var flowOnDay: BigDecimal? = BigDecimal.ZERO
-    private var cumulativeDividends: BigDecimal? = BigDecimal.ZERO
-    private var cumulativeIncome: BigDecimal? = BigDecimal.ZERO
 
     /** Whether anything measured was below nothing since the snapshot before the one being taken. */
     private var owes = false
@@ -152,8 +170,9 @@ private class SnapshotReplay(
             marketValue = marketValue,
             externalCashFlow = flowOnDay,
             netContributions = netContributions,
-            cumulativeDividends = cumulativeDividends,
-            cumulativeIncome = cumulativeIncome,
+            cumulativeDividends = income.dividends,
+            cumulativeIncome = income.total,
+            incomeApart = income.apart,
             holdsUnits = boundary.held(positions).isNotEmpty(),
             valueBeforeFlow = valueBeforeFlow,
             growthValue = measuredValue ?: growthValueOn(valDate),
@@ -180,13 +199,7 @@ private class SnapshotReplay(
             isPaidInto = isPaidInto || amount == null || amount.signum() > 0
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
-            // What an asset growth leaves out pays is money in from outside.
-            val isEarned = !boundary.isExcluded(trn.asset) && !boundary.isExternalCashFlow(trn)
-            if (trn.trnType in earnings && isEarned) {
-                val earned = trn.signedAmountIn(portfolio)
-                cumulativeIncome = cumulativeIncome plusKnown earned
-                if (trn.trnType == TrnType.DIVI) cumulativeDividends = cumulativeDividends plusKnown earned
-            }
+            income.add(trn)
             trnIndex++
         }
     }
@@ -201,8 +214,39 @@ private class SnapshotReplay(
         val position = positions.getOrThrow(trn.asset)
         return prices.on(trn.tradeDate).unitValue(position, portfolio.currency)?.multiply(units)
     }
+}
 
-    companion object {
-        private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)
+private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)
+
+/** Whether [trn] is income of what growth counts. What an asset it leaves out pays is money in from outside. */
+private fun TwrBoundary.isEarned(trn: Trn) =
+    trn.trnType in earnings && !isExcluded(trn.asset) && !isExternalCashFlow(trn)
+
+/** The running sums of what a portfolio earned, with that of the assets [keptApart] names on its own. */
+private class IncomeReplay(
+    private val portfolio: Portfolio,
+    private val boundary: TwrBoundary,
+    keptApart: List<LeftOut>
+) {
+    private val byAsset = keptApart.associateBy({ it.assetId }, { IncomeApart(it) }).toMutableMap()
+    val apart: List<IncomeApart> get() = byAsset.values.toList()
+
+    var dividends: BigDecimal = BigDecimal.ZERO
+        private set
+    var total: BigDecimal = BigDecimal.ZERO
+        private set
+
+    fun add(trn: Trn) {
+        if (!boundary.isEarned(trn)) return
+        val earned = trn.signedAmountIn(portfolio)
+        val isDividend = trn.trnType == TrnType.DIVI
+        val own = byAsset[trn.asset.id]
+        if (own != null) {
+            val dividends = if (isDividend) own.dividends + earned else own.dividends
+            byAsset[trn.asset.id] = own.copy(dividends = dividends, income = own.income + earned)
+        } else if (earned != null) {
+            total = total.add(earned)
+            if (isDividend) dividends = dividends.add(earned)
+        }
     }
 }

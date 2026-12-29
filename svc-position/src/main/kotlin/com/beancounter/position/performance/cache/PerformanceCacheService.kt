@@ -1,5 +1,6 @@
 package com.beancounter.position.performance.cache
 
+import com.beancounter.common.contracts.IncomeApart
 import com.beancounter.common.model.LeftOut
 import com.beancounter.position.irr.ValuationSnapshot
 import com.beancounter.position.performance.DaysBetween
@@ -34,7 +35,9 @@ data class CachedSnapshot(
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.cumulativeIncome]. */
     val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.isUnpaid]. */
-    val isUnpaid: Boolean = false
+    val isUnpaid: Boolean = false,
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.incomeApart]. */
+    val incomeApart: List<IncomeApart> = emptyList()
 ) {
     /** What growth is worked out from. */
     fun toValuation() =
@@ -51,7 +54,8 @@ data class CachedSnapshot(
 
 /**
  * A portfolio's snapshots in one currency: a combined chart takes them in its own. [alsoLeftOut] tells a
- * series apart that leaves out assets for another portfolio's sake; empty for the portfolio's own.
+ * series apart that leaves out assets, or keeps their income apart, for another portfolio's sake; empty for the
+ * portfolio's own.
  */
 data class SeriesKey(
     val portfolioId: String,

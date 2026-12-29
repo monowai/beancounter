@@ -68,6 +68,16 @@ class LastDayTest {
     }
 
     @Test
+    fun `should take nothing for known because an account beside it is stated at nothing`() {
+        val moved = trn(TrnType.ADD, share, "10", "0", before)
+        val nothing = trn(TrnType.BALANCE, house, "0", "0", before)
+
+        val total = valued(portfolio, listOf(moved, nothing), mapOf(house to "1", share to "80")).total
+        assertThat(total.marketValue).isEqualByComparingTo("800")
+        assertThat(listOf(total.purchases, total.gain)).containsOnlyNulls()
+    }
+
+    @Test
     fun `should name what left on a day without a price, and nothing that left before`() {
         val held = trn(TrnType.BUY, share, "200", "20000", before)
 

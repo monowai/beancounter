@@ -15,6 +15,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.Totals
+import com.beancounter.common.model.isBlankIn
 import com.beancounter.common.model.knownIn
 import com.beancounter.common.model.merged
 import com.beancounter.common.model.withKnownChange
@@ -248,8 +249,8 @@ class PositionValuationService(
         view: Position.In,
         currency: Currency
     ): Totals {
-        val holdings = positions.positions.values
-        holdings.forEach { it.getMoneyValues(view, currency) }
+        positions.positions.values.forEach { it.getMoneyValues(view, currency) }
+        val holdings = positions.positions.values.filterNot { it.isBlankIn(view) }
         val (cash, investments) =
             holdings.partition { cashUtils.isCash(it.asset) }.let { (cash, others) ->
                 cash.knownIn(view) to others.knownIn(view)

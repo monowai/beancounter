@@ -18,6 +18,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
 import com.beancounter.position.accumulation.CurrencyResolver
@@ -56,6 +57,7 @@ internal fun valued(
     val behaviours =
         listOf(
             BuyBehaviour(),
+            BalanceBehaviour(CurrencyResolver()),
             SellBehaviour(),
             ReduceBehaviour(),
             ExpenseBehaviour(),

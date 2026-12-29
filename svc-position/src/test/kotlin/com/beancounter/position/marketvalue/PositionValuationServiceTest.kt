@@ -434,9 +434,14 @@ class PositionValuationServiceTest {
         position.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
         // Only the small contribution was recorded as a cash flow; the 88,000
         // opening balance is missing (BALANCE is excluded from cash flows).
-        position.periodicCashFlows.cashFlows.add(
-            com.beancounter.common.model
-                .CashFlow(-2312.5, LocalDate.now().minusDays(400))
+        position.periodicCashFlows.add(
+            com.beancounter.common.model.Trn(
+                trnType = com.beancounter.common.model.TrnType.ADD,
+                asset = asset,
+                tradeDate = LocalDate.now().minusDays(400),
+                tradeAmount = BigDecimal("2312.5"),
+                portfolio = portfolio
+            )
         )
         val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
 

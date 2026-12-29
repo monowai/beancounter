@@ -29,7 +29,15 @@ class BalanceBehaviour(
         positions: Positions,
         position: Position
     ): Position {
+        val isCash = cashUtils.isCash(position.asset)
+        val wasHeld = position.quantityValues.hasPosition()
         position.quantityValues.resetTo(trn.tradeAmount)
+        // A zero balance closes a holding as selling all of it does; units on it open it again.
+        if (position.quantityValues.hasPosition()) {
+            position.dateValues.closed = null
+        } else if (wasHeld && !isCash) {
+            position.dateValues.closed = trn.tradeDate
+        }
         // Composite policies (CPF / ILP / generic pension) carry a per-bucket
         // map on the BALANCE trn. Snapshot semantics: overwrite (not add) so
         // re-running with a fresh balance replaces the previous snapshot,
@@ -39,7 +47,6 @@ class BalanceBehaviour(
             position.subAccounts.clear()
             position.subAccounts.putAll(subAccounts)
         }
-        val isCash = cashUtils.isCash(position.asset)
         applyMoneyValues(
             Position.In.BASE,
             trn,

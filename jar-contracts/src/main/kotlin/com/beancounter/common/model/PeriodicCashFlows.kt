@@ -52,14 +52,23 @@ class PeriodicCashFlows {
     /** Cash flows of the cycles that ended in a sell-out, kept for the lifetime IRR. */
     val closedCycles: MutableList<CashFlow> = mutableListOf()
 
+    /**
+     * What the current cycle's transactions paid for the holding, as its cost. Money paid to hold it
+     * is not in here, and the netting of a day's flows does not change it.
+     */
+    var paidForHolding: BigDecimal = BigDecimal.ZERO
+        private set
+
     /** [trn]'s cash flow, taken from trade currency at [rate] as its cost is. */
     fun add(
         trn: Trn,
         rate: BigDecimal = BigDecimal.ONE
     ) {
         trn.takeIf { it.asset.market.code != "CASH" }?.let {
-            val amount = MathUtils.convert(it.returned, rate).toDouble()
+            val returned = MathUtils.convert(it.returned, rate)
+            val amount = returned.toDouble()
             if (amount != 0.0) {
+                if (amount < 0 && it.trnType !in NOT_COST) paidForHolding = paidForHolding.subtract(returned)
                 // Dated when the cost was paid: an ADD's cost date can precede its trade date.
                 cashFlows.add(
                     CashFlow(
@@ -93,10 +102,21 @@ class PeriodicCashFlows {
         // Don't clear cash flows for sold-out positions - we need them for XIRR calculation
     }
 
+    /** Adds [source]'s cash flows, taken to this currency at [rate] and dated as they were. */
+    fun addConverted(
+        source: PeriodicCashFlows,
+        rate: BigDecimal
+    ) {
+        fun List<CashFlow>.converted() = map { it.copy(amount = it.amount * rate.toDouble()) }
+        addAll(source.cashFlows.converted())
+        closedCycles.addAll(source.closedCycles.converted())
+        paidForHolding = paidForHolding.add(source.paidForHolding.multiply(rate))
+    }
+
     fun addAll(toAdd: List<CashFlow>) {
         cashFlows.addAll(toAdd)
         val net = netByDay()
-        clear()
+        cashFlows.clear()
         cashFlows.addAll(net.map { (date, amount) -> CashFlow(amount.toDouble(), date) })
     }
 
@@ -123,14 +143,18 @@ class PeriodicCashFlows {
     /** Close the current cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() {
         closedCycles.addAll(cashFlows)
-        cashFlows.clear()
+        clear()
     }
 
     fun clear() {
         cashFlows.clear()
+        paidForHolding = BigDecimal.ZERO
     }
 
     companion object {
+        /** Money these take from the investor is no part of the holding's cost. */
+        private val NOT_COST = setOf(TrnType.EXPENSE, TrnType.DEDUCTION, TrnType.DIVI, TrnType.INCOME)
+
         /** A cash flow holds some 16 digits: less than this share of the money moved is not money. */
         private val LEAST_SHARE = BigDecimal("1e-14")
     }

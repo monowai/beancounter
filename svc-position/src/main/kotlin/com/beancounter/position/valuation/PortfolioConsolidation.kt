@@ -5,13 +5,11 @@ import com.beancounter.client.FxService
 import com.beancounter.client.services.StaticService
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.MoneyValues
-import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
@@ -138,7 +136,8 @@ class PortfolioConsolidation(
     /**
      * Where [bucket]'s figures come from in [source]. A view of the source already in the target
      * currency holds them at the rate of each trade's day, so it is used before converting
-     * [bucket]'s own view at today's rate.
+     * [bucket]'s own view at today's rate. When BASE and PORTFOLIO both report in one currency they
+     * share their cash flows, so both are then converted from the PORTFOLIO view.
      */
     private fun sourceView(
         source: Position,
@@ -155,7 +154,8 @@ class PortfolioConsolidation(
                     .firstOrNull { it.value.currency.code == target.code }
                     ?.key
             }
-        return SourceView(exact ?: bucket, target)
+        val sharesFlows = bucket == Position.In.BASE && context.base.code == context.currency.code
+        return SourceView(exact ?: if (sharesFlows) Position.In.PORTFOLIO else bucket, target)
     }
 
     private class SourceView(
@@ -281,16 +281,6 @@ private fun MoneyValues.addConverted(
     expenses = expenses.add(source.expenses.convertedAt(rate))
     realisedGain = realisedGain.add(source.realisedGain.convertedAt(rate))
     gainKnown = gainKnown && source.gainKnown
-}
-
-/** Adds [source]'s cash flows, converted at [rate] and dated as they were. */
-private fun PeriodicCashFlows.addConverted(
-    source: PeriodicCashFlows,
-    rate: BigDecimal
-) {
-    fun List<CashFlow>.converted() = map { it.copy(amount = it.amount * rate.toDouble()) }
-    addAll(source.cashFlows.converted())
-    closedCycles.addAll(source.closedCycles.converted())
 }
 
 private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.convert(this, rate)

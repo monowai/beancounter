@@ -107,4 +107,14 @@ class PortfolioSelectionTest {
 
     private fun listing(vararg own: Portfolio): PortfolioServiceClient =
         mock<PortfolioServiceClient>().also { whenever(it.portfolios).thenReturn(PortfoliosResponse(own.toList())) }
+
+    @Test
+    fun `an id named twice is one portfolio`() {
+        val own = TestHelpers.createTestPortfolio("own")
+        val other = TestHelpers.createTestPortfolio("other")
+
+        val selected = PortfolioSelection(ids = "${own.id},${other.id}, ${own.id}").resolve(listing(own, other))
+
+        assertThat(selected).containsExactly(own, other)
+    }
 }

@@ -24,8 +24,8 @@ class PositionIrr(
      * cash flows, while the terminal market value (added next) DOES include it.
      * That asymmetry makes the opening principal look like pure return (e.g. a
      * property-less CPF balance reporting a 3805% IRR). Cost basis is tracked
-     * correctly (snapshot-aware) by BalanceBehaviour, so when the recorded
-     * investment (sum of negative cash flows) falls short of it, prepend the
+     * correctly (snapshot-aware) by BalanceBehaviour, so when what was paid for the
+     * holding ([PeriodicCashFlows.paidForHolding]) falls short of it, prepend the
      * shortfall as an opening investment cash flow at the holding's open date.
      * For ordinary traded positions the cash flows already equal cost basis, so
      * the shortfall is ~0 and this is a no-op.
@@ -37,16 +37,12 @@ class PositionIrr(
         moneyValues: MoneyValues,
         bucket: Position.In = Position.In.TRADE
     ) {
-        val cashFlows = position.cashFlowsIn(bucket).cashFlows
+        val flows = position.cashFlowsIn(bucket)
         val costBasis = moneyValues.costValue.toDouble()
         if (costBasis <= 0.0) return
-        val recordedInvestment =
-            cashFlows
-                .filter { it.amount < 0.0 }
-                .sumOf { -it.amount }
-        val shortfall = costBasis - recordedInvestment
+        val shortfall = costBasis - flows.paidForHolding.toDouble()
         if (shortfall > costBasis * COST_BASIS_SHORTFALL_TOLERANCE) {
-            cashFlows.add(
+            flows.cashFlows.add(
                 0,
                 CashFlow(
                     -shortfall,

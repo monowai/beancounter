@@ -15,13 +15,17 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
+import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
+import com.beancounter.position.irr.IrrCalculator
+import com.beancounter.position.irr.PositionIrr
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -41,6 +45,7 @@ class PortfolioConsolidationReturnsTest {
         mapOf(
             IsoCurrencyPair("SGD", "USD") to FxRate(SGD, USD, BigDecimal("0.80"), bought),
             IsoCurrencyPair("SGD", "NZD") to FxRate(SGD, NZD, BigDecimal("1.30"), bought),
+            IsoCurrencyPair("GBP", "NZD") to FxRate(Currency("GBP"), NZD, BigDecimal("2.30"), bought),
             IsoCurrencyPair("SGD", "GBP") to FxRate(SGD, Currency("GBP"), BigDecimal("0.60"), bought)
         )
 
@@ -114,5 +119,79 @@ class PortfolioConsolidationReturnsTest {
         assertThat(
             consolidated(Currency("GBP")).getMoneyValues(Position.In.PORTFOLIO).expenses
         ).isEqualByComparingTo("16.8")
+    }
+
+    private fun accumulated(
+        portfolio: Portfolio,
+        vararg trns: Trn
+    ): Pair<Portfolio, Positions> {
+        val positions = Positions(portfolio)
+        val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour())))
+        trns.forEach { accumulator.accumulate(it, positions) }
+        return portfolio to positions
+    }
+
+    private fun trade(
+        type: TrnType,
+        date: LocalDate,
+        amount: String,
+        portfolio: Portfolio
+    ) = Trn(
+        trnType = type,
+        asset = asset,
+        quantity = BigDecimal.TEN,
+        tradeDate = date,
+        tradeAmount = BigDecimal(amount),
+        tradePortfolioRate = BigDecimal("1.40"),
+        tradeBaseRate = BigDecimal("1.70"),
+        portfolio = portfolio
+    )
+
+    private fun together(vararg parts: Pair<Portfolio, Positions>): Position =
+        PortfolioConsolidation(
+            mock<FxService> { on { getRates(any(), any()) } doReturn FxResponse(FxPairResults(spot)) },
+            mock { on { bearerToken } doReturn "token" },
+            mock<StaticService>()
+        ).consolidate(AggregateValuationRequest(parts.map { it.first }, value = false), parts.toList())
+            .getOrThrow(asset)
+
+    @Test
+    fun `should not take a purchase for an opening balance when another portfolio sold the same day`() {
+        val seller = Portfolio("SELLER", currency = USD, base = USD)
+        val buyer = Portfolio("BUYER", currency = USD, base = USD)
+        val swapped = bought.plusYears(1)
+
+        val position =
+            together(
+                accumulated(
+                    seller,
+                    trade(TrnType.BUY, bought, "1000", seller),
+                    trade(TrnType.SELL, swapped, "1500", seller)
+                ),
+                accumulated(buyer, trade(TrnType.BUY, swapped, "1500", buyer))
+            )
+        PositionIrr(IrrCalculator(dateUtils = DateUtils()))
+            .anchorOpeningCostBasis(position, position.getMoneyValues(Position.In.TRADE))
+
+        assertThat(
+            position.periodicCashFlows
+                .netByDay()
+                .values
+                .sumOf { it }
+        ).isEqualByComparingTo("-1000")
+    }
+
+    @Test
+    fun `should give views in one currency the same cost as their shared cash flows`() {
+        val context = Portfolio("CONTEXT", currency = NZD, base = NZD)
+        val other = Portfolio("OTHER", currency = SGD, base = Currency("GBP"))
+
+        val position = together(accumulated(context), accumulated(other, trade(TrnType.BUY, bought, "1000", other)))
+
+        // SGD 1,400 at 1.30. The GBP view, converted at its own rate, would come to another cost.
+        listOf(Position.In.PORTFOLIO, Position.In.BASE).forEach { view ->
+            assertThat(position.getMoneyValues(view).costBasis).describedAs("$view").isEqualByComparingTo("1820")
+            assertThat(position.cashFlowsIn(view).cashFlows).containsExactly(CashFlow(-1820.0, bought))
+        }
     }
 }

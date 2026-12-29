@@ -21,6 +21,7 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TradeDayRates
@@ -74,7 +75,9 @@ class PortfolioConsolidationReturnsTest {
                 )
         }
     private val accumulator =
-        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ExpenseBehaviour())))
+        Accumulator(
+            TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ExpenseBehaviour(), DividendBehaviour()))
+        )
 
     private fun consolidated(
         target: Currency,
@@ -180,6 +183,28 @@ class PortfolioConsolidationReturnsTest {
 
         assertThat(listOf(flows, sameDay).map { it.cashFlows.size }).containsOnly(3)
         assertThat(flows.closedCycles + sameDay.closedCycles).isEmpty()
+    }
+
+    @Test
+    fun `should not take a dividend of a portfolio that never held it for a holding`() {
+        val dividend = buy.copy(trnType = TrnType.DIVI, tradeDate = bought.plusDays(9), quantity = BigDecimal.ZERO)
+
+        val holding = consolidated(USD, listOf(buy, sell(bought.plusDays(5))), listOf(dividend))
+
+        assertThat(holding.dateValues.opened).isEqualTo(bought)
+        assertThat(holding.cashFlowsIn(Position.In.TRADE).cashFlows).hasSize(3)
+    }
+
+    @Test
+    fun `should not need the cost of what a portfolio sold out of before another bought`() {
+        val givenAway = buy.copy(trnType = TrnType.ADD, tradeAmount = BigDecimal.ZERO)
+        val boughtLater = listOf(buy.copy(tradeDate = bought.plusDays(9)))
+
+        val flows =
+            consolidated(USD, listOf(givenAway, sell(bought.plusDays(5))), boughtLater).cashFlowsIn(Position.In.TRADE)
+
+        assertThat(flows.isKnown).isTrue()
+        assertThat(flows.lifetime().isKnown).isFalse()
     }
 
     @Test

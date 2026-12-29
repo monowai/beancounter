@@ -15,8 +15,8 @@ class PeriodicCashFlows {
     /** Cash flows of the cycles that ended in a sell-out, kept for the lifetime IRR. */
     val closedCycles: MutableList<CashFlow> = mutableListOf()
 
-    /** Where each closed cycle ends in [closedCycles]. */
-    private val cycleEnds = mutableListOf<Int>()
+    /** Where each closed cycle ends in [closedCycles], and whether all of its amounts are known. */
+    private val cycleEnds = mutableListOf<Pair<Int, Boolean>>()
 
     /** False when the amount of a flow in the current cycle is not known: there is no return to work out. */
     var isKnown: Boolean = true
@@ -80,20 +80,19 @@ class PeriodicCashFlows {
     }
 
     /**
-     * Adds [source]'s flows, dated as they were, its first [closed] cycles as closed ones. Once flows
-     * change cycle, which one an amount that is not known belongs to is not known either.
+     * Adds [source]'s flows, dated as they were, its first [closed] cycles as closed ones.
      */
     fun add(
         source: PeriodicCashFlows,
         closed: Int = source.cycleEnds.size
     ) {
         val flows = source.closedCycles + source.cashFlows
-        val end = if (closed > source.cycleEnds.size) flows.size else source.cycleEnds.getOrElse(closed - 1) { 0 }
+        val end = if (closed > source.cycleEnds.size) flows.size else source.cycleEnds.getOrNull(closed - 1)?.first ?: 0
         closedCycles.addAll(flows.take(end))
         cashFlows.addAll(flows.drop(end))
-        val sameCycles = closed == source.cycleEnds.size
-        isKnown = isKnown && source.isKnown && (sameCycles || source.closedCyclesKnown)
-        closedCyclesKnown = closedCyclesKnown && source.closedCyclesKnown && (sameCycles || source.isKnown)
+        val known = source.cycleEnds.map { it.second } + source.isKnown
+        isKnown = isKnown && known.drop(closed).all { it }
+        closedCyclesKnown = closedCyclesKnown && known.take(closed).all { it }
     }
 
     /**
@@ -145,7 +144,7 @@ class PeriodicCashFlows {
     /** Close the current cycle after a sell-out; the re-entry starts a new one. */
     fun startNewCycle() {
         closedCycles.addAll(cashFlows)
-        cycleEnds.add(closedCycles.size)
+        cycleEnds.add(closedCycles.size to isKnown)
         cashFlows.clear()
         recorded.clear()
         closedCyclesKnown = closedCyclesKnown && isKnown

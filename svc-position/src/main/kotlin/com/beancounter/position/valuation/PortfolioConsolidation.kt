@@ -129,10 +129,17 @@ private fun Position.addCycles(holdings: List<Position>) {
     val current = spans.drop(currentCycle(spans))
     dateValues.opened = current.firstOrNull()?.from
     holdings.forEach { source ->
-        val closed = source.spans().size - current.count { it.holding === source }
+        val spans = source.spans()
+        val closed = if (spans.isEmpty()) source.wasBefore(dateValues.opened) else spans.size - source.countIn(current)
         distinctCurrencies().forEach { cashFlowsIn(it).add(source.cashFlowsIn(it), closed) }
     }
 }
+
+private fun Position.countIn(spans: List<Span>) = spans.count { it.holding === this }
+
+/** Which cycle the money of an asset this portfolio never held is in: 1 for the closed ones, 0 for the current. */
+private fun Position.wasBefore(opened: LocalDate?): Int =
+    if (opened != null && dateValues.last?.isBefore(opened) == true) 1 else 0
 
 /** One time that [holding] was held. */
 private class Span(
@@ -141,7 +148,11 @@ private class Span(
     val to: LocalDate
 )
 
+/** Each time it was held: none when all it had was a dividend or a cost. */
 private fun Position.spans(): List<Span> {
+    if (quantityValues.getTotal().signum() == 0 && quantityValues.sold.signum() == 0 && dateValues.closed == null) {
+        return emptyList()
+    }
     val end = if (quantityValues.hasPosition()) LocalDate.MAX else dateValues.closed ?: dateValues.last
     val current = dateValues.opened?.let { Span(this, it, end ?: it) }
     return soldOutSpans.map { Span(this, it.start, it.endInclusive) } + listOfNotNull(current)

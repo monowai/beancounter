@@ -52,8 +52,8 @@ import java.time.LocalDate
  *
  * - PRIVATE assets are out of TWR unless [Asset.includeInPerformance] is set. Money moved
  *   into or out of an excluded asset crosses the TWR boundary, so it is an external flow.
- * - A BALANCE snapshot on an included asset is mostly fresh principal: the contribution
- *   part is an external flow and only the remainder is return.
+ * - A BALANCE snapshot on an included asset is return beyond the money recorded since the
+ *   one before, which is an external flow.
  */
 @ExtendWith(MockitoExtension::class)
 class PerformancePrivateAssetTest {
@@ -189,8 +189,13 @@ class PerformancePrivateAssetTest {
         val pension = privateAsset("PENSION", category = "POLICY", included = true)
         givenTrns(
             balance(pension, today.minusMonths(14), "10000"),
-            // 1000 contributed since the last snapshot; the other 200 is interest.
-            balance(pension, today.minusMonths(2), "11200", contribution = "1000")
+            // 1000 recorded as paid in since the last balance; the other 200 is interest.
+            buy(pension, today.minusMonths(4), "1000").copy(
+                trnType = TrnType.ADD,
+                quantity = BigDecimal("1000"),
+                cashAsset = null
+            ),
+            balance(pension, today.minusMonths(2), "11200")
         )
         givenPrices(pension to "1")
 
@@ -198,7 +203,7 @@ class PerformancePrivateAssetTest {
 
         val last = result.data.series.last()
         assertThat(last.marketValue).isEqualByComparingTo("11200")
-        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(0.02, Offset.offset(0.0001))
+        assertThat(last.cumulativeReturn?.toDouble()).isCloseTo(200.0 / 11000, Offset.offset(0.0001))
         assertThat(last.netContributions).isEqualByComparingTo("11000")
     }
 

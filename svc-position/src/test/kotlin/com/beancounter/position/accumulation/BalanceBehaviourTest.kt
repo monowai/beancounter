@@ -21,6 +21,8 @@ import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.irr.IrrCalculator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import java.math.BigDecimal
@@ -204,30 +206,24 @@ class BalanceBehaviourTest {
         }
     }
 
-    @Test
-    fun `second BALANCE grows cost by the contribution so only interest is gain`() {
-        // First snapshot pins the starting principal (250,000). The second
-        // snapshot is 260,000 with a recognised contribution of 8,000, so
-        // cost = 250,000 + 8,000 = 258,000 and unrealised gain = 260,000 -
-        // 258,000 = 2,000 (the interest), NOT the full 10,000 delta.
+    @ParameterizedTest
+    @CsvSource("260000, 8000", "255000, 9000", "240000, 8000")
+    fun `should not take a configured contribution for money that was paid in`(
+        secondBalance: String,
+        contribution: String
+    ) {
+        // It says what is planned to be paid in, not what was.
         val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
-        val cpfAsset = cpfPolicyAsset()
         val positions = Positions(portfolio)
-        val expectedCost = BigDecimal("258000.00")
 
-        accumulator.accumulate(balanceTrn(portfolio, cpfAsset, BigDecimal("250000.00")), positions)
-        val position =
-            accumulator.accumulate(
-                balanceTrn(portfolio, cpfAsset, BigDecimal("260000.00"), contribution = BigDecimal("8000.00")),
-                positions
-            )
+        accumulator.accumulate(balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("250000")), positions)
+        val second = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal(secondBalance), BigDecimal(contribution))
+        val position = accumulator.accumulate(second, positions)
 
-        assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, expectedCost)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, expectedCost)
-        assertThat(position.getMoneyValues(Position.In.BASE))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, expectedCost)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, expectedCost)
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(listOf(it.costBasis, it.costValue, it.purchases)).containsOnlyNulls()
+            assertThat(it.sales).isEqualByComparingTo("0")
+        }
     }
 
     @Test
@@ -255,21 +251,6 @@ class BalanceBehaviourTest {
     }
 
     @Test
-    fun `should not know what was withdrawn when a lower balance is stated despite a contribution figure`() {
-        val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
-        val positions = Positions(portfolio)
-
-        accumulator.accumulate(balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("250000")), positions)
-        val lower = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("240000"), contribution = BigDecimal("8000"))
-        val position = accumulator.accumulate(lower, positions)
-
-        assertThat(position.moneyValues.values).allSatisfy {
-            assertThat(it.costBasis).isNull()
-            assertThat(it.sales).isEqualByComparingTo("0")
-        }
-    }
-
-    @Test
     fun `should earn nothing on an opening balance that only grew by what was added`() {
         val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
         val positions = Positions(portfolio)
@@ -285,28 +266,6 @@ class BalanceBehaviourTest {
         position.getMoneyValues(Position.In.TRADE).marketValue = position.quantityValues.getTotal()
         flows.add(position, opened.plusYears(2))
         assertThat(IrrCalculator(dateUtils = DateUtils()).calculate(flows)).isEqualTo(0.0)
-    }
-
-    @Test
-    fun `an over-stated contribution is capped at market value so no phantom loss appears`() {
-        // If the contribution estimate exceeds the actual balance increase,
-        // cost is clamped to market value (gain 0) rather than showing a loss.
-        val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
-        val cpfAsset = cpfPolicyAsset()
-        val secondBalance = BigDecimal("255000.00")
-        val positions = Positions(portfolio)
-
-        accumulator.accumulate(balanceTrn(portfolio, cpfAsset, BigDecimal("250000.00")), positions)
-        val position =
-            accumulator.accumulate(
-                // 9,000 contribution > 5,000 actual increase → cap at MV.
-                balanceTrn(portfolio, cpfAsset, secondBalance, contribution = BigDecimal("9000.00")),
-                positions
-            )
-
-        assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, secondBalance)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, secondBalance)
     }
 
     @Test

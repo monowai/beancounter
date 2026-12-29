@@ -21,7 +21,7 @@ import java.math.BigDecimal
  * Sets a position to the balance a trn states. No cash moves with it.
  *
  * On cash all of the change was paid in or out. On any other account held as a balance, such as a pension,
- * part of it can be gain, so its cost follows what is known of the money that moved; see [paidInWith].
+ * part of it can be gain, so its cost follows what is known of the money that moved; see [paidInSinceStated].
  */
 @Service
 class BalanceBehaviour(
@@ -74,7 +74,7 @@ class BalanceBehaviour(
         held: BigDecimal,
         moved: BigDecimal
     ) {
-        val paidIn = if (held.signum() == 0) position.openedWith(moved) else position.paidInWith(trn, moved)
+        val paidIn = if (held.signum() == 0) position.openedWith(moved) else position.paidInSinceStated()
         if (held.signum() == 0 && position.dateValues.closed != null) {
             position.startNewCycle()
             position.dateValues.opened = trn.tradeDate
@@ -118,29 +118,10 @@ class BalanceBehaviour(
     }
 
     /**
-     * What of the change [moved] was paid in, beyond the money recorded since the balance before:
-     *
-     * - nothing when any was recorded: that was the money, and the rest is gain;
-     * - of a rise, what the asset's contribution config says is paid in over the time since, and no more than
-     *   the rise, as it is an estimate;
-     * - otherwise null, not known: a contribution can't be told from a gain, nor a withdrawal from a loss.
+     * What of a change was paid in, beyond the money recorded since the balance before: nothing when any was
+     * recorded, as that was the money and the rest is gain. Otherwise null, not known: a contribution can't be
+     * told from a gain, nor a withdrawal from a loss. What the asset's config says is paid in regularly is a
+     * plan, and no record that it was.
      */
-    private fun Position.paidInWith(
-        trn: Trn,
-        moved: BigDecimal
-    ): BigDecimal? =
-        when {
-            isMoneyMovedSinceStated -> {
-                BigDecimal.ZERO
-            }
-            moved.signum() > 0 -> {
-                trn.contribution
-                    ?.takeIf { it.signum() != 0 }
-                    ?.abs()
-                    ?.min(moved)
-            }
-            else -> {
-                null
-            }
-        }
+    private fun Position.paidInSinceStated(): BigDecimal? = BigDecimal.ZERO.takeIf { isMoneyMovedSinceStated }
 }

@@ -122,10 +122,10 @@ data class Trn(
     @Column(name = "cpf_source", length = 16)
     var cpfSource: CpfSource? = null,
     // Read-time only (never persisted). For POLICY/contribution BALANCE
-    // snapshots (CPF, pension), the contribution recognised SINCE the prior
-    // snapshot. svc-data derives it from PrivateAssetConfig at query time;
-    // svc-position adds it to cost basis so gain reflects interest rather
-    // than fresh principal. Null for everything else.
+    // snapshots (CPF, pension), the contribution PLANNED since the prior
+    // snapshot. svc-data derives it from PrivateAssetConfig at query time.
+    // It is no record of money paid in, so cost and gain take nothing from it.
+    // Null for everything else.
     @Transient
     var contribution: BigDecimal? = null,
     /**

@@ -51,6 +51,23 @@ class LastDayTest {
     }
 
     @Test
+    fun `should realise nothing by a cost that is added to one not known`() {
+        val sold =
+            listOf(
+                trn(TrnType.BUY, share, "10", "1000", before),
+                trn(TrnType.SELL, share, "10", "1200", before.plusDays(1))
+            )
+        val moved = trn(TrnType.ADD, share, "10", "0", before.plusDays(2))
+        val adjusted = { amount: String -> trn(TrnType.COST_ADJUST, share, "0", amount, before.plusDays(3)) }
+        val realised = { trns: List<Trn> -> valued(portfolio, trns, mapOf(share to "90")).of(share).realisedGain }
+
+        assertThat(realised(listOf(moved, adjusted("200")))).isEqualByComparingTo("0")
+        assertThat(realised(sold + moved + adjusted("200"))).isEqualByComparingTo("200")
+        // What comes back can be more than it cost.
+        assertThat(realised(listOf(moved, adjusted("-200")))).isNull()
+    }
+
+    @Test
     fun `should not take a balance stated after a sale of all the same day for money paid in`() {
         val valued =
             valued(

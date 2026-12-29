@@ -57,8 +57,10 @@ class CostAdjustBehaviour(
         if (!position.quantityValues.hasPosition()) {
             moneyValues.realisedGain = moneyValues.realisedGain minusKnown amount
         } else {
+            // Only what comes back can be more than was paid, whether or not that is known.
+            val isAdded = moneyValues.costBasis == null && tradeAmount.signum() >= 0
             moneyValues.costBasis = cost?.max(BigDecimal.ZERO)
-            moneyValues.realisedGain = moneyValues.realisedGain minusKnown cost?.min(BigDecimal.ZERO)
+            if (!isAdded) moneyValues.realisedGain = moneyValues.realisedGain minusKnown cost?.min(BigDecimal.ZERO)
         }
         averageCost.restate(position, moneyValues)
     }

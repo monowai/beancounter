@@ -788,6 +788,46 @@ class ReconcilePreviewTest {
     }
 
     @Test
+    fun `should ask for the cost of a short holding shown as closed`() {
+        val user = login("short-closed")
+        val portfolio = portfolio("RCN-SHORT")
+        val asset = asset("RCNS1")
+        val broker = brokerRepository.save(Broker(name = "RCN-SHORT-B", owner = user))
+        trade(TrnType.SELL, portfolio, broker, asset, "5")
+
+        val row = shown(asset.code, "0").copy(costBasis = BigDecimal.ZERO)
+        val preview =
+            reconcileService.preview(
+                ShownHoldings(portfolioId = portfolio.id, brokerId = broker.id, rows = listOf(row))
+            )
+
+        assertThat(preview.rows.single().status).isEqualTo(RowStatus.NEEDS_COST)
+        assertThat(preview.rows.single().quantity).isEqualByComparingTo("5")
+    }
+
+    @Test
+    fun `should refuse any figure out of range before working with it`() {
+        val huge = BigDecimal("1E+999999999")
+        val row = shown("RCNH1", "4")
+        val outOfRange =
+            mapOf(
+                "quantity" to row.copy(quantity = huge),
+                "cost" to row.copy(costBasis = huge),
+                "cost per share" to row.copy(costPerShare = huge),
+                "price" to row.copy(price = huge),
+                "market value" to row.copy(marketValue = huge),
+                "gain or loss" to row.copy(gainLoss = huge)
+            )
+        login("out-of-range")
+
+        outOfRange.forEach { (name, each) ->
+            assertThatThrownBy { reconcileService.preview(ShownHoldings(rows = listOf(each))) }
+                .isInstanceOf(BusinessException::class.java)
+                .hasMessage("A holding's $name is out of range")
+        }
+    }
+
+    @Test
     fun `should cost an add at its value less its gain when both are shown and no cost is`() {
         asset("RCNG1")
         val shown = shown("RCNG1", "4").copy(marketValue = BigDecimal("1000"), gainLoss = BigDecimal("200"))

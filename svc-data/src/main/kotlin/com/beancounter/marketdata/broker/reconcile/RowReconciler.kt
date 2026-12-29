@@ -89,7 +89,8 @@ internal object RowReconciler {
                 Proposal(RowStatus.UNCHANGED)
             }
             1 -> {
-                if (cost == null) {
+                // None shown but a short held: no cost per share to take the added part's cost from.
+                if (cost == null || shown.signum() == 0) {
                     Proposal(RowStatus.NEEDS_COST, TrnType.ADD, difference)
                 } else {
                     // The share of the whole holding's cost that the added part carries.

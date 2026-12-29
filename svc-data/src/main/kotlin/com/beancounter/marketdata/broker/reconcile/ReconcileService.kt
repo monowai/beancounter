@@ -34,6 +34,7 @@ class ReconcileService(
         if (shown.rows.size > MAX_ROWS) {
             throw BusinessException("A statement holds at most $MAX_ROWS rows, not ${shown.rows.size}")
         }
+        shown.rows.forEach(AmountRange::check)
         val match = brokerMatcher.match(shown, systemUserService.getOrThrow())
         val held = match.broker?.let { trnBrokerService.getBrokerHoldings(it.id).holdings }.orEmpty()
         val resolved = shown.rows.map { shownAssetResolver.resolve(it, match.firm, held) }

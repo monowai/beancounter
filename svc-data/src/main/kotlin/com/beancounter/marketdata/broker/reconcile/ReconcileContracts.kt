@@ -230,9 +230,9 @@ data class HeldSinceQuery(
     fun perShare(): BigDecimal? {
         val total = cost
         val units = quantity
-        checkRange("cost per share", costPerShare)
-        checkRange("cost", total)
-        checkRange("quantity", units)
+        AmountRange.check("cost per share", costPerShare)
+        AmountRange.check("cost", total)
+        AmountRange.check("quantity", units)
         if (units != null && units.signum() < 0) throw BusinessException("A holding's quantity cannot be negative")
         return when {
             costPerShare != null && total == null && units == null -> {
@@ -250,22 +250,6 @@ data class HeldSinceQuery(
     companion object {
         /** Finer than any stored price, so the 10% tolerance is not moved by rounding. */
         private const val PER_SHARE_SCALE = 10
-
-        /** No amount is finer or coarser than this many decimal places. */
-        private const val MAX_SCALE = 20
-
-        /** No amount has more digits than this. */
-        private const val MAX_PRECISION = 30
-
-        private fun checkRange(
-            name: String,
-            amount: BigDecimal?
-        ) {
-            if (amount == null) return
-            if (amount.scale() !in -MAX_SCALE..MAX_SCALE || amount.precision() > MAX_PRECISION) {
-                throw BusinessException("A holding's $name is out of range")
-            }
-        }
     }
 }
 

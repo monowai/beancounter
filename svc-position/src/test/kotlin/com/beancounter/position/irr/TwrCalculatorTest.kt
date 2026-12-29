@@ -288,6 +288,15 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should have no growth from money that only repays what was owed`() {
+        // A fee of 551.58 on an empty account, given back later.
+        assertThat(growthWithGaps("0" to "0", "-551.58" to "-551.58", "0" to "551.58"))
+            .containsExactly(1000.0, null, null)
+        assertThat(growthWithGaps("-551.58" to "0", null to "551.58", "0" to "0"))
+            .containsExactly(null, null, null)
+    }
+
+    @Test
     fun `should have no growth while holdings add up to nothing`() {
         // Shares worth 1000 bought from a cash account that shows -1000.
         val days = snapshots("0" to "0", "0" to "0", "100" to "0")

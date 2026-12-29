@@ -87,7 +87,7 @@ internal class GrowthChain {
         val from = lastKnown ?: return
         val growth =
             when {
-                value.signum() < 0 -> null
+                value.signum() < 0 || from.signum() < 0 -> null
                 from.signum() == 0 -> BigDecimal.ONE
                 flowsSince.signum() < 0 -> value.subtract(flowsSince).divide(from, MC)
                 else -> value.divide(from.add(flowsSince), MC)

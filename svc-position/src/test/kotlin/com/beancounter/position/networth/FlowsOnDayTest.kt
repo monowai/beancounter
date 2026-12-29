@@ -136,6 +136,7 @@ class FlowsOnDayTest {
         assertFlows("1000", "0", opened)
         assertThat(flows(*restated)).isEqualTo(DayFlows(null, null))
         assertFlows("100", "0", *restated, onCash(TrnType.DEPOSIT, "100"))
+        assertFlows("0", "0", *restated, on(share, TrnType.BUY, "1000", before))
     }
 
     private fun assertFlows(

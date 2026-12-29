@@ -186,7 +186,10 @@ class PerformanceFxRateTest {
         val data = performanceService.calculate(portfolio, 12).data
 
         assertThat(data.leftOut).containsExactly(LeftOut.of(fund, LeftOut.Reason.NO_COST))
-        assertThat(data.series.map { it.netContributions }).allSatisfy { assertThat(it).isEqualByComparingTo("0") }
+        // It is all there is, so nothing is known to have been paid in: that is not 0.
+        assertThat(data.series.map { it.netContributions }).isNotEmpty().containsOnlyNulls()
+        val together = performanceService.aggregate(listOf(portfolio), 12, USD).data.series
+        assertThat(together.flatMap { listOf(it.netContributions, it.lifetimeContributions) }).containsOnlyNulls()
         assertThat(data.series.last().growthOf1000).isNull()
     }
 

@@ -54,10 +54,11 @@ class AggregatePerformanceComposer(
         require(perPortfolioDays.all { snaps -> snaps.map { it.date } == dates }) {
             "Portfolios can only be added up on days that each of them is valued"
         }
-        val totals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
+        val allTotals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
         val leftOut = perPortfolio.flatMap { it.second.leftOut }.merged()
-        // With all that is held left out, there is nothing to have grown.
-        val isMeasured = leftOut.isEmpty() || totals.any { it.holdsUnits }
+        // With all that is held left out, there is nothing to have grown, nor is what was paid in known.
+        val isMeasured = leftOut.isEmpty() || allTotals.any { it.holdsUnits }
+        val totals = if (isMeasured) allTotals else allTotals.map { it.copy(contrib = null) }
         val cumFactor = if (isMeasured) chainedFactors(perPortfolioDays, totals) else totals.map { null }
 
         val firstKnown = totals.firstOrNull { it.mv != null && isMeasured }

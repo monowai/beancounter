@@ -87,7 +87,10 @@ class Positions(
     /** The day's money in and out, in [portfolio]'s currency, for the Net Worth headline. */
     @get:JsonIgnore
     val flowsOnDay: DayFlows
-        get() = DayFlows.of(crossings)
+        get() {
+            val unsaid = crossings.filter { it.isUnsaid }.map { it.asset.id }.toSet()
+            return DayFlows.of(crossings) { heldAssetIds(Position.In.PORTFOLIO).any { it !in unsaid } }
+        }
 
     /**
      * The entries that a later one takes back, and those that do so: together they are as if never made.

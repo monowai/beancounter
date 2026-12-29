@@ -23,13 +23,17 @@ data class DayFlows(
 
         /**
          * What [crossings] of one day come to. One nobody said the amount of is left out, and nothing is known
-         * without any other. A reversal counts against what it takes back: one that takes back more than the
-         * day's own entries of its kind leaves money moved the other way.
+         * when neither another is there nor anything else is held, see [holdsOthers]. A reversal counts against
+         * what it takes back: one that takes back more than the day's own entries of its kind leaves money moved
+         * the other way.
          */
-        fun of(crossings: List<Crossing>): DayFlows {
+        fun of(
+            crossings: List<Crossing>,
+            holdsOthers: () -> Boolean = { false }
+        ): DayFlows {
             if (crossings.isEmpty()) return NONE
             val said = crossings.filterNot { it.isUnsaid }
-            if (said.isEmpty() || said.any { it.money == null }) return UNKNOWN
+            if (said.any { it.money == null } || (said.isEmpty() && !holdsOthers())) return UNKNOWN
             val (paidIn, paidOut) =
                 said.partition { it.isIn }.toList().map { side -> side.mapNotNull { it.money }.sumOf { it } }
             return DayFlows(

@@ -120,7 +120,7 @@ class SameDayOrderTest {
                 TrnType.SPLIT
             ).map { trn(it, "1") }
 
-        assertThat(AccumulationOrder.of(stored).map { it.trnType }).containsExactly(
+        assertThat(AccumulationOrder.of(stored).map { it.trn.trnType }).containsExactly(
             TrnType.SPLIT,
             TrnType.INCOME,
             TrnType.DIVI,
@@ -154,6 +154,6 @@ class SameDayOrderTest {
         val laterBuy = trn(TrnType.BUY, "1", day.plusDays(1))
         val stored = listOf(earlierSell, buy, laterBuy)
 
-        assertThat(AccumulationOrder.of(stored)).containsExactlyElementsOf(stored)
+        assertThat(AccumulationOrder.of(stored).map { it.trn }).containsExactlyElementsOf(stored)
     }
 }

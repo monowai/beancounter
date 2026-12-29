@@ -14,6 +14,7 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
+import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
@@ -95,7 +96,7 @@ class ReversedEntryTest {
 
         val positions = Positions(portfolio)
         val edge = EdgeCrossings(accumulator())
-        (history + pair).forEach { edge.record(it, positions) }
+        (history + pair).forEach { edge.record(AccumulationOrder.Step(it), positions) }
 
         val flows = DayFlows.of(positions.crossings.filter { it.date == day })
 

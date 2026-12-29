@@ -11,6 +11,7 @@ import com.beancounter.common.model.recordCrossing
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
+import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
 import java.math.BigDecimal
 
@@ -37,21 +38,26 @@ class EdgeCrossings(
 ) {
     private val cashUtils = CashUtils()
 
-    /** Accumulates [trn], and keeps on [positions] what it moved across the edge. */
+    /** Accumulates [step], and keeps on [positions] what it moved across the edge. */
     fun record(
-        trn: Trn,
+        step: AccumulationOrder.Step,
         positions: Positions
     ) {
-        accumulate(trn, positions)?.let(positions::recordCrossing)
+        when (step.leg) {
+            AccumulationOrder.Leg.ALL -> accumulate(step.trn, positions)
+            AccumulationOrder.Leg.HOLDING -> accumulate(step.trn, positions, accumulator::accumulateHolding)
+            AccumulationOrder.Leg.CASH -> null.also { accumulator.settle(step.trn, positions) }
+        }?.let(positions::recordCrossing)
     }
 
     /** Accumulates [trn] and returns what it moved across the edge, if anything. */
     fun accumulate(
         trn: Trn,
-        positions: Positions
+        positions: Positions,
+        by: (Trn, Positions) -> Position = accumulator::accumulate
     ): Crossing? {
         val held = positions.unitsOf(trn)
-        accumulator.accumulate(trn, positions)
+        by(trn, positions)
         return when {
             boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> {
                 val funds = trn.callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch

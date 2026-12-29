@@ -2,6 +2,7 @@ package com.beancounter.position.holdings
 
 import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.model.CashFlow
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -10,7 +11,11 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.PortfolioUtils
 import com.beancounter.position.Constants
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.CashAccumulator
+import com.beancounter.position.accumulation.CurrencyResolver
+import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.SplitBehaviour
@@ -29,8 +34,16 @@ import java.time.LocalDate
  * its income and IRR cash flows, without changing its quantity or re-opening it.
  */
 class ImportedHoldingDividendsTest {
+    private val behaviours =
+        listOf(
+            BuyBehaviour(),
+            DividendBehaviour(),
+            SplitBehaviour(),
+            BalanceBehaviour(CurrencyResolver()),
+            DepositBehaviour(CashAccumulator(CurrencyResolver()))
+        )
     private val accumulator =
-        Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), DividendBehaviour(), SplitBehaviour())))
+        Accumulator(TrnBehaviourFactory(behaviours))
     private val positionService = PositionService(accumulator, HoldingRates(mock(), mock()))
     private val positionIrr = PositionIrr(IrrCalculator(minHoldingDays = 365, dateUtils = DateUtils()))
     private val portfolio = PortfolioUtils.getPortfolio()
@@ -127,5 +140,31 @@ class ImportedHoldingDividendsTest {
         assertThat(position.dateValues.firstTransaction).isEqualTo(LocalDate.of(2017, 1, 3))
         assertThat(position.dateValues.lastDividend).isEqualTo(LocalDate.of(2018, 6, 1))
         assertThat(position.getMoneyValues(Position.In.TRADE).dividends).isEqualByComparingTo("20")
+    }
+
+    @Test
+    fun `should not add a dividend to a cash balance that was stated after it was paid`() {
+        val account = AssetUtils.getTestAsset(Market("CASH"), "USD")
+        val paid = LocalDate.of(2018, 6, 1)
+        val balance =
+            Trn(
+                trnType = TrnType.BALANCE,
+                asset = account,
+                portfolio = portfolio,
+                quantity = BigDecimal("60000"),
+                tradeDate = LocalDate.of(2019, 1, 2),
+                tradeAmount = BigDecimal("60000")
+            )
+
+        val positions =
+            positionService
+                .build(
+                    portfolio,
+                    PositionRequest(portfolio.id, listOf(dividend(paid).copy(cashAsset = account), balance, add()))
+                ).data
+
+        assertThat(positions.getOrThrow(account).quantityValues.getTotal()).isEqualByComparingTo("60000")
+        assertThat(positions.getOrThrow(asset).getMoneyValues(Position.In.TRADE).dividends).isEqualByComparingTo("20")
+        assertThat(positions.getOrThrow(asset).dateValues.firstTransaction).isEqualTo(tradeDate)
     }
 }

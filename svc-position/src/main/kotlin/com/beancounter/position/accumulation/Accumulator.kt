@@ -56,6 +56,12 @@ class Accumulator(
     fun accumulate(
         trn: Trn,
         positions: Positions
+    ): Position = accumulateHolding(trn, positions).also { settle(trn, positions) }
+
+    /** [accumulate] without its cash, which [settle] moves. */
+    fun accumulateHolding(
+        trn: Trn,
+        positions: Positions
     ): Position {
         val position = positions.getOrCreate(trn)
         position.getMoneyValues(
@@ -85,15 +91,6 @@ class Accumulator(
         }
         position.dateValues.last = latest(position.dateValues.last, trn.tradeDate)
 
-        // Is cash impacted by this transaction opposed to being a "cash" transaction
-        val cashAsset = cashLeg(trn)
-        if (cashAsset != null) {
-            accumulateCash(
-                trn,
-                cashAsset,
-                positions
-            )
-        }
         if (shouldAddToCashFlows(trn.trnType)) {
             position.recordCashFlow(trn)
         }
@@ -106,6 +103,14 @@ class Accumulator(
         // Dates are only reset when re-entering a position (handled in Positions.getOrCreate)
 
         return position
+    }
+
+    /** Moves the cash that [trn] paid or cost, if it is not a "cash" transaction itself. */
+    fun settle(
+        trn: Trn,
+        positions: Positions
+    ) {
+        cashLeg(trn)?.let { accumulateCash(trn, it, positions) }
     }
 
     /**

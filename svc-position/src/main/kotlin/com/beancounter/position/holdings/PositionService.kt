@@ -29,8 +29,8 @@ class PositionService internal constructor(
     ): PositionResponse {
         val positions = Positions(portfolio)
         holdingRates.stamp(positionRequest.trns)
-        for (trn in AccumulationOrder.of(positionRequest.trns.toList())) {
-            edge.record(trn, positions)
+        for (step in AccumulationOrder.of(positionRequest.trns.toList())) {
+            edge.record(step, positions)
         }
         return PositionResponse(positions)
     }

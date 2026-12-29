@@ -192,7 +192,7 @@ class FxRateService(
      * Only dates that already have cached rates are returned; dates with no prior
      * cached data are skipped entirely. When a date within the range has no exact
      * match, the most recent prior cached date provides the fallback, and each rate says which
-     * date it is from.
+     * date it is from in [FxRate.rateDate].
      */
     @Transactional
     fun getBulkRates(request: BulkFxRequest): BulkFxResponse {
@@ -240,7 +240,7 @@ class FxRateService(
             val mappedRates = ratesByDate.getValue(sourceDate).associateBy { it.to.code }.toMutableMap()
             if (baseRate != null) mappedRates.putIfAbsent(baseCurrency.code, baseRate)
 
-            val rates = FxRateCalculator.compute(sourceDate.toString(), request.pairs, mappedRates).rates
+            val rates = FxRateCalculator.compute(date.toString(), request.pairs, mappedRates).rates
             val missing = request.pairs - rates.keys
             if (missing.isNotEmpty()) {
                 log.warn("Missing FX rate data for {} on {}", missing, date)

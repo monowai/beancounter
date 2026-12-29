@@ -27,7 +27,7 @@ class FxRateCalculator private constructor() {
          * @param asAt    Requested date
          * @param currencyPairs   ISO currency codes for which to compute rates, i.e. NZD,AUD
          * @param rateMap Base->Target  (by default, USD->ISO)
-         * @return rates for the requested pairs on the requested date.
+         * @return rates for the requested pairs on the requested date, each with the day it is from.
          */
         fun compute(
             asAt: String = DateUtils.TODAY,
@@ -48,7 +48,14 @@ class FxRateCalculator private constructor() {
             asAt: String
         ): FxRate? =
             bothKnown(getRate(pair.from, rateMap), getRate(pair.to, rateMap)) { fromRate, toRate ->
-                FxRate(fromRate.to, toRate.to, crossRate(pair, fromRate, toRate), dateUtils.getDate(asAt))
+                FxRate(
+                    fromRate.to,
+                    toRate.to,
+                    crossRate(pair, fromRate, toRate),
+                    dateUtils.getDate(asAt),
+                    // The base currency's own rate never changes, so its date is an old one.
+                    rateDate = maxOf(fromRate.date, toRate.date)
+                )
             }
 
         private fun crossRate(

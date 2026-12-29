@@ -36,11 +36,14 @@ class CashLegDates(
     /**
      * Puts the legs already posted on the days they have now that [balance] is recorded. Only those
      * of trades it falls between the trade date and the settle date of can change.
+     *
+     * A funding account can be another owner's, whose balance never changes an entry in a portfolio
+     * that is not theirs. The trade's side then keeps its day; each account still ends up right.
      */
     fun follow(balance: Trn): AutoSettleResult {
         val trades =
             trnRepository.findTradesSettlingAcross(balance.portfolio.id, balance.asset.id, balance.tradeDate)
-        val moved = trades.flatMap(::moved)
+        val moved = trades.flatMap(::moved).filter { (leg, _) -> sameOwner(leg, balance) }
         val replaced = moved.map { (leg, _) -> leg.copy() }
         val saved = moved.map { (leg, day) -> leg.apply { tradeDate = day } }
         if (saved.isNotEmpty()) trnRepository.saveAll(saved)

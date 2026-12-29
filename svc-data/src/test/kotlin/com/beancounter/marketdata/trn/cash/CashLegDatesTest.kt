@@ -14,6 +14,8 @@ import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioShare
+import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
@@ -26,6 +28,8 @@ import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.fx.FxRateService
+import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.utils.BcMvcHelper
 import org.assertj.core.api.Assertions.assertThat
@@ -78,6 +82,12 @@ class CashLegDatesTest {
     @Autowired
     private lateinit var mockMvc: MockMvc
 
+    @Autowired
+    private lateinit var portfolioRepository: PortfolioRepository
+
+    @Autowired
+    private lateinit var portfolioShareRepository: PortfolioShareRepository
+
     private lateinit var cash: Asset
     private lateinit var share: Asset
     private lateinit var helper: BcMvcHelper
@@ -107,9 +117,10 @@ class CashLegDatesTest {
 
     private fun save(
         portfolio: Portfolio,
-        input: TrnInput
+        input: TrnInput,
+        caller: BcMvcHelper = helper
     ): Trn {
-        val body = helper.postTrn(TrnRequest(portfolio.id, listOf(input))).response.contentAsString
+        val body = caller.postTrn(TrnRequest(portfolio.id, listOf(input))).response.contentAsString
         val saved = objectMapper.readValue(body, TrnResponse::class.java).data.trns
         return trnRepository.findById(saved.single().id).orElseThrow()
     }
@@ -137,7 +148,8 @@ class CashLegDatesTest {
     private fun balance(
         portfolio: Portfolio,
         date: LocalDate,
-        status: TrnStatus = TrnStatus.SETTLED
+        status: TrnStatus = TrnStatus.SETTLED,
+        caller: BcMvcHelper = helper
     ) = save(
         portfolio,
         TrnInput(
@@ -149,7 +161,8 @@ class CashLegDatesTest {
             tradeCurrency = "USD",
             tradeDate = date,
             status = status
-        )
+        ),
+        caller
     )
 
     /** The day [trade]'s cash moves in each portfolio; the day it settles is kept on both legs. */
@@ -229,5 +242,32 @@ class CashLegDatesTest {
 
         assertThat(trnRepository.findBySettlesTrnId(trade.id).map { it.tradeDate })
             .containsOnly(trnRepository.findById(trade.id).orElseThrow().settleDate ?: traded)
+    }
+
+    @Test
+    fun `should change no entry in another owner's portfolio when the funder sets a balance`() {
+        listOf(ShareStatus.ACTIVE, ShareStatus.REVOKED).forEach { status ->
+            val name = "funder${System.nanoTime().toString().takeLast(6)}"
+            val funder =
+                BcMvcHelper(mockMvc, mockAuthConfig.login(SystemUser(name, "$name@testing.com"), systemUserService))
+            val shared = funder.portfolio(PortfolioInput(code = "$name-CASH", base = "USD", currency = "USD"))
+            val share =
+                portfolioShareRepository.save(
+                    PortfolioShare(
+                        portfolio = shared,
+                        sharedWith = invest.owner,
+                        createdBy = shared.owner,
+                        status = ShareStatus.ACTIVE
+                    )
+                )
+            portfolioRepository.save(invest.copy(cashPortfolioId = shared.id))
+            val trade = save(invest, trade())
+            assertThat(days(trade)).isEqualTo(mapOf(invest.id to traded, shared.id to traded))
+            portfolioShareRepository.save(share.apply { this.status = status })
+
+            balance(shared, between, caller = funder)
+
+            assertThat(days(trade)).describedAs("$status").isEqualTo(mapOf(invest.id to traded, shared.id to settles))
+        }
     }
 }

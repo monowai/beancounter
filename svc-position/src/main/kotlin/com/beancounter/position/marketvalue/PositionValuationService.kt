@@ -93,6 +93,7 @@ class PositionValuationService(
 
         val tradeCurrency = tradeCurrency(positions)
         val asAtDate = dateUtils.getDate(positions.asAt)
+        positions.crossings = positions.crossings.filter { it.date == asAtDate }
         positions.forgetValues(positions.heldWithoutPrice(priceResponse))
         // Calculate market values only if we have prices
         // For sold-out positions (zero quantity), prices are filtered out but we still need

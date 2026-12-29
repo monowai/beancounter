@@ -1,0 +1,18 @@
+package com.beancounter.common.model
+
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/** What one entry on [asset] moved across the edge of a portfolio on [date]: money, or units without any. */
+data class Crossing(
+    val asset: Asset,
+    val date: LocalDate,
+    /** In the portfolio's currency, negative when it left. Null while it is not known. */
+    val money: BigDecimal?,
+    /** Whether it came in, unless it takes back an earlier entry. */
+    val isIn: Boolean,
+    /** Units that moved without money, negative when they left: what they are worth that day is [money]. */
+    val units: BigDecimal? = null,
+    /** Whether a balance changed by an amount of which nobody said what was paid in or out. */
+    val isUnsaid: Boolean = false
+)

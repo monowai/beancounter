@@ -26,6 +26,10 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.CashAccumulator
+import com.beancounter.position.accumulation.CurrencyResolver
+import com.beancounter.position.accumulation.DepositBehaviour
+import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
@@ -33,7 +37,6 @@ import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.holdings.PositionService
 import com.beancounter.position.marketvalue.PositionValuationService
-import com.beancounter.position.networth.FlowsOnDay
 import com.beancounter.position.utils.ConcurrencyProbe
 import com.beancounter.position.utils.TestHelpers
 import org.assertj.core.api.Assertions.assertThat
@@ -926,7 +929,6 @@ class ValuationServiceTest {
             .thenReturn(TrnResponse(usdTrns))
         whenever(trnService.query(argThat<Portfolio> { id == nzdPortfolio.id }, any<String>()))
             .thenReturn(TrnResponse(nzdTrns))
-        whenever(positionService.build(any(), any())).thenAnswer { PositionResponse(Positions(it.getArgument(0))) }
         whenever(fxRateService.getRates(any(), any())).thenReturn(
             FxResponse(
                 FxPairResults(
@@ -938,7 +940,7 @@ class ValuationServiceTest {
         )
 
         val result =
-            valuationService.getAggregatedPositions(
+            valuationService(accumulating()).getAggregatedPositions(
                 AggregateValuationRequest(
                     listOf(usdPortfolio, nzdPortfolio),
                     DateUtils.TODAY,
@@ -957,11 +959,10 @@ class ValuationServiceTest {
         val today = dateUtils.getFormattedDate(DateUtils.TODAY)
         whenever(trnService.query(any<Portfolio>(), any<String>()))
             .thenReturn(TrnResponse(listOf(cashTrn(nzdPortfolio, TrnType.DEPOSIT, "100", today))))
-        whenever(positionService.build(any(), any())).thenAnswer { PositionResponse(Positions(it.getArgument(0))) }
         whenever(fxRateService.getRates(any(), any())).thenReturn(FxResponse())
 
         val aggregated =
-            valuationService
+            valuationService(accumulating())
                 .getAggregatedPositions(
                     AggregateValuationRequest(
                         listOf(nzdPortfolio),
@@ -989,7 +990,10 @@ class ValuationServiceTest {
         Trn(
             trnType = type,
             tradeDate = tradeDate,
-            asset = TestHelpers.createTestAsset(owner.currency.code, "CASH"),
+            asset =
+                TestHelpers.createTestAsset(owner.currency.code, "CASH").apply {
+                    assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+                },
             portfolio = owner,
             quantity = BigDecimal(amount),
             tradeCurrency = owner.currency
@@ -1559,7 +1563,11 @@ class ValuationServiceTest {
 
     private fun accumulating() =
         PositionService(
-            Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour()))),
+            Accumulator(
+                TrnBehaviourFactory(
+                    listOf(BuyBehaviour(), ExpenseBehaviour(), DepositBehaviour(CashAccumulator(CurrencyResolver())))
+                )
+            ),
             HoldingRates(fxRateService, tokenService)
         )
 
@@ -1577,7 +1585,6 @@ class ValuationServiceTest {
                     positionService,
                     earmarkService,
                     tokenService,
-                    FlowsOnDay(DateUtils()),
                     TradeDayRates(fxRateService, tokenService)
                 ),
             portfolioConsolidation = PortfolioConsolidation(staticService),

@@ -13,8 +13,8 @@ import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.Currency
-import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.LeftOut
@@ -149,7 +149,7 @@ class NetWorthServiceTest {
         val portfolio = portfolio("p1", "SGD", marketValue = "37000")
         val positions =
             positions(portfolio, "SGD", totalMarketValue = "37000").apply {
-                flowsOnDay = DayFlows(BigDecimal("100.004"), BigDecimal("-30.555"))
+                crossings = moved("100.004", "-30.555")
             }
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
@@ -161,6 +161,12 @@ class NetWorthServiceTest {
         assertThat(result.flowsOnDay).isEqualByComparingTo("69.44")
         verify(fxService, never()).getRates(any(), any())
     }
+
+    private fun moved(vararg amounts: String): List<Crossing> =
+        amounts.map {
+            val money = BigDecimal(it)
+            Crossing(TestHelpers.createTestAsset("USD", "CASH"), LocalDate.now(), money, isIn = money.signum() > 0)
+        }
 
     @Test
     fun `should name an account whose balance was stated again today, and count its value`() {
@@ -187,7 +193,7 @@ class NetWorthServiceTest {
         val portfolio = portfolio("p1", "USD", marketValue = "0")
         val positions =
             positions(portfolio, "USD", totalMarketValue = "0").apply {
-                flowsOnDay = DayFlows(BigDecimal("100"), BigDecimal("-10"))
+                crossings = moved("100", "-10")
             }
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())

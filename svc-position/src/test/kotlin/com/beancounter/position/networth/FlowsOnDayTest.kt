@@ -1,12 +1,15 @@
 package com.beancounter.position.networth
 
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.DayFlows
-import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.utils.DateUtils
-import com.beancounter.position.Constants.Companion.usdCashBalance
+import com.beancounter.common.utils.CashUtils
+import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.irr.VALUED_ON
+import com.beancounter.position.irr.valued
 import com.beancounter.position.utils.TestHelpers
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -16,44 +19,33 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * [FlowsOnDay] reads the external cash flows dated the valuation date, signed and sized
- * as time-weighted return reads them.
+ * The day's money in and out is what crossed the edge of the portfolio on the day it is valued. What its
+ * holdings and its cash earn or cost inside it is not.
  */
 class FlowsOnDayTest {
-    private val dateUtils = DateUtils()
-    private val flowsOnDay = FlowsOnDay(dateUtils)
-    private val asAt = "2024-01-15"
-    private val day = LocalDate.parse(asAt)
     private val portfolio = TestHelpers.createTestPortfolio("flows-pf", currencyCode = "USD", baseCurrency = "USD")
+    private val dollars = cash("USD")
+    private val share = TestHelpers.createTestAsset("SHARE", "NYSE")
+    private val pension =
+        TestHelpers.createTestAsset("PENSION", "PRIVATE").apply {
+            assetCategory = AssetCategory(AssetCategory.POLICY, "Policy")
+        }
+    private val before = VALUED_ON.minusMonths(1)
 
     @Test
-    fun `money out today counts out, money in today counts in`() {
-        val trns =
-            listOf(
-                trn(TrnType.DEDUCTION, "10"),
-                trn(TrnType.EXPENSE, "20"),
-                trn(TrnType.WITHDRAWAL, "30"),
-                trn(TrnType.DEPOSIT, "100"),
-                trn(TrnType.INCOME, "50")
-            )
-
-        val flows = flowsOnDay.of(portfolio, trns, asAt)
-
-        assertThat(flows.inflow).isEqualByComparingTo("150")
-        assertThat(flows.outflow).isEqualByComparingTo("-60")
+    fun `should count money paid in and out, and a tax or a cost taken from cash`() {
+        assertFlows("100", "0", onCash(TrnType.DEPOSIT, "100"))
+        assertFlows("0", "-30", onCash(TrnType.WITHDRAWAL, "30"))
+        assertFlows("0", "-10", onCash(TrnType.DEDUCTION, "10"))
+        assertFlows("0", "-20", onCash(TrnType.EXPENSE, "20"))
     }
 
     @Test
-    fun `trades and dividends settled in an account, and in-kind transfers, are not external flows`() {
-        val trns =
-            listOf(
-                trn(TrnType.BUY, "10"),
-                trn(TrnType.SELL, "10"),
-                trn(TrnType.DIVI, "10"),
-                trn(TrnType.ADD, "10")
-            ).onEach { it.cashAsset = usdCashBalance }
-
-        assertThat(flowsOnDay.of(portfolio, trns, asAt)).isEqualTo(DayFlows.NONE)
+    fun `should not count interest on cash, nor what a holding earned or cost in an account`() {
+        assertFlows("0", "0", onCash(TrnType.INCOME, "50"))
+        listOf(TrnType.BUY, TrnType.DIVI, TrnType.INCOME, TrnType.EXPENSE).forEach { type ->
+            assertFlows("0", "0", on(share, type, "10").copy(cashAsset = dollars, cashAmount = BigDecimal("10")))
+        }
     }
 
     @ParameterizedTest
@@ -64,99 +56,114 @@ class FlowsOnDayTest {
         "INCOME, 0, -32745.56",
         "EXPENSE, 32745.56, 0"
     )
-    fun `what no account settled is money from or to outside`(
+    fun `should take what no account settled as money from or to outside`(
         type: TrnType,
-        inflow: BigDecimal,
-        outflow: BigDecimal
+        inflow: String,
+        outflow: String
     ) {
-        val trn = onShare(type, "40000")
+        val held = on(share, TrnType.BUY, "1000", before)
+        val inEuros =
+            on(share, type, "40000").copy(tradeCurrency = Currency("EUR"), tradePortfolioRate = BigDecimal("0.818639"))
 
-        val flows = flowsOnDay.of(portfolio, listOf(trn), asAt)
-
-        assertThat(flows.inflow).isEqualByComparingTo(inflow)
-        assertThat(flows.outflow).isEqualByComparingTo(outflow)
+        assertFlows(inflow, outflow, held, inEuros)
     }
 
     @Test
-    fun `a dividend taken back the same day leaves no money moved`() {
-        val pair = listOf(onShare(TrnType.DIVI, "100"), onShare(TrnType.DIVI, "-100"))
+    fun `should not know the money moved at a rate nobody stated`() {
+        val unknown =
+            on(share, TrnType.BUY, "40000")
+                .copy(tradeCurrency = Currency("EUR"), tradePortfolioRate = BigDecimal.ZERO)
 
-        assertThat(flowsOnDay.of(portfolio, pair, asAt).isZero()).isTrue()
+        assertThat(flows(unknown, onCash(TrnType.DEPOSIT, "100"))).isEqualTo(DayFlows(null, null))
     }
 
     @Test
-    fun `currency bought with no account to pay for it is money in`() {
-        val flows = flowsOnDay.of(portfolio, listOf(trn(TrnType.FX_BUY, "500")), asAt)
+    fun `should leave no money moved by a dividend taken back the same day`() {
+        val pair = arrayOf(on(share, TrnType.DIVI, "100"), on(share, TrnType.DIVI, "-100"))
 
-        assertThat(flows.inflow).isEqualByComparingTo("500")
-        assertThat(flows.outflow).isEqualByComparingTo("0")
+        assertThat(flows(*pair).isZero()).isTrue()
     }
 
     @Test
-    fun `a flow dated yesterday is not today's`() {
-        val trns = listOf(trn(TrnType.DEPOSIT, "100", day.minusDays(1)), trn(TrnType.EXPENSE, "5"))
-
-        val flows = flowsOnDay.of(portfolio, trns, asAt)
-
-        assertThat(flows.inflow).isEqualByComparingTo("0")
-        assertThat(flows.outflow).isEqualByComparingTo("-5")
+    fun `should count currency bought with no account to pay for it as money in`() {
+        assertFlows("500", "0", onCash(TrnType.FX_BUY, "500"))
     }
 
     @Test
-    fun `today resolves through DateUtils`() {
-        val today = dateUtils.getFormattedDate(DateUtils.TODAY)
-        val trns = listOf(trn(TrnType.DEPOSIT, "100", today), trn(TrnType.DEPOSIT, "7", today.minusDays(1)))
-
-        assertThat(flowsOnDay.of(portfolio, trns, DateUtils.TODAY).inflow).isEqualByComparingTo("100")
+    fun `should not count what moved the day before`() {
+        assertFlows("0", "0", onCash(TrnType.DEPOSIT, "100", before))
+        assertFlows("5", "0", onCash(TrnType.DEPOSIT, "100", before), onCash(TrnType.DEPOSIT, "5"))
     }
 
     @Test
-    fun `a flow in a foreign trade currency is read in portfolio currency at the trn's rate`() {
-        val trn =
-            Trn(
-                trnType = TrnType.EXPENSE,
-                tradeDate = day,
-                asset = TestHelpers.createTestAsset("NZD", "CASH"),
-                quantity = BigDecimal("100"),
-                tradeCurrency = Currency("NZD"),
-                tradePortfolioRate = BigDecimal("0.6")
-            )
+    fun `should count units moved in or out at what they are worth that day`() {
+        val held = on(share, TrnType.BUY, "1000", before)
 
-        assertThat(flowsOnDay.of(portfolio, listOf(trn), asAt).outflow).isEqualByComparingTo("-60")
+        assertFlows("800", "0", held, on(share, TrnType.ADD, "300"))
+        assertFlows("0", "-800", held, on(share, TrnType.REDUCE, "300"))
+        assertThat(flows(held, on(share, TrnType.ADD, "300"), closes = emptyMap())).isEqualTo(DayFlows(null, null))
     }
 
     @Test
-    fun `no trns, no flows`() {
-        assertThat(flowsOnDay.of(portfolio, emptyList(), asAt)).isEqualTo(DayFlows.NONE)
+    fun `should count the change that stating a cash balance makes`() {
+        val opened = onCash(TrnType.BALANCE, "1000", before)
+
+        assertFlows("200", "0", opened, onCash(TrnType.BALANCE, "1200"))
+        assertFlows("100", "-400", opened, onCash(TrnType.DEPOSIT, "100"), onCash(TrnType.BALANCE, "700"))
+        assertFlows("0", "0", opened, onCash(TrnType.BALANCE, "1000"))
     }
 
-    /** [amount] euros on a share, at 0.818639 US dollars each, with no account named. */
-    private fun onShare(
-        type: TrnType,
-        amount: String
-    ) = Trn(
-        trnType = type,
-        tradeDate = day,
-        asset = TestHelpers.createTestAsset("SHARE", "NYSE"),
-        quantity = BigDecimal.TEN,
-        tradeAmount = BigDecimal(amount),
-        tradeCurrency = Currency("EUR"),
-        tradePortfolioRate = BigDecimal("0.818639"),
-        portfolio = portfolio
-    )
+    @Test
+    fun `should count what a pension is opened with, but not guess what was paid into one stated again`() {
+        val opened = on(pension, TrnType.BALANCE, "1000")
+        val restated = arrayOf(opened.copy(tradeDate = before), on(pension, TrnType.BALANCE, "1500"))
 
-    private fun trn(
+        assertFlows("1000", "0", opened)
+        assertThat(flows(*restated)).isEqualTo(DayFlows(null, null))
+        assertFlows("100", "0", *restated, onCash(TrnType.DEPOSIT, "100"))
+    }
+
+    private fun assertFlows(
+        inflow: String,
+        outflow: String,
+        vararg trns: Trn
+    ) = with(flows(*trns)) {
+        assertThat(this.inflow).isEqualByComparingTo(inflow)
+        assertThat(this.outflow).isEqualByComparingTo(outflow)
+    }
+
+    private fun flows(
+        vararg trns: Trn,
+        closes: Map<Asset, String> = mapOf(share to "80", pension to "1", dollars to "1")
+    ): DayFlows {
+        val assets = trns.flatMap { listOfNotNull(it.asset, it.cashAsset) }
+        return valued(portfolio, trns.toList(), closes.filterKeys { it in assets }).flowsOnDay
+    }
+
+    private fun cash(code: String) =
+        TestHelpers.createTestAsset(code, "CASH").apply {
+            assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+            check(CashUtils().isCash(this))
+        }
+
+    private fun onCash(
         type: TrnType,
         amount: String,
-        tradeDate: LocalDate = day,
-        owner: Portfolio = portfolio
-    ): Trn =
-        Trn(
-            trnType = type,
-            tradeDate = tradeDate,
-            asset = TestHelpers.createTestAsset("USD", "CASH"),
-            portfolio = owner,
-            quantity = BigDecimal(amount),
-            tradeCurrency = owner.currency
-        )
+        date: LocalDate = VALUED_ON
+    ) = on(dollars, type, amount, date).copy(quantity = BigDecimal(amount))
+
+    private fun on(
+        asset: Asset,
+        type: TrnType,
+        amount: String,
+        date: LocalDate = VALUED_ON
+    ) = Trn(
+        trnType = type,
+        tradeDate = date,
+        asset = asset,
+        quantity = if (asset == share) BigDecimal.TEN else BigDecimal(amount),
+        tradeAmount = BigDecimal(amount),
+        tradeCurrency = USD,
+        portfolio = portfolio
+    )
 }

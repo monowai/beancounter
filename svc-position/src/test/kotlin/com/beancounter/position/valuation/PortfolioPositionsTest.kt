@@ -14,7 +14,6 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.holdings.PositionService
-import com.beancounter.position.networth.FlowsOnDay
 import com.beancounter.position.utils.TestHelpers
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
@@ -37,7 +36,6 @@ class PortfolioPositionsTest {
             positionService,
             earmarkService,
             mock<TokenService>(),
-            FlowsOnDay(DateUtils()),
             TradeDayRates(mock(), mock())
         )
     private val portfolios: List<Portfolio> = (1..PORTFOLIOS).map { TestHelpers.createTestPortfolio("pf-$it") }

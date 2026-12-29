@@ -3,10 +3,12 @@ package com.beancounter.position.performance
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
@@ -26,7 +28,6 @@ import com.beancounter.position.accumulation.WithdrawalBehaviour
 import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.irr.VALUED_ON
 import com.beancounter.position.irr.valued
-import com.beancounter.position.networth.FlowsOnDay
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.params.ParameterizedTest
@@ -92,7 +93,11 @@ class ReversedEntryTest {
     ) {
         val pair = listOf(trn(type, asset, "100", day, cashAsset), trn(type, asset, "-100", day, cashAsset))
 
-        val flows = FlowsOnDay(DateUtils()).of(portfolio, pair, day.toString())
+        val positions = Positions(portfolio)
+        val edge = EdgeCrossings(accumulator())
+        (history + pair).forEach { edge.record(it, positions) }
+
+        val flows = DayFlows.of(positions.crossings.filter { it.date == day })
 
         assertThat(flows.inflow).isEqualByComparingTo("0")
         assertThat(flows.outflow).isEqualByComparingTo("0")

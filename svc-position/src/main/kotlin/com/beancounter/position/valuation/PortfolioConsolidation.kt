@@ -2,7 +2,6 @@ package com.beancounter.position.valuation
 
 import com.beancounter.client.services.StaticService
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
@@ -56,7 +55,7 @@ class PortfolioConsolidation(
                 it.averageCost = averageCost.value(it.costBasis, target.quantityValues.getTotal())
             }
         }
-        aggregated.flowsOnDay = sources.fold(DayFlows.NONE) { flows, positions -> flows + positions.flowsOnDay }
+        sources.flatMap { it.crossings }.forEach(aggregated::recordCrossing)
         applyPortfolioBreakdown(aggregated, perPortfolio)
         return aggregated
     }

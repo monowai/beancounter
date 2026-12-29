@@ -39,7 +39,6 @@ import com.beancounter.position.marketvalue.MarketValue
 import com.beancounter.position.marketvalue.PositionCalculationSupport
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.marketvalue.ValuationDataSource
-import com.beancounter.position.networth.FlowsOnDay
 import com.beancounter.position.networth.HoldingsChange
 import com.beancounter.position.networth.NetWorthService
 import com.beancounter.position.performance.AggregatePerformanceComposer
@@ -232,7 +231,6 @@ class PortfoliosEngine {
                 PositionService(accumulator, HoldingRates(served.fx, tokenService)),
                 EarmarkService(served.trns),
                 tokenService,
-                FlowsOnDay(today),
                 TradeDayRates(served.fx, tokenService)
             ),
             PortfolioConsolidation(served.static),

@@ -55,9 +55,9 @@ import java.math.RoundingMode
  * - FX: one request per call carrying every distinct (source → target) pair;
  *   an account whose currency has no rate is left out and named, never counted at 1.0.
  * - weekChange / monthChange / yearChange: see [HoldingsChange].
- * - flowsInOnDay / flowsOutOnDay / flowsOnDay: today's external cash flows, read by
- *   [FlowsOnDay] from the trns the valuation loads and carried on the aggregate. A balance stated again
- *   today moved an amount nobody recorded: these and gainOnDay leave it out, and leftOut names it.
+ * - flowsInOnDay / flowsOutOnDay / flowsOnDay: what crossed the edge of the portfolios today, as
+ *   [com.beancounter.position.performance.EdgeCrossings] defines it. A balance stated again today moved an
+ *   amount nobody recorded: these and gainOnDay leave it out, and leftOut names it.
  */
 @Service
 class NetWorthService(
@@ -248,7 +248,7 @@ class NetWorthService(
     }
 
     /**
-     * The day's external cash flows the aggregate carries (see [FlowsOnDay]), in the
+     * The day's external cash flows the aggregate carries (see [Positions.crossings]), in the
      * target currency and rounded to money. The aggregate already reports in the target
      * currency; the rate covers one that does not.
      */

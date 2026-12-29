@@ -7,6 +7,7 @@ import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
+import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.minusKnown
@@ -49,6 +50,20 @@ private fun MarketData.gainOnDay(
     return close.multiply(held) minusKnown valueBefore minusKnown deals.map { it.paid }.sumKnown()
 }
 
+/** Units moved in or out were worth what those held are, at [rate] into the portfolio's currency. */
+private fun Positions.valueMovedUnits(
+    marketData: MarketData,
+    rate: BigDecimal?
+) {
+    if (crossings.isEmpty()) return
+    val key = toKey(marketData.asset)
+    crossings =
+        crossings.map { crossing ->
+            val units = crossing.units?.takeIf { toKey(crossing.asset) == key }
+            if (units == null) crossing else crossing.copy(money = marketData.close.multiply(units) convertedAt rate)
+        }
+}
+
 private fun Position.dealsSince(date: LocalDate) = lastDeals.filterNot { it.date.isBefore(date) }
 
 /**
@@ -88,6 +103,7 @@ class MarketValue(
                 isCash
             )
         }
+        positions.valueMovedUnits(marketData, rate(tradeCurrency, portfolio.currency, rates))
         if (!isCash) {
             val gainOnDay = marketData.gainOnDay(position, asAt)
             valuationContexts.forEach { (context, currency) ->

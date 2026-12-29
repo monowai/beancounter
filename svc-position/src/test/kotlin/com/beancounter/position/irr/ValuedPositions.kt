@@ -26,6 +26,7 @@ import com.beancounter.position.accumulation.DeductionBehaviour
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
+import com.beancounter.position.accumulation.FxBuyBehaviour
 import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
@@ -37,6 +38,7 @@ import com.beancounter.position.marketvalue.MarketValue
 import com.beancounter.position.marketvalue.PositionCalculationSupport
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.marketvalue.ValuationDataSource
+import com.beancounter.position.performance.EdgeCrossings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -65,10 +67,12 @@ internal fun valued(
             IncomeBehaviour(),
             DeductionBehaviour(cashAccumulator),
             DepositBehaviour(cashAccumulator),
-            WithdrawalBehaviour(cashAccumulator)
+            WithdrawalBehaviour(cashAccumulator),
+            FxBuyBehaviour(CurrencyResolver())
         )
     val accumulator = Accumulator(TrnBehaviourFactory(behaviours))
-    trns.forEach { accumulator.accumulate(it, positions) }
+    val edge = EdgeCrossings(accumulator)
+    trns.forEach { edge.record(it, positions) }
     return valuation(closes, rates).value(positions, listOf(mock()))
 }
 

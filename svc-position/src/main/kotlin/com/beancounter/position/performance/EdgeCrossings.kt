@@ -1,0 +1,93 @@
+package com.beancounter.position.performance
+
+import com.beancounter.common.model.Crossing
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.rateFor
+import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
+import com.beancounter.common.utils.CashUtils
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.position.accumulation.Accumulator
+import java.math.BigDecimal
+
+/**
+ * What crosses the edge of a portfolio: the one definition behind the money moved on a day, the change of that
+ * day and the contributions of growth. [boundary] says which assets are inside; every one of them unless told.
+ *
+ * - Money that enters or leaves by itself does; see [TwrBoundary.isExternalCashFlow].
+ * - A trade, dividend, income or cost with no cash asset settles outside: a buy or a cost is paid from there and
+ *   sale proceeds, a dividend or income leave at once. The trade amount moves, so a realised gain stays in the
+ *   return when its proceeds go.
+ * - A balance that is stated changes what is there. On cash all of the change moved. Of any other account what
+ *   moved is what [com.beancounter.position.accumulation.BalanceBehaviour] takes as paid in, and the rest is
+ *   return.
+ * - ADD and REDUCE move units without money. They are worth what the market says that day, so moving them is
+ *   neither return nor loss. The trn's own price is often the original cost carried over and is not used.
+ * - The cash leg of a trade in an asset that is outside moves money between cash inside and that asset.
+ *
+ * Anything else stays inside, such as what a holding or an account earned or cost there.
+ */
+class EdgeCrossings(
+    private val accumulator: Accumulator,
+    private val boundary: TwrBoundary = TwrBoundary.EVERYTHING
+) {
+    private val cashUtils = CashUtils()
+
+    /** Accumulates [trn], and keeps on [positions] what it moved across the edge. */
+    fun record(
+        trn: Trn,
+        positions: Positions
+    ) {
+        accumulate(trn, positions)?.let(positions::recordCrossing)
+    }
+
+    /** Accumulates [trn] and returns what it moved across the edge, if anything. */
+    fun accumulate(
+        trn: Trn,
+        positions: Positions
+    ): Crossing? {
+        val held = positions.unitsOf(trn)
+        accumulator.accumulate(trn, positions)
+        return when {
+            boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> {
+                Crossing(trn.asset, trn.tradeDate, trn.moneyMovedIn(positions.portfolio), trn.isMoneyIn)
+            }
+            boundary.isExcludedCashLeg(trn) -> {
+                val money = trn.cashLegIn(positions.portfolio)
+                Crossing(trn.asset, trn.tradeDate, money, TrnType.isCashCredited(trn.trnType))
+            }
+            boundary.isInKindTransfer(trn) -> {
+                val units = positions.unitsOf(trn) - held
+                Crossing(trn.asset, trn.tradeDate, money = null, isIn = units.signum() > 0, units = units)
+            }
+            boundary.restatesBalance(trn) -> {
+                stated(trn, positions, positions.unitsOf(trn) - held)
+            }
+            else -> {
+                null
+            }
+        }?.takeUnless { it.units?.signum() == 0 }
+    }
+
+    private fun stated(
+        trn: Trn,
+        positions: Positions,
+        change: BigDecimal
+    ): Crossing? {
+        if (change.signum() == 0) return null
+        val position = positions.getOrThrow(trn.asset)
+        val paidIn = if (cashUtils.isCash(trn.asset)) change else position.lastDeals.lastOrNull()?.paid
+        return Crossing(
+            trn.asset,
+            trn.tradeDate,
+            money = paidIn convertedAt trn.rateFor(Position.In.PORTFOLIO),
+            isIn = change.signum() > 0,
+            isUnsaid = paidIn == null
+        )
+    }
+
+    private fun Positions.unitsOf(trn: Trn): BigDecimal =
+        positions[toKey(trn.asset)]?.quantityValues?.getTotal() ?: BigDecimal.ZERO
+}

@@ -7,7 +7,6 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.CashUtils
-import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.performance.cache.CachedSnapshot
@@ -83,7 +82,7 @@ class SnapshotReplayer(
     ): List<CachedSnapshot> {
         val measured = boundary.leavingOut(leftOut)
         val inOrder = transactions.sortedWith(TrnType.inTradeOrder)
-        val replay = SnapshotReplay(portfolio, inOrder, prices, accumulator, measured)
+        val replay = SnapshotReplay(portfolio, inOrder, prices, EdgeCrossings(accumulator, measured), measured)
         return valuationDates.map { date ->
             val snapshot = replay.snapshotOn(date)
             if (leftOut.isEmpty()) snapshot else snapshot.copy(leftOut = leftOut)
@@ -113,7 +112,7 @@ private class SnapshotReplay(
     private val portfolio: Portfolio,
     private val transactions: List<Trn>,
     private val prices: HistoricalPrices,
-    private val accumulator: Accumulator,
+    private val edge: EdgeCrossings,
     private val boundary: TwrBoundary
 ) {
     private val positions = Positions(portfolio)
@@ -176,61 +175,15 @@ private class SnapshotReplay(
     }
 
     /**
-     * Accumulates [trn] and returns the external flow it carries across the TWR
-     * boundary, in portfolio currency: zero when it carries none, null when what it carries is not known.
-     *
-     * - Money that enters or leaves by itself is a flow; see [TwrBoundary.isExternalCashFlow].
-     * - A BALANCE on an included asset restates the balance. The rise in its basis is
-     *   fresh principal, so it is a flow. For a non-cash asset that basis is what
-     *   [com.beancounter.position.accumulation.BalanceBehaviour] takes as paid in. What is left over is return,
-     *   earned on that day's money too.
-     * - The cash leg of a trade in an excluded asset moves money between cash
-     *   inside TWR and an asset outside it, so it is a flow too.
-     * - ADD and REDUCE move units in or out without cash (an in-specie transfer). The
-     *   flow is the units' market value on the trade date, so the transfer itself is neither return
-     *   nor loss. The trn's own price is often the original cost carried over and is not used.
-     * - A trade, dividend, income or cost with no cash asset settles outside the portfolio: a buy
-     *   or a cost is funded from outside and sale proceeds, a dividend or income leave at once. The trade
-     *   amount is the flow, so a realised gain stays in the return when its proceeds go.
+     * Accumulates [trn] and returns the external flow it carries across the TWR boundary, in portfolio
+     * currency: zero when it carries none, null when what it carries is not known. See [EdgeCrossings].
      */
     private fun accumulateFlow(trn: Trn): BigDecimal? {
-        val basisBefore = boundary.balanceBasis(trn, positions)
-        val inKindBefore = inKindState(trn)
-        accumulator.accumulate(trn, positions)
-        return when {
-            boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> trn.moneyMovedIn(portfolio)
-            boundary.restatesBalance(trn) -> boundary.balanceBasis(trn, positions) minusKnown basisBefore
-            boundary.isExcludedCashLeg(trn) -> trn.cashLegIn(portfolio)
-            inKindBefore != null -> inKindValue(trn, inKindBefore)
-            else -> BigDecimal.ZERO
-        }
+        val crossing = edge.accumulate(trn, positions) ?: return BigDecimal.ZERO
+        val units = crossing.units ?: return crossing.money
+        val position = positions.getOrThrow(trn.asset)
+        return prices.on(trn.tradeDate).unitValue(position, portfolio.currency)?.multiply(units)
     }
-
-    /** The position as an in-specie ADD or REDUCE of an included asset finds it; null for any other trn. */
-    private fun inKindState(trn: Trn): InKindState? {
-        if (!boundary.isInKindTransfer(trn)) return null
-        val position = positions.getOrCreate(trn)
-        return InKindState(
-            position.quantityValues.getTotal(),
-            prices.on(trn.tradeDate).unitValue(position, portfolio.currency)
-        )
-    }
-
-    /** Market value, in portfolio currency, of the units an in-specie trn moved. Null when they had no price or rate. */
-    private fun inKindValue(
-        trn: Trn,
-        before: InKindState
-    ): BigDecimal? {
-        val after = inKindState(trn) ?: return null
-        val unitsMoved = after.units.subtract(before.units)
-        return if (unitsMoved.signum() == 0) BigDecimal.ZERO else after.unitValue?.multiply(unitsMoved)
-    }
-
-    /** A position's units and per-unit value on a trn's trade date, in portfolio currency. */
-    private class InKindState(
-        val units: BigDecimal,
-        val unitValue: BigDecimal?
-    )
 
     companion object {
         private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)

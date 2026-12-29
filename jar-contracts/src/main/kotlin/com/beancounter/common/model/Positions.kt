@@ -80,12 +80,21 @@ class Positions(
     @JsonIgnore
     val periodicCashFlows = PeriodicCashFlows()
 
-    /**
-     * External cash flows dated the valuation date, in [portfolio]'s currency. Carried for
-     * the Net Worth headline and kept out of position responses.
-     */
+    /** What crossed the edge of [portfolio] on the last day anything did; once valued, on the day it is valued. */
     @JsonIgnore
-    var flowsOnDay: DayFlows = DayFlows.NONE
+    var crossings: List<Crossing> = emptyList()
+
+    /** The day's money in and out, in [portfolio]'s currency, for the Net Worth headline. */
+    @get:JsonIgnore
+    val flowsOnDay: DayFlows
+        get() = DayFlows.of(crossings)
+
+    /** Keeps [crossing] when it is of the last day there is one. */
+    fun recordCrossing(crossing: Crossing) {
+        val all = crossings + crossing
+        val last = all.maxOf { it.date }
+        crossings = all.filter { it.date == last }
+    }
 
     var isMixedCurrencies = false
 

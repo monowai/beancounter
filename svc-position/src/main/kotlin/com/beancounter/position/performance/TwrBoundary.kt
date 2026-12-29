@@ -2,18 +2,14 @@ package com.beancounter.position.performance
 
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.LeftOut
-import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
-import com.beancounter.common.utils.convertedAt
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
-import java.math.BigDecimal
 
 /**
  * The line time-weighted return draws around a portfolio: which assets it measures,
@@ -22,7 +18,8 @@ import java.math.BigDecimal
  */
 @Component
 class TwrBoundary internal constructor(
-    private val leftOut: Set<String>
+    private val leftOut: Set<String>,
+    private val includesAll: Boolean = false
 ) {
     @Autowired
     constructor() : this(emptySet())
@@ -36,8 +33,12 @@ class TwrBoundary internal constructor(
      * One whose cost is not known is out as well: a balance that rose may have been paid in or earned.
      */
     fun isExcluded(asset: Asset): Boolean =
-        asset.id in leftOut ||
-            (asset.market.code == PRIVATE_MARKET && !cashUtils.isCash(asset) && !asset.includeInPerformance)
+        asset.id in leftOut || (
+            !includesAll &&
+                asset.market.code == PRIVATE_MARKET &&
+                !cashUtils.isCash(asset) &&
+                !asset.includeInPerformance
+        )
 
     /** The positions time-weighted return measures that hold any units. */
     fun held(positions: Positions): List<Position> =
@@ -85,7 +86,7 @@ class TwrBoundary internal constructor(
     /** A trn whose trade date must be a valuation date because it carries a flow. */
     fun isFlowEvent(trn: Trn): Boolean =
         isExternalCashFlow(trn) ||
-            (trn.trnType == TrnType.BALANCE && !isExcluded(trn.asset)) ||
+            restatesBalance(trn) ||
             isExcludedCashLeg(trn) ||
             isSettledOutside(trn) ||
             isInKindTransfer(trn)
@@ -106,28 +107,13 @@ class TwrBoundary internal constructor(
     /** A BALANCE on an included asset: it restates what the holding comes to. */
     fun restatesBalance(trn: Trn): Boolean = trn.trnType == TrnType.BALANCE && !isExcluded(trn.asset)
 
-    /**
-     * The basis a trn that [restatesBalance] restates, in portfolio currency: the
-     * balance itself for cash, what was paid in otherwise. Null for any other trn, and without a rate to
-     * portfolio currency.
-     */
-    fun balanceBasis(
-        trn: Trn,
-        positions: Positions
-    ): BigDecimal? {
-        if (!restatesBalance(trn)) return null
-        val position = positions.getOrCreate(trn)
-        return if (cashUtils.isCash(trn.asset)) {
-            position.quantityValues.getTotal() convertedAt trn.rateFor(Position.In.PORTFOLIO)
-        } else {
-            position.moneyValues[Position.In.PORTFOLIO]?.purchases
-        }
-    }
-
     companion object {
         // Matches PrivateMarketDataProvider.ID in svc-data: single latest-price
         // row, no daily history.
         const val PRIVATE_MARKET = "PRIVATE"
+
+        /** The edge of a whole portfolio, whatever it holds. */
+        internal val EVERYTHING = TwrBoundary(emptySet(), includesAll = true)
     }
 }
 

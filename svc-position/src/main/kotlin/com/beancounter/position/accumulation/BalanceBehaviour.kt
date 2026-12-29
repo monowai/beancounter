@@ -10,7 +10,6 @@ import com.beancounter.common.model.rateFor
 import com.beancounter.common.model.statedBalance
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
-import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import com.beancounter.position.marketvalue.CashCost
@@ -101,13 +100,12 @@ class BalanceBehaviour(
         position.recordDeal(DayDeal(trn.tradeDate, moved, paidIn, isRestated = true))
     }
 
-    /** Takes what was paid in, or out when negative, onto cost. Null when that is not known. */
+    /**
+     * Takes what was paid in onto cost. Null when that is not known, and negative for what is owed: an account
+     * opened below zero mirrors one above it.
+     */
     private fun MoneyValues.pay(paidIn: BigDecimal?) {
-        if (paidIn == null || paidIn.signum() > 0) {
-            purchases = purchases plusKnown paidIn
-        } else {
-            sales = sales minusKnown paidIn
-        }
+        purchases = purchases plusKnown paidIn
         costBasis = costBasis plusKnown paidIn
     }
 

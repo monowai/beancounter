@@ -268,7 +268,17 @@ class RestatedBalanceTest {
 
         assertThat(values.marketValue).isEqualByComparingTo("-1500")
         assertThat(values.costBasis).isEqualByComparingTo("-1500")
-        assertThat(values.sales).isEqualByComparingTo("1500")
+        assertThat(values.sales).isEqualByComparingTo("500")
+        assertThat(values.totalGain).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should open a loan as an account above zero is, with the balance as what was paid in`() {
+        val values = valuedWith(stated("-200000", 0)).pension
+
+        assertThat(values.purchases).isEqualByComparingTo("-200000")
+        assertThat(values.sales).isEqualByComparingTo("0")
+        assertThat(values.costBasis).isEqualByComparingTo("-200000")
         assertThat(values.totalGain).isEqualByComparingTo("0")
     }
 

@@ -49,10 +49,10 @@ class ReconcileCommitService(
         // A statement shows what is held on its record date, so an added row is recorded then.
         // When it was opened is the date it was bought at its cost: kept as the cost date, from
         // which performance runs, and as a note a person reads. It is not a trade that splits
-        // and dividends apply to.
+        // and dividends apply to. A cost that is the holding's worth was not paid on that date.
         val heldSince =
             resolved.rows
-                .filter { it.trnType == TrnType.ADD && it.tradeDate?.isBefore(tradeDate) == true }
+                .filter { it.trnType == TrnType.ADD && !it.costEstimated && it.tradeDate?.isBefore(tradeDate) == true }
                 .associate { it.label to it.tradeDate }
         val confirmed =
             resolved.copy(rows = resolved.rows.map { if (it.trnType == TrnType.ADD) it.copy(tradeDate = null) else it })
@@ -74,7 +74,8 @@ class ReconcileCommitService(
                     // who send the same upload id for the same asset would collide in the database.
                     callerRef = CallerRef(ReconcileCommitGuard.PROVIDER, confirmed.uploadId, recordedBy + row.label),
                     costDate = heldSince[row.label],
-                    comments = heldSince[row.label]?.let { "Held since $it" }
+                    comments =
+                        heldSince[row.label]?.let { "Held since $it" } ?: ESTIMATED_COST.takeIf { row.costEstimated }
                 )
             }
         val deposit =
@@ -137,6 +138,8 @@ class ReconcileCommitService(
 
         /** The caller id suffix of the opening cash deposit; no row label, an id or market:code, is "cash". */
         private const val CASH_REF = "cash"
+
+        private const val ESTIMATED_COST = "Cost estimated from the holding's value"
 
         private const val OPENING_CASH = "Opening cash balance"
     }

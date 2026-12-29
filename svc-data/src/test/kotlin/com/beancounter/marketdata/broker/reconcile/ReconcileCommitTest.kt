@@ -677,6 +677,24 @@ class ReconcileCommitTest {
     }
 
     @Test
+    fun `should note an estimated cost and keep no held-since date for it`() {
+        val user = login("estimated")
+        val portfolio = portfolio("RCC-ESTIMATED")
+        val asset = asset("RCCE1")
+        val broker = broker("RCC-ESTIMATED-B", user)
+        val row = add(asset, "5").copy(tradeDate = LocalDate.of(2019, 3, 4), costEstimated = true)
+
+        reconcileCommitService.commit(
+            confirmed(portfolio, broker, "rcc-estimated-upload", row).copy(tradeDate = LocalDate.of(2026, 1, 2))
+        )
+
+        val trn = trnsOf(portfolio).single()
+        assertThat(trn.tradeDate).isEqualTo(LocalDate.of(2026, 1, 2))
+        assertThat(trn.costDate).isNull()
+        assertThat(trn.comments).isEqualTo("Cost estimated from the holding's value")
+    }
+
+    @Test
     fun `should refuse a row dated after today`() {
         val user = login("row-future")
         val portfolio = portfolio("RCC-ROWFUTURE")

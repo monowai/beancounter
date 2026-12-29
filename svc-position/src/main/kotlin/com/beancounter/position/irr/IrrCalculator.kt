@@ -28,8 +28,6 @@ class IrrCalculator(
     @param:Value("\${beancounter.irr:365}") val minHoldingDays: Int = 365,
     private val dateUtils: DateUtils
 ) {
-    private val solver = BrentSolver(ACCURACY)
-
     /**
      * The return of [periodicCashFlows], negative amounts being money put in, each day's netted
      * first. Null when there is none: every day nets to nothing, no money went in, or no rate makes
@@ -131,7 +129,8 @@ class IrrCalculator(
         while (near < WIDEST) {
             val far = near + step
             if (presentValue.value(side * far) * atZero <= 0) {
-                return solver.solve(
+                // A solver keeps the solve it is on in fields, so each solve has its own.
+                return BrentSolver(ACCURACY).solve(
                     MAX_EVALUATIONS,
                     presentValue,
                     minOf(side * near, side * far),

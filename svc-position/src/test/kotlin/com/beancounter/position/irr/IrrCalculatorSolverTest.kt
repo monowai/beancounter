@@ -10,6 +10,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 class IrrCalculatorSolverTest {
     private val asset = AssetUtils.getTestAsset(US, "SolverTestAsset")
@@ -221,4 +223,39 @@ class IrrCalculatorSolverTest {
         assertThat(result).isFinite
         // A more sophisticated initial guess might improve convergence
     }
+
+    @Test
+    fun `should give each of many valuations at once the return it has on its own`() {
+        val irrCalculator = IrrCalculator(dateUtils = DateUtils())
+        val histories = (1..64).map { boughtThenWorth(1000 + 25 * it) }
+        val alone = histories.map(irrCalculator::calculate)
+        assertThat(alone).doesNotHaveDuplicates()
+
+        val together =
+            Executors.newFixedThreadPool(8).use { pool ->
+                val round = Callable { histories.map(irrCalculator::calculate) }
+                pool.invokeAll(List(400) { round }).map { it.get() }
+            }
+
+        assertThat(together).allSatisfy { assertThat(it).isEqualTo(alone) }
+    }
+
+    private fun boughtThenWorth(worth: Int) =
+        PeriodicCashFlows().apply {
+            fun flow(
+                date: String,
+                type: TrnType,
+                amount: Int
+            ) = add(
+                Trn(
+                    asset = asset,
+                    tradeDate = LocalDate.parse(date),
+                    trnType = type,
+                    cashAmount = amount.toBigDecimal()
+                )
+            )
+            flow("2020-01-01", TrnType.BUY, -600)
+            flow("2021-07-01", TrnType.BUY, -400)
+            flow("2024-01-01", TrnType.SELL, worth)
+        }
 }

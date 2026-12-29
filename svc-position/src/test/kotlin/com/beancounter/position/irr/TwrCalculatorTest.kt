@@ -266,9 +266,10 @@ class TwrCalculatorTest {
         // Paid on the first day of all, and drawn at once.
         assertThat(growth(listOf(dividend[0].copy(valueBeforeFlow = BigDecimal.ZERO), dividend[1])))
             .containsExactly(null, null)
+        // All of it taken out the day it came: nothing is left that growth would have to explain.
         assertThat(
             growth(listOf(nothing, nothing.copy(externalCashFlow = BigDecimal("-100"))))
-        ).containsExactly(1000.0, null)
+        ).containsExactly(1000.0, 1000.0)
         // Money that comes in for shares without a price is put in all the same.
         assertThat(growthWithGaps("0" to "0", null to "100", "150" to "0")).containsExactly(1000.0, null, 1000.0)
     }

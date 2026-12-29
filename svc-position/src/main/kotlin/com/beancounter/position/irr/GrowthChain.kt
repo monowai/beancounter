@@ -99,8 +99,7 @@ internal class GrowthChain {
         startFrom(value)
     }
 
-    private fun isPaidFor(value: BigDecimal) =
-        flowsSince.signum() > 0 || (flowsSince.signum() == 0 && value.signum() == 0)
+    private fun isPaidFor(value: BigDecimal) = value.signum() == 0 || flowsSince.signum() > 0
 
     private fun startFrom(value: BigDecimal) {
         lastKnown = value

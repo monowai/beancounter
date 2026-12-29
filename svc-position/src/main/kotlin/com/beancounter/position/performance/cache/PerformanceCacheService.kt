@@ -30,7 +30,9 @@ data class CachedSnapshot(
      * The assets a series measures or leaves out, on its last day alone: a combined chart leaves out what any
      * of its portfolios does, and finds those that hold it by this.
      */
-    val assetIds: Set<String> = emptySet()
+    val assetIds: Set<String> = emptySet(),
+    /** See [com.beancounter.common.contracts.PerformanceDataPoint.cumulativeIncome]. */
+    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO
 ) {
     /** What growth is worked out from. */
     fun toValuation() =

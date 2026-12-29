@@ -240,7 +240,7 @@ class PerformanceAggregateTest {
     }
 
     @Test
-    fun `cumulativeDividends accumulates period-relative across snapshots`() {
+    fun `cumulativeDividends and cumulativeIncome accumulate period-relative across snapshots`() {
         // Lifetime dividends from backend at series[0] are excluded from the
         // period total. Subsequent snapshots show only the within-window delta.
         val p = portfolio("P1", usd)
@@ -249,7 +249,7 @@ class PerformanceAggregateTest {
                 point("2025-01-01", "1000", "100000", netContributions = "100000", cumulativeDividends = "500"),
                 point("2025-06-01", "1050", "105000", netContributions = "100000", cumulativeDividends = "750"),
                 point("2025-12-01", "1100", "110000", netContributions = "100000", cumulativeDividends = "1200")
-            )
+            ).map { it.copy(cumulativeIncome = it.cumulativeDividends?.multiply(BigDecimal(2))) }
 
         val result =
             composer.compose(
@@ -263,6 +263,7 @@ class PerformanceAggregateTest {
         assertThat(out[1].cumulativeDividends).isEqualByComparingTo("250")
         // Dec: 1200 - baseline 500 = 700
         assertThat(out[2].cumulativeDividends).isEqualByComparingTo("700")
+        assertThat(out.map { it.cumulativeIncome?.toInt() }).containsExactly(0, 500, 1400)
     }
 
     @Test

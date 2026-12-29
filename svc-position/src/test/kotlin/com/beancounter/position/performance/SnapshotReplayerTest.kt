@@ -96,14 +96,18 @@ class SnapshotReplayerTest {
     }
 
     @Test
-    fun `should count a dividend and other income of what growth measures as earned`() {
+    fun `should count dividends of what growth measures, and with other income all it earned`() {
         fun earned(
             type: TrnType,
             asset: Asset
-        ) = snapshots(trn(type, asset, day, cash)).last().cumulativeDividends?.toInt()
+        ) = snapshots(trn(type, asset, day, cash)).last().let {
+            it.cumulativeDividends?.toInt() to it.cumulativeIncome?.toInt()
+        }
 
-        assertThat(listOf(TrnType.DIVI, TrnType.INCOME).map { earned(it, listed) }).containsExactly(20, 20)
-        assertThat(listOf(TrnType.DIVI, TrnType.INCOME).map { earned(it, excluded) }).containsExactly(0, 0)
+        assertThat(listOf(TrnType.DIVI, TrnType.INCOME).map { earned(it, listed) })
+            .containsExactly(20 to 20, 0 to 20)
+        assertThat(listOf(TrnType.DIVI, TrnType.INCOME).map { earned(it, excluded) })
+            .containsExactly(0 to 0, 0 to 0)
     }
 
     @Test

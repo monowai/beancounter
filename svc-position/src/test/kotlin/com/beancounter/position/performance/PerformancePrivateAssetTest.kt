@@ -420,7 +420,8 @@ class PerformancePrivateAssetTest {
 
         assertThat(last.marketValue).isEqualByComparingTo("1170")
         assertThat(last.netContributions).isEqualByComparingTo("870")
-        assertThat(last.cumulativeDividends).isEqualByComparingTo("300")
+        assertThat(last.cumulativeDividends).isEqualByComparingTo("0")
+        assertThat(last.cumulativeIncome).isEqualByComparingTo("300")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0.3")
     }
 

@@ -59,7 +59,8 @@ class JpaPerformanceCacheServiceTest {
                     marketValue = BigDecimal("11000.00"),
                     externalCashFlow = BigDecimal.ZERO,
                     netContributions = BigDecimal("5000.00"),
-                    cumulativeDividends = BigDecimal("200.00")
+                    cumulativeDividends = BigDecimal("200.00"),
+                    cumulativeIncome = BigDecimal("250.00")
                 )
             )
 
@@ -70,6 +71,7 @@ class JpaPerformanceCacheServiceTest {
         val byDate = result.associateBy { it.valuationDate }
         assertThat(byDate[date1]?.marketValue).isEqualByComparingTo(BigDecimal("10000.00"))
         assertThat(byDate[date2]?.cumulativeDividends).isEqualByComparingTo(BigDecimal("200.00"))
+        assertThat(byDate[date2]?.cumulativeIncome).isEqualByComparingTo(BigDecimal("250.00"))
     }
 
     @Test

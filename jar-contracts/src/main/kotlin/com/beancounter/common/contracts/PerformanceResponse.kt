@@ -29,6 +29,12 @@ data class PerformanceDataPoint(
     @get:Money
     val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
     /**
+     * [cumulativeDividends] and other income, such as rent, and interest on cash. Null from the first of them
+     * paid at a rate that is not known.
+     */
+    @get:Money
+    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
+    /**
      * On a day with an external flow, what was held at the start of the day (after a split) at the
      * day's prices. Kept from clients; it lets portfolios be combined. Null when there was no flow.
      */

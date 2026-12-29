@@ -43,6 +43,8 @@ data class PerformanceSnapshotEntity(
     val netContributions: BigDecimal? = BigDecimal.ZERO,
     @Column(name = "cumulative_dividends", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
     val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
+    @Column(name = "cumulative_income", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)
+    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
     @Column(name = "holds_units", nullable = false)
     val holdsUnits: Boolean = false,
     @Column(name = "value_before_flow", precision = SNAPSHOT_PRECISION, scale = SNAPSHOT_SCALE)

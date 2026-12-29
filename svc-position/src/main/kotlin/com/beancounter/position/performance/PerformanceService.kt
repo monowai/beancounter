@@ -212,6 +212,7 @@ class PerformanceService(
                                 ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
                                 ?.subtract(BigDecimal.ONE),
                         cumulativeDividends = snapshot.cumulativeDividends,
+                        cumulativeIncome = snapshot.cumulativeIncome,
                         valueBeforeFlow = snapshot.valueBeforeFlow,
                         flowOnDay = snapshot.externalCashFlow,
                         holdsUnits = snapshot.holdsUnits,

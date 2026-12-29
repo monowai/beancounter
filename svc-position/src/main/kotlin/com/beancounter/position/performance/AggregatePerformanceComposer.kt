@@ -32,7 +32,7 @@ import java.time.LocalDate
  *   3. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
  *
  * Period-relative metrics (`netContributions`, `cumulativeDividends`,
- * `investmentGain`) are baselined against the first point, so
+ * `cumulativeIncome`, `investmentGain`) are baselined against the first point, so
  * `series[0]` reports zero for them.
  */
 @Component
@@ -89,6 +89,7 @@ class AggregatePerformanceComposer(
                             marketValue = p.marketValue,
                             contrib = p.netContributions,
                             divs = p.cumulativeDividends,
+                            income = p.cumulativeIncome,
                             beforeFlow = p.valueBeforeFlow,
                             flowOnDay = p.flowOnDay,
                             holdsUnits = p.holdsUnits,
@@ -104,6 +105,7 @@ class AggregatePerformanceComposer(
             marketValue = onDay.map { it.marketValue }.sumKnown(),
             contrib = onDay.map { it.contrib }.sumKnown(),
             divs = onDay.map { it.divs }.sumKnown(),
+            income = onDay.map { it.income }.sumKnown(),
             holdsUnits = onDay.any { it.holdsUnits },
             growthValue = onDay.map { it.growthValue }.sumKnown()
         )
@@ -157,6 +159,7 @@ class AggregatePerformanceComposer(
     ): AggregatedPerformanceDataPoint {
         val periodContrib = row.contrib minusKnown baseline.contrib
         val periodDivs = row.divs minusKnown baseline.divs
+        val periodIncome = row.income minusKnown baseline.income
         val investmentGain =
             row.mv minusKnown firstKnown?.mv minusKnown (row.contrib minusKnown firstKnown?.contrib)
         return AggregatedPerformanceDataPoint(
@@ -173,6 +176,7 @@ class AggregatePerformanceComposer(
             netContributions = periodContrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             lifetimeContributions = row.contrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             cumulativeDividends = periodDivs?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+            cumulativeIncome = periodIncome?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
             investmentGain = investmentGain?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
         )
     }
@@ -222,6 +226,7 @@ class AggregatePerformanceComposer(
         val marketValue: BigDecimal?,
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
+        val income: BigDecimal?,
         val beforeFlow: BigDecimal?,
         val flowOnDay: BigDecimal?,
         val holdsUnits: Boolean,
@@ -233,6 +238,7 @@ class AggregatePerformanceComposer(
         val marketValue: BigDecimal?,
         val contrib: BigDecimal?,
         val divs: BigDecimal?,
+        val income: BigDecimal?,
         val holdsUnits: Boolean,
         val growthValue: BigDecimal?
     )

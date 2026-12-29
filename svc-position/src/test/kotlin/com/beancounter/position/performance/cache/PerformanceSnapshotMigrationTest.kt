@@ -78,6 +78,20 @@ class PerformanceSnapshotMigrationTest {
     }
 
     @Test
+    fun `should keep income apart from dividends, and nothing that was stored as either before`() {
+        migrateTo("5")
+        store("100")
+        migrateTo("6")
+
+        storeIn("USD", "100")
+        jdbc.update("UPDATE performance_snapshot SET cumulative_dividends = 20, cumulative_income = 50")
+
+        assertThat(jdbc.queryForList("SELECT cumulative_income FROM performance_snapshot", BigDecimal::class.java))
+            .singleElement()
+            .satisfies({ assertThat(it).isEqualByComparingTo("50") })
+    }
+
+    @Test
     fun `should keep a portfolio's day in more than one currency`() {
         migrateTo("6")
         storeIn("USD", "100")

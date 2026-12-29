@@ -122,6 +122,7 @@ private class SnapshotReplay(
     private var netContributions: BigDecimal? = BigDecimal.ZERO
     private var flowOnDay: BigDecimal? = BigDecimal.ZERO
     private var cumulativeDividends: BigDecimal? = BigDecimal.ZERO
+    private var cumulativeIncome: BigDecimal? = BigDecimal.ZERO
 
     /** Whether anything measured was below nothing since the snapshot before the one being taken. */
     private var owes = false
@@ -141,6 +142,7 @@ private class SnapshotReplay(
             externalCashFlow = flowOnDay,
             netContributions = netContributions,
             cumulativeDividends = cumulativeDividends,
+            cumulativeIncome = cumulativeIncome,
             holdsUnits = boundary.held(positions).isNotEmpty(),
             valueBeforeFlow = valueBeforeFlow,
             growthValue = measuredValue ?: growthValueOn(valDate),
@@ -168,7 +170,9 @@ private class SnapshotReplay(
             // What an asset growth leaves out pays is money in from outside.
             val isEarned = !boundary.isExcluded(trn.asset) && !boundary.isExternalCashFlow(trn)
             if (trn.trnType in earnings && isEarned) {
-                cumulativeDividends = cumulativeDividends plusKnown trn.signedAmountIn(portfolio)
+                val earned = trn.signedAmountIn(portfolio)
+                cumulativeIncome = cumulativeIncome plusKnown earned
+                if (trn.trnType == TrnType.DIVI) cumulativeDividends = cumulativeDividends plusKnown earned
             }
             trnIndex++
         }

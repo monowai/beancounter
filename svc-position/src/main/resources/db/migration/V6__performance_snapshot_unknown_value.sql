@@ -32,5 +32,8 @@ ALTER TABLE performance_snapshot ADD COLUMN charted BOOLEAN NOT NULL DEFAULT TRU
 ALTER TABLE performance_snapshot ADD COLUMN measured_value DECIMAL(38, 12);
 ALTER TABLE performance_snapshot ADD COLUMN left_out TEXT NOT NULL DEFAULT '[]';
 
+-- Dividends and other income together, null when not known. The rows above are gone, so none has it missing.
+ALTER TABLE performance_snapshot ADD COLUMN cumulative_income DECIMAL(38, 12);
+
 -- What the series is about, on its last day alone: tells which portfolios hold what another leaves out.
 ALTER TABLE performance_snapshot ADD COLUMN asset_ids TEXT NOT NULL DEFAULT '';

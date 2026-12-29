@@ -11,7 +11,7 @@ import java.time.LocalDate
  * portfolios converted to a single display currency.
  *
  * Period-relative fields (`netContributions`, `cumulativeDividends`,
- * `investmentGain`) are baselined from the first point in the requested window
+ * `cumulativeIncome`, `investmentGain`) are baselined from the first point in the requested window
  * — series[0] returns zero for these. `lifetimeContributions` carries the
  * inception-to-date total at this date for tooltip / context use.
  *
@@ -30,6 +30,8 @@ data class AggregatedPerformanceDataPoint(
     val netContributions: BigDecimal? = BigDecimal.ZERO,
     val lifetimeContributions: BigDecimal? = BigDecimal.ZERO,
     val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
+    /** [cumulativeDividends] and other income, such as rent, and interest on cash. */
+    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
     /** Gain since the first day whose value is known. Null on a day whose value is not. */
     val investmentGain: BigDecimal? = BigDecimal.ZERO
 )

@@ -34,7 +34,10 @@ data class PerformanceDataPoint(
      */
     @JsonIgnore
     val valueBeforeFlow: BigDecimal? = null,
-    /** What was paid in (positive) or out on the day; null when it is not known. Kept from clients like [valueBeforeFlow]. */
+    /**
+     * What was paid in (positive) or out on the day; null when it is not known. Kept from clients like
+     * [valueBeforeFlow].
+     */
     @JsonIgnore
     val flowOnDay: BigDecimal? = BigDecimal.ZERO,
     /**

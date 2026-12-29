@@ -18,3 +18,10 @@ data class Crossing(
     /** The trade that a funding portfolio paid for or was paid by: its other half is where the trade is. */
     val funds: String? = null
 )
+
+/** Keeps [crossing] when it is of the last day there is one. */
+fun Positions.recordCrossing(crossing: Crossing) {
+    val all = crossings + crossing
+    val last = all.maxOf { it.date }
+    crossings = all.filter { it.date == last }
+}

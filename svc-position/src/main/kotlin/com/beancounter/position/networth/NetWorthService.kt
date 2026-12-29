@@ -79,15 +79,7 @@ class NetWorthService(
         val held = positions.heldAssetIds(Position.In.PORTFOLIO)
         val composite = CompositeTotals.of(assetConfigClient.findAll(), held)
 
-        val sourceCurrencies =
-            buildSet {
-                positions.totals[Position.In.PORTFOLIO]?.let { add(it.currency.code) }
-                portfolios.forEach { add(it.base.code) }
-                if (!positions.flowsOnDay.isZero()) add(positions.portfolio.currency.code)
-                composite.standalone.forEach { add(it.currency) }
-                addAll(composite.reserve.keys)
-            }
-        val rates = rates(sourceCurrencies, target, asAt)
+        val rates = rates(positions.currencies(portfolios) + composite.currencies(), target, asAt)
 
         val holdingsTotals = positions.totals[Position.In.PORTFOLIO] ?: Totals(positions.portfolio.currency)
         val holdingsValue =
@@ -104,10 +96,9 @@ class NetWorthService(
                 standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
             ).filterNotNull()
         val gainOnDayValue =
-            listOf(
-                (holdingsTotals.gainOnDayValue convertedAt rates[holdingsTotals.currency.code])?.let(::money),
+            holdingsTotals.gainOnDayValue.convertedAt(rates[holdingsTotals.currency.code])?.let(::money).withAccounts(
                 standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
-            ).filterNotNull().takeIf { it.isNotEmpty() }?.sumKnown()
+            )
         // Nothing beside what is left out is not a known 0.
         val totalValue = if (known.isEmpty() && withoutValue.isNotEmpty()) null else known.sumKnown()
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
@@ -143,6 +134,19 @@ class NetWorthService(
             leftOut = (withoutValue + positions.positions.values.restatedOnDay()).merged()
         )
     }
+
+    private fun Positions.currencies(portfolios: Collection<Portfolio>): Set<String> =
+        buildSet {
+            totals[Position.In.PORTFOLIO]?.let { add(it.currency.code) }
+            portfolios.forEach { add(it.base.code) }
+            if (!flowsOnDay.isZero()) add(portfolio.currency.code)
+        }
+
+    private fun CompositeTotals.currencies(): Set<String> = standalone.map { it.currency }.toSet() + reserve.keys
+
+    /** What the change on the day is measured on: the holdings it counts, and [accounts] kept beside them. */
+    private fun BigDecimal?.withAccounts(accounts: BigDecimal?): BigDecimal? =
+        listOfNotNull(this, accounts).takeIf { it.isNotEmpty() }?.sumKnown()
 
     /**
      * The three period changes, read at once: each is its own blocking price and FX read, so

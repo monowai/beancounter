@@ -42,7 +42,7 @@ internal class GrowthChain {
 
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
-        val value = day.value ?: day.growthValue.takeIf { day.flow?.signum() != 0 }
+        val value = day.measuredValue
         // What came into an empty portfolio on a day without a price starts it anew on the first that has one.
         if (value == null && lastKnown?.signum() == 0) lastKnown = null
         if (lastKnown == null && value != null) day.startsFrom?.let(::startFrom)
@@ -55,6 +55,8 @@ internal class GrowthChain {
         value?.let { if (lastKnown == null) startFrom(it) else growTo(it) }
         return factor.takeIf { day.value != null }.also { if (day.addsUpToNothing(value) && !isLost) factor = null }
     }
+
+    private val GrowthDay.measuredValue get() = value ?: growthValue.takeIf { flow?.signum() != 0 }
 
     /** What was held before the day's money, or that there was nothing. Without either the day's close is the start. */
     private val GrowthDay.startsFrom get() = valueBeforeFlow?.takeIf { flow?.signum() != 0 || it.signum() == 0 }

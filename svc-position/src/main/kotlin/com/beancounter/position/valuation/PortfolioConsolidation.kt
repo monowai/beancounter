@@ -8,6 +8,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.recordCrossing
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Component

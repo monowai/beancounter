@@ -59,8 +59,9 @@ class PerformanceInputs(
 
     /**
      * Prices and FX rates for every date in [valuationDates], which always open and
-     * close the requested window, and for the earlier days units were moved in or out on. The assets valued are added to [historyAssetIds], for the
-     * caller to send one nudge for all its portfolios; see [ensureAssetHistory].
+     * close the requested window, and for the earlier days units were moved in or out on. The assets
+     * valued are added to [historyAssetIds], for the caller to send one nudge for all its portfolios; see
+     * [ensureAssetHistory].
      */
     fun prices(
         portfolio: Portfolio,

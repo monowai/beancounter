@@ -89,13 +89,6 @@ class Positions(
     val flowsOnDay: DayFlows
         get() = DayFlows.of(crossings)
 
-    /** Keeps [crossing] when it is of the last day there is one. */
-    fun recordCrossing(crossing: Crossing) {
-        val all = crossings + crossing
-        val last = all.maxOf { it.date }
-        crossings = all.filter { it.date == last }
-    }
-
     var isMixedCurrencies = false
 
     @JsonIgnore

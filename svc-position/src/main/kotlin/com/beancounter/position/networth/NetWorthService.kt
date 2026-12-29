@@ -135,19 +135,6 @@ class NetWorthService(
         )
     }
 
-    private fun Positions.currencies(portfolios: Collection<Portfolio>): Set<String> =
-        buildSet {
-            totals[Position.In.PORTFOLIO]?.let { add(it.currency.code) }
-            portfolios.forEach { add(it.base.code) }
-            if (!flowsOnDay.isZero()) add(portfolio.currency.code)
-        }
-
-    private fun CompositeTotals.currencies(): Set<String> = standalone.map { it.currency }.toSet() + reserve.keys
-
-    /** What the change on the day is measured on: the holdings it counts, and [accounts] kept beside them. */
-    private fun BigDecimal?.withAccounts(accounts: BigDecimal?): BigDecimal? =
-        listOfNotNull(this, accounts).takeIf { it.isNotEmpty() }?.sumKnown()
-
     /**
      * The three period changes, read at once: each is its own blocking price and FX read, so
      * they only overlap on the IO pool, each bound to the caller.
@@ -202,6 +189,8 @@ class NetWorthService(
         val standalone: List<StandaloneAccount>,
         val reserve: Map<String, BigDecimal>
     ) {
+        fun currencies(): Set<String> = standalone.map { it.currency }.toSet() + reserve.keys
+
         companion object {
             fun of(
                 configs: List<PrivateAssetConfigDto>,
@@ -406,3 +395,14 @@ private fun Position.valueOf(units: BigDecimal): BigDecimal? {
         values.marketValue?.multiply(units)?.divide(held, MathContext.DECIMAL128)
     }
 }
+
+private fun Positions.currencies(portfolios: Collection<Portfolio>): Set<String> =
+    buildSet {
+        totals[Position.In.PORTFOLIO]?.let { add(it.currency.code) }
+        portfolios.forEach { add(it.base.code) }
+        if (!flowsOnDay.isZero()) add(portfolio.currency.code)
+    }
+
+/** What the change on the day is measured on: the holdings it counts, and [accounts] kept beside them. */
+private fun BigDecimal?.withAccounts(accounts: BigDecimal?): BigDecimal? =
+    listOfNotNull(this, accounts).takeIf { it.isNotEmpty() }?.sumKnown()

@@ -131,6 +131,10 @@ class Position(
     @JsonIgnore
     var hasUnstatedPast: Boolean = false
 
+    /** Whether a balance of it was ever stated, be it nothing: what it holds is known from there. */
+    @JsonIgnore
+    var wasStated: Boolean = false
+
     /**
      * Whether what it gained on the day valued is not known: its price is too old to say, see
      * [DateUtils.MAX_CARRIED_DAYS], or it was sold out that day and no price says what it was worth before.

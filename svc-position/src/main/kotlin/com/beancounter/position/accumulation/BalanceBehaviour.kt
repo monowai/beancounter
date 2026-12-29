@@ -15,7 +15,6 @@ import com.beancounter.position.marketvalue.AverageCost
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
-import java.time.LocalDate
 
 /**
  * Sets a position to the balance a trn states. No cash moves with it.
@@ -58,6 +57,7 @@ class BalanceBehaviour(
             // A balance that confirms what the entries come to says nothing new of what was paid in or gained.
             if (moved.signum() != 0) restate(trn, position, held, moved)
             position.moneyMovedOn = null
+            position.wasStated = true
         }
         return position
     }
@@ -74,7 +74,8 @@ class BalanceBehaviour(
         held: BigDecimal,
         moved: BigDecimal
     ) {
-        val paidIn = if (held.signum() == 0) position.openedWith(moved, trn.tradeDate) else position.paidInSinceStated()
+        val paidIn = if (held.signum() == 0) position.openedWith(moved) else position.paidInSinceStated()
+        val isLeftover = held.signum() == 0 && position.dateValues.closed == trn.tradeDate
         if (held.signum() == 0 && position.dateValues.closed != null) {
             position.startNewCycle()
             position.dateValues.opened = trn.tradeDate
@@ -93,7 +94,7 @@ class BalanceBehaviour(
                 position.cashFlowsIn(it).add((paidIn convertedAt trn.rateFor(it))?.negate(), trn.tradeDate)
             }
         }
-        position.deals.add(DayDeal(trn.tradeDate, moved, paidIn, isRestated = true))
+        position.deals.add(DayDeal(trn.tradeDate, moved, paidIn, isRestated = true, isLeftover = isLeftover))
     }
 
     /**
@@ -108,15 +109,11 @@ class BalanceBehaviour(
     /**
      * What a first balance was opened with: the balance itself, as nothing says that any of it was gained.
      * Null when income or a cost of the account came before it: it was then held already, at a balance nobody
-     * stated. What was taken back says nothing, though it is still in the amounts until then. Null as well when
-     * money emptied it that same day: the balance is then what is left of it, and nothing was paid in.
+     * stated. What was taken back says nothing, though it is still in the amounts until then. An account that was
+     * emptied, or stated at nothing, starts anew.
      */
-    private fun Position.openedWith(
-        balance: BigDecimal,
-        day: LocalDate
-    ): BigDecimal? {
-        val wasHeldBefore = dateValues.closed != null
-        if (dateValues.closed == day && moneyMovedOn == day) return null
+    private fun Position.openedWith(balance: BigDecimal): BigDecimal? {
+        val wasHeldBefore = wasStated || dateValues.closed != null
         val earned = getMoneyValues(Position.In.TRADE).let { listOf(it.dividends, it.expenses) }
         return balance.takeIf { wasHeldBefore || !hasUnstatedPast || earned.all { it?.signum() == 0 } }
     }

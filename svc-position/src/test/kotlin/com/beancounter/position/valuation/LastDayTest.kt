@@ -26,7 +26,6 @@ import java.time.LocalDate
 class LastDayTest {
     private val portfolio = Portfolio("last-day", currency = USD, base = USD)
     private val share = Asset(code = "SHARE", id = "SHARE", name = "Share", market = Market("US"))
-    private val other = Asset(code = "OTHER", id = "OTHER", name = "Other", market = Market("US"))
     private val abroad = Asset(code = "FAR", id = "FAR", name = "Far", market = Market("LON", currencyId = "GBP"))
     private val house = Asset(code = "HOUSE", id = "HOUSE", name = "House", market = Market("PRIVATE"))
     private val before = VALUED_ON.minusMonths(2)
@@ -98,22 +97,37 @@ class LastDayTest {
     }
 
     @Test
-    fun `should not take a balance stated after a sale of all the same day for money paid in`() {
-        val valued =
-            valued(
-                portfolio,
-                listOf(
-                    trn(TrnType.BALANCE, house, "110000", "110000", before),
-                    trn(TrnType.SELL, house, "110000", "100000"),
-                    trn(TrnType.BALANCE, house, "1000", "1000")
-                ),
-                mapOf(house to "1")
-            )
+    fun `should open an account anew with a balance stated on the day a sale emptied it`() {
+        val first = trn(TrnType.BALANCE, house, "110000", "110000", before)
+        val sold = trn(TrnType.SELL, house, "110000", "120000")
+        val again = trn(TrnType.BALANCE, house, "1000", "1000")
 
-        assertThat(valued.getOrThrow(house).restatedOnDay).isTrue()
-        assertThat(valued.of(house).gainOnDay).isNull()
-        assertThat(valued.of(house).totalGain).isNull()
-        assertThat(valued.total.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NO_COST))
+        listOf(listOf(first, sold, again), listOf(first, again, sold)).forEach { trns ->
+            val valued = valued(portfolio, trns, mapOf(house to "1"))
+
+            val values = valued.of(house)
+            assertThat(values.costBasis).isEqualByComparingTo("1000")
+            assertThat(values.purchases).isEqualByComparingTo("111000")
+            assertThat(values.totalGain).isEqualByComparingTo("10000")
+            assertThat(values.lifetimeIrr).isNotNull()
+            // What it gained on that day alone is still not known.
+            assertThat(valued.getOrThrow(house).restatedOnDay).isTrue()
+            assertThat(values.gainOnDay).isNull()
+        }
+    }
+
+    @Test
+    fun `should know the cost of a balance after one of nothing, whatever it was charged in between`() {
+        val nothing = trn(TrnType.BALANCE, house, "0", "0", before)
+        val fee = trn(TrnType.EXPENSE, house, "0", "50", before)
+        val stated = trn(TrnType.BALANCE, house, "1000", "1000", before.plusDays(1))
+
+        listOf(listOf(nothing, fee, stated), listOf(fee, nothing, stated)).forEach { trns ->
+            val valued = valued(portfolio, trns, mapOf(house to "1"))
+
+            assertThat(valued.of(house).costBasis).isEqualByComparingTo("1000")
+            assertThat(valued.total.leftOut).isEmpty()
+        }
     }
 
     @ParameterizedTest

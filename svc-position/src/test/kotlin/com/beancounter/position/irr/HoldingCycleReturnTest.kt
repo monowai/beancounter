@@ -127,7 +127,7 @@ class HoldingCycleReturnTest {
             listOf(
                 trn(TrnType.BALANCE, "1000", longAgo, account),
                 trn(TrnType.SELL, "900", sold, account, units = "1000"),
-                trn(TrnType.BALANCE, "10", sold.plusDays(1), account)
+                trn(TrnType.BALANCE, "10", sold, account)
             )
 
         assertThat(together(trns, emptyList(), asset = account).irr).isEqualByComparingTo(alone(trns).irr)

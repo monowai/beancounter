@@ -108,12 +108,14 @@ class TwrBoundary internal constructor(
 
     /**
      * The basis a trn that [restatesBalance] restates, in portfolio currency: the
-     * balance itself for cash, what was paid in otherwise. Null without a rate to portfolio currency.
+     * balance itself for cash, what was paid in otherwise. Null for any other trn, and without a rate to
+     * portfolio currency.
      */
     fun balanceBasis(
         trn: Trn,
         positions: Positions
     ): BigDecimal? {
+        if (!restatesBalance(trn)) return null
         val position = positions.getOrCreate(trn)
         return if (cashUtils.isCash(trn.asset)) {
             position.quantityValues.getTotal() convertedAt trn.rateFor(Position.In.PORTFOLIO)

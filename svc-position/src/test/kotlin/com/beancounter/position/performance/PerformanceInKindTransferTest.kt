@@ -317,6 +317,29 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
+    fun `should not value units moved in at the price of another day`() {
+        val arrived = today.minusMonths(3)
+        givenTrns(
+            trade(TrnType.BUY, today.minusMonths(6), quantity = "10", price = "20"),
+            inKind(TrnType.ADD, arrived, quantity = "10", price = "20")
+        )
+        lenient().`when`(priceService.getBulkPrices(any(), any())).thenAnswer { invocation ->
+            val dates = invocation.getArgument<BulkPriceRequest>(0).dates.filter { it != arrived.toString() }
+            BulkPriceResponse(closes = dates.associateWith { mapOf(fund.id to BigDecimal("30")) })
+        }
+
+        val last =
+            performanceService
+                .calculate(portfolio, 12)
+                .data.series
+                .last()
+
+        assertThat(last.marketValue).isEqualByComparingTo("600")
+        assertThat(last.netContributions).isNull()
+        assertThat(last.growthOf1000).isNull()
+    }
+
+    @Test
     fun `should leave units moved in without an amount out of growth, and what they later leave at`() {
         // What they cost is not known, so growth measures the other holdings alone, on every day.
         givenTrns(

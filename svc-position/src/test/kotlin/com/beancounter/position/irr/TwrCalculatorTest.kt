@@ -258,6 +258,25 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should start at the close of the first known day when no money moved on it`() {
+        // 400 of its income was taken back that day; what came before it is not known.
+        val start = snapshots("40000" to "0")[0].copy(valueBeforeFlow = BigDecimal("40400"))
+
+        assertThat(growth(listOf(start))).containsExactly(1000.0)
+    }
+
+    @Test
+    fun `should start on the first known price whether or not an empty day came before`() {
+        // Shares bought with borrowed money on a day without a price: 0 before, 150 above the debt later.
+        val held =
+            ValuationSnapshot(LocalDate.of(2024, 1, 2), null, holdsUnits = true, valueBeforeFlow = BigDecimal.ZERO)
+        val priced = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("150"), holdsUnits = true)
+
+        assertThat(growth(listOf(held, priced))).containsExactly(null, 1000.0)
+        assertThat(growth(snapshots("0" to "0") + held + priced)).containsExactly(1000.0, null, 1000.0)
+    }
+
+    @Test
     fun `should not grow from nothing without money put in`() {
         val nothing = snapshots("0" to "0")[0].copy(valueBeforeFlow = BigDecimal.ZERO)
         val dividend = snapshots("100" to "0", "150" to "0")
@@ -266,6 +285,9 @@ class TwrCalculatorTest {
         // Paid on the first day of all, and drawn at once.
         assertThat(growth(listOf(dividend[0].copy(valueBeforeFlow = BigDecimal.ZERO), dividend[1])))
             .containsExactly(null, null)
+        // Paid between two days of the chart, and there before the money of the second.
+        val paidSince = snapshots("9600" to "9000")[0].copy(valueBeforeFlow = BigDecimal("600"))
+        assertThat(growth(listOf(nothing, paidSince))).containsExactly(1000.0, null)
         // All of it taken out the day it came: nothing is left that growth would have to explain.
         assertThat(
             growth(listOf(nothing, nothing.copy(externalCashFlow = BigDecimal("-100"))))

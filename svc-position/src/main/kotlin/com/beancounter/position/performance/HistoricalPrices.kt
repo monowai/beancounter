@@ -130,8 +130,7 @@ class PricesOnDate internal constructor(
             .map { lastKnownValue(it, currency)?.multiply(it.quantityValues.getTotal()) }
             .sumKnown()
 
-    /** [unitValue] at the last known price or rate for one the day does not have. Null when there never was one. */
-    fun lastKnownValue(
+    private fun lastKnownValue(
         pos: Position,
         currency: Currency
     ): BigDecimal? =

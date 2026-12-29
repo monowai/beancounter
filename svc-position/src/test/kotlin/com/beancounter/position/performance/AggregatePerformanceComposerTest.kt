@@ -82,7 +82,7 @@ class AggregatePerformanceComposerTest {
     fun `should measure the first money from the close of its day whatever another portfolio earned on it`() {
         val paidIn = listOf(Day("1000", "0", "0"), Day("1000", "900", "1000"), Day("1100", "990", "1000"))
         // Bought one currency with another it did not hold: worth 10 together by the close.
-        val exchanged = listOf(Day("1000", "0", "0"), Day("1000", "10", "0"), Day("1000", "10", "0"))
+        val exchanged = listOf(Day("1000", "0", "0"), Day("1000", "10", "0", beforeFlow = "0"), Day("1000", "10", "0"))
 
         assertThat(composite(paidIn, exchanged)).containsExactly(1000.0, 1000.0, 1098.9011)
     }

@@ -9,6 +9,7 @@ import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.price.MarketDataRepo
 import com.beancounter.marketdata.providers.MarketDataPriceProvider
+import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -89,8 +90,7 @@ class PriceHistoryReader(
                     SplitAdjuster.splitEvents(series.map(PricePoint::from), knownSplits[id].orEmpty())
                 }.filterValues { it.isNotEmpty() }
         val byAsset =
-            stored
-                .mapValues { (id, series) -> adjustSeriesForSplits(series, splits[id]) }
+            stored.mapValues { (id, series) -> adjustSeriesForSplits(series, splits[id]) }
 
         val result = mutableMapOf<String, List<MarketData>>()
         for (date in dates) {
@@ -147,11 +147,13 @@ class PriceHistoryReader(
     ): List<MarketData> {
         val covered = window.filterNot { it.priceDate.isAfter(minDate) }.map { it.asset.id }.toSet()
         val missing = assets.filterNot { it.id in covered }
-        return if (missing.isEmpty()) {
-            emptyList()
-        } else {
-            marketDataRepo.findLatestByAssetInAndPriceDateLessThanEqual(missing, minDate)
-        }
+        val (private, listed) = missing.partition { it.market.code == PrivateMarketDataProvider.ID }
+        val ofPrivate =
+            private.mapNotNull {
+                marketDataRepo.findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(it, minDate).orElse(null)
+            }
+        if (listed.isEmpty()) return ofPrivate
+        return ofPrivate + marketDataRepo.findLatestByAssetInAndPriceDateLessThanEqual(listed, minDate)
     }
 
     /**

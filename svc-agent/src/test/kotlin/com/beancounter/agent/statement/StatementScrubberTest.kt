@@ -21,6 +21,25 @@ class StatementScrubberTest {
     }
 
     @Test
+    fun `should mask an account number that starts with a two digit bank`() {
+        assertThat(StatementScrubber.numbersMasked("Account 00-0000-0123456-78")).isEqualTo("Account XXXX5678")
+        assertThat(StatementScrubber.numbersMasked("Account 00-0000-0123456-078.")).isEqualTo("Account XXXX6078.")
+        assertThat(StatementScrubber.numbersMasked("ACCOUNT NO00-0000-0123456-78")).isEqualTo("ACCOUNT NO XXXX5678")
+    }
+
+    @Test
+    fun `should drop a name before a number that is printed against a word`() {
+        assertThat(StatementScrubber.scrub("JOHN EXAMPLE ACCOUNT NO00-0000-0123456-78")).isEqualTo("XXXX5678")
+    }
+
+    @Test
+    fun `should find the numbers printed whole, and none that is masked, short or an amount`() {
+        val text = "Account 012-345678-9 2026\n00-0000-0123456-78\nCard XXXX XXXX 1234 5678\n15 OCT 2026 1,234,567.89"
+
+        assertThat(AccountNumbers.whole(text)).containsExactly("012-345678-9", "00-0000-0123456-78")
+    }
+
+    @Test
     fun `should leave dates, amounts and short numbers as printed`() {
         val line = "15-10-2026 16-10-2026 SHOP 1234 1,234.56"
 

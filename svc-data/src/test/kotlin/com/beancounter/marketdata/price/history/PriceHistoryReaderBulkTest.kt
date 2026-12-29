@@ -23,6 +23,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.Optional
 
 /**
  * Bulk price retrieval is the hot path for wealth-performance prefetch. The implementation
@@ -231,11 +232,11 @@ class PriceHistoryReaderBulkTest {
         whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
             .thenReturn(emptyList())
         whenever(
-            marketDataRepo.findLatestByAssetInAndPriceDateLessThanEqual(
-                eq(listOf(privateAsset)),
+            marketDataRepo.findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(
+                eq(privateAsset),
                 eq(requestDate1)
             )
-        ).thenReturn(listOf(oldPrice))
+        ).thenReturn(Optional.of(oldPrice))
 
         val result = priceHistoryReader.getBulkMarketData(assets, dates).data
 
@@ -348,5 +349,35 @@ class PriceHistoryReaderBulkTest {
                 .close
         ).isEqualByComparingTo("125")
         assertThat(prices.splitFactors.getValue(before).getValue(AAPL.id)).isEqualByComparingTo("4")
+    }
+
+    @Test
+    fun `should put a private asset's price from before the window on the latest share basis`() {
+        val privateAsset = getTestAsset(PRIVATE_MARKET, "UNLISTED")
+        given()
+        whenever(marketDataRepo.findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(any(), any()))
+            .thenReturn(
+                Optional.of(
+                    MarketData(
+                        asset = privateAsset,
+                        priceDate = beforeSplit.minusMonths(5),
+                        close = BigDecimal("500")
+                    )
+                )
+            )
+
+        val prices =
+            priceHistoryReader.getBulkMarketData(
+                listOf(privateAsset),
+                listOf(beforeSplit, afterSplit),
+                mapOf(privateAsset.id to listOf(SplitEvent(exDate, BigDecimal("4"))))
+            )
+
+        assertThat(prices.data.values.flatten()).hasSize(2).allSatisfy {
+            assertThat(it.close).isEqualByComparingTo("125")
+        }
+        assertThat(prices.splitFactors).containsOnlyKeys(beforeSplit.toString())
+        assertThat(prices.splitFactors.getValue(beforeSplit.toString()).getValue(privateAsset.id))
+            .isEqualByComparingTo("4")
     }
 }

@@ -198,7 +198,7 @@ class TrnSettlementService(
     /**
      * The cash account an event settles to once it has a broker. Proposed with none, it was
      * given the generic cash balance of its currency; the broker's settlement account for that
-     * currency replaces it. An account the owner chose is kept.
+     * currency replaces it, unless it is another user's. An account the owner chose is kept.
      */
     private fun brokerCash(
         trn: Trn,
@@ -207,7 +207,9 @@ class TrnSettlementService(
         val cash = trn.cashAsset
         val currency = trn.cashCurrency
         if (cash == null || currency == null || cash.marketCode != CASH) return cash
-        return cashTrnServices.findBrokerSettlementAccount(broker.id, currency.code) ?: cash
+        return cashTrnServices
+            .findBrokerSettlementAccount(broker.id, currency.code)
+            ?.takeIf { CashTrnServices.mayPay(it, trn.portfolio.owner.id) } ?: cash
     }
 
     /**

@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 
-/** Applies V72 to a minimal H2 `portfolio` table: Spring contexts run with Flyway disabled. */
+/** Applies V74 to a minimal H2 `portfolio` table: Spring contexts run with Flyway disabled. */
 class PortfolioGainOnDayValueMigrationTest {
     private val jdbc =
         JdbcTemplate(
@@ -20,7 +20,7 @@ class PortfolioGainOnDayValueMigrationTest {
         )
 
     private fun migrate() =
-        ClassPathResource("db/migration/V72__portfolio_gain_on_day_value.sql")
+        ClassPathResource("db/migration/V74__portfolio_gain_on_day_value.sql")
             .inputStream
             .bufferedReader(StandardCharsets.UTF_8)
             .use { it.readText() }

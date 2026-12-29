@@ -8,6 +8,7 @@ import com.beancounter.common.model.Broker
 import com.beancounter.common.model.SystemUser
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.portfolio.PortfolioRepository
+import com.beancounter.marketdata.trn.CashTrnServices
 import com.beancounter.marketdata.trn.TrnRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -85,6 +86,7 @@ class BrokerService(
             val account =
                 assetRepository
                     .findById(accountId)
+                    .filter { CashTrnServices.mayPay(it, broker.owner.id) }
                     .orElseThrow { BusinessException("Settlement account not found: $accountId") }
             val settlementAccount =
                 BrokerSettlementAccount(

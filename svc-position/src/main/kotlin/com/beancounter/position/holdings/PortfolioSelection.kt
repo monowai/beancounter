@@ -37,7 +37,7 @@ data class PortfolioSelection(
 
     fun resolve(portfolioServiceClient: PortfolioServiceClient): Collection<Portfolio> {
         if (!ids.isNullOrBlank()) {
-            val named = entries(ids)
+            val named = entries(ids).distinct()
             // One id is one read either way, and the list would be the larger.
             val own = if (named.size > 1) ownById(portfolioServiceClient) else emptyMap()
             return named.mapNotNull { id ->

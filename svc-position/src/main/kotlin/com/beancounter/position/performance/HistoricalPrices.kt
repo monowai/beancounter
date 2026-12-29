@@ -66,7 +66,7 @@ class HistoricalPrices(
         return PricesOnDate(
             { id -> asTraded(id, onDate[id]) },
             { pair -> fxCache[dateStr]?.rates?.get(pair)?.rate },
-            ::latestPrice,
+            { id -> asTraded(id, latestPrice(id)) },
             LastKnown(
                 { id -> asTraded(id, history[id]?.lowerEntry(date)?.value) },
                 { pair -> rateHistory[pair]?.lowerEntry(date)?.value }

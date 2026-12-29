@@ -9,6 +9,7 @@ import com.beancounter.common.contracts.PositionMoveRequest
 import com.beancounter.common.contracts.TrnDeleteResponse
 import com.beancounter.common.contracts.TrnRequest
 import com.beancounter.common.contracts.TrnResponse
+import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.PortfolioInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
@@ -52,7 +53,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
-/** The portfolio that funds another belongs to the same owner, or is shared in full with that owner. */
+/** The portfolio that funds another, and the cash account that pays for a trade, belong to the same owner. */
 @SpringMvcDbTest
 class FundingPortfolioTest {
     @MockitoBean
@@ -122,11 +123,15 @@ class FundingPortfolioTest {
             portfolio: Portfolio,
             trnId: String,
             amount: BigDecimal,
-            type: TrnType = TrnType.EXPENSE
+            type: TrnType = TrnType.EXPENSE,
+            cash: String? = usd().id
         ): MockHttpServletResponse =
             send(
                 patch("$TRNS_ROOT/{portfolioId}/{trnId}", portfolio.id, trnId),
-                expense(portfolio, amount).copy(trnType = type)
+                expense(
+                    portfolio,
+                    amount
+                ).copy(trnType = type, cashAssetId = cash, cashCurrency = cash?.let { USD.code })
             )
 
         /** Moves all that is recorded for the cash asset of the expenses. */
@@ -217,6 +222,12 @@ class FundingPortfolioTest {
         fundingId: String
     ): Portfolio = portfolioRepository.save(portfolio.copy(cashPortfolioId = fundingId))
 
+    /** Gives [portfolio] to the user of [to], as cash legs from before owners had to match can be. */
+    private fun handOver(
+        portfolio: Portfolio,
+        to: Holder
+    ): Portfolio = portfolioRepository.save(portfolio.copy(owner = to.funding.owner))
+
     private fun ledger() =
         trnRepository.findAll().associate {
             it.id to
@@ -291,28 +302,16 @@ class FundingPortfolioTest {
     }
 
     @ParameterizedTest
-    @CsvSource("FULL,ACTIVE,200", "VIEW,ACTIVE,400", "FULL,REVOKED,400")
-    fun `should accept a funding portfolio only when it is shared in full with the owner`(
-        level: ShareAccessLevel,
-        status: ShareStatus,
-        expected: Int
-    ) {
+    @EnumSource(ShareAccessLevel::class)
+    fun `should refuse another owner's funding portfolio however it is shared`(level: ShareAccessLevel) {
         val ann = Holder()
         val bob = Holder()
-        share(bob.funding, ann.funding.owner, level, status)
+        val invest = ann.created(ann.funding.id)
+        share(bob.funding, ann.funding.owner, level)
 
-        assertThat(ann.create(bob.funding.id).status).isEqualTo(expected)
-    }
-
-    @Test
-    fun `should refuse a funding portfolio until it is shared with the owner`() {
-        val ann = Holder()
-        val bob = Holder()
         assertThat(ann.create(bob.funding.id).status).isEqualTo(400)
-
-        share(bob.funding, ann.funding.owner)
-
-        assertThat(ann.create(bob.funding.id).status).isEqualTo(200)
+        assertThat(ann.update(invest, bob.funding.id).status).isEqualTo(400)
+        assertThat(fundingOf(invest)).isEqualTo(ann.funding.id)
     }
 
     @Test
@@ -343,11 +342,13 @@ class FundingPortfolioTest {
         assertThat(saved.cashPortfolioId).isEqualTo(invest.cashPortfolioId)
     }
 
-    @Test
-    fun `should post no cash legs when the funding portfolio is not the owner's to use`() {
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `should post no cash legs to another owner's funding portfolio, shared or not`(shared: Boolean) {
         val ann = Holder()
         val bob = Holder()
         val invest = fundedBy(ann.created(null), bob.funding.id)
+        if (shared) share(bob.funding, invest.owner)
 
         val saved = ann.spend(invest)
 
@@ -357,18 +358,50 @@ class FundingPortfolioTest {
         assertThat(entriesIn(invest)).containsExactly(TrnType.EXPENSE)
     }
 
-    @Test
-    fun `should post cash legs to a funding portfolio shared in full with the owner`() {
+    /** Ann's portfolio with a private cash account of hers, and an expense in it paid from that account. */
+    private fun paidFromOwnAccount(ann: Holder): Triple<Portfolio, Asset, String> {
+        val invest = ann.created(null)
+        val name = "ACC-${code()}"
+        val account =
+            assetService
+                .handle(AssetRequest(AssetInput.toAccount(USD, name, name, owner = invest.owner.id), name))
+                .data
+                .getValue(name)
+        val trade = tradeIn(ann.post(invest))
+        trnRepository.save(trnRepository.findById(trade).get().apply { cashAsset = account })
+        return Triple(invest, account, trade)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Move::class)
+    fun `should not move a trade away from the owner of the cash account that pays for it`(how: Move) {
         val ann = Holder()
         val bob = Holder()
-        val invest = fundedBy(ann.created(null), bob.funding.id)
-        share(bob.funding, invest.owner)
+        val (invest, account, trade) = paidFromOwnAccount(ann)
+        val theirs = bob.created(null)
+        share(theirs, invest.owner)
+        val mine = ann.created(null)
 
-        ann.spend(invest)
+        val refused = ann.move(how, trade, invest, theirs, cash = null)
 
-        assertThat(entriesIn(bob.funding)).containsExactly(TrnType.WITHDRAWAL)
-        assertThat(entriesIn(invest)).containsExactlyInAnyOrder(TrnType.EXPENSE, TrnType.DEPOSIT)
+        assertThat(refused.status).`as`(refused.contentAsString).isEqualTo(404)
+        assertThat(portfolioOf(trade)).isEqualTo(invest.id)
+        assertThat(ann.move(how, trade, invest, mine, cash = null).status).isEqualTo(200)
+        assertThat(portfolioOf(trade)).isEqualTo(mine.id)
+        assertThat(
+            trnRepository
+                .findById(trade)
+                .get()
+                .cashAsset!!
+                .id
+        ).isEqualTo(account.id)
     }
+
+    private fun portfolioOf(trade: String) =
+        trnRepository
+            .findById(trade)
+            .get()
+            .portfolio.id
 
     /** A client whose trades in [invest] are paid for from [Holder.funding], and an adviser with full access to [invest]. */
     private inner class Advised {
@@ -570,14 +603,13 @@ class FundingPortfolioTest {
     }
 
     @Test
-    fun `should not move cash in a funding portfolio its owner shares no more`() {
+    fun `should not move older cash in another owner's portfolio without access to it`() {
         val ann = Holder()
         val bob = Holder()
-        val invest = fundedBy(ann.created(null), bob.funding.id)
-        val shared = share(bob.funding, invest.owner)
+        val invest = ann.created(ann.funding.id)
         val (waiting, settled) = List(2) { tradeIn(ann.post(invest)) }
         assertThat(ann.settle(invest, listOf(settled)).status).isEqualTo(200)
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+        val theirs = handOver(ann.funding, bob)
         val before = ledger()
 
         listOf(
@@ -586,15 +618,15 @@ class FundingPortfolioTest {
             ann.unsettle(settled),
             ann.edit(invest, waiting, BigDecimal("50")),
             ann.delete(settled)
-        ).forEach { assertRefused(it, bob.funding) }
+        ).forEach { assertRefused(it, theirs) }
         assertThat(ledger()).isEqualTo(before)
 
         // Who may write to it still can, also when the portfolio's owner may not.
         val clerk = Holder()
         share(invest, clerk.funding.owner)
-        share(bob.funding, clerk.funding.owner)
+        share(theirs, clerk.funding.owner)
         assertThat(clerk.unsettle(settled).status).isEqualTo(200)
-        assertThat(legsOf(settled)).containsEntry(bob.funding.id, "WITHDRAWAL PROPOSED 100").hasSize(2)
+        assertThat(legsOf(settled)).containsEntry(theirs.id, "WITHDRAWAL PROPOSED 100").hasSize(2)
     }
 
     /** The ways a trade gets to another portfolio. */
@@ -604,10 +636,11 @@ class FundingPortfolioTest {
         how: Move,
         trade: String,
         from: Portfolio,
-        to: Portfolio
+        to: Portfolio,
+        cash: String? = usd().id
     ): MockHttpServletResponse =
         when (how) {
-            Move.EDIT -> edit(to, trade, BigDecimal("100"))
+            Move.EDIT -> edit(to, trade, BigDecimal("100"), cash = cash)
             Move.POSITION -> movePosition(from, to)
         }
 
@@ -676,17 +709,17 @@ class FundingPortfolioTest {
     fun `should merge a portfolio only with access to all of the cash of its trades`() {
         val ann = Holder()
         val bob = Holder()
-        val invest = fundedBy(ann.created(null), bob.funding.id)
-        val shared = share(bob.funding, invest.owner)
+        val invest = ann.created(ann.funding.id)
+        val target = ann.created(null)
         ann.post(invest)
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.REVOKED))
+        val theirs = handOver(ann.funding, bob)
         val before = ledger()
 
-        assertRefused(ann.merge(invest, ann.funding), bob.funding)
+        assertRefused(ann.merge(invest, target), theirs)
         assertThat(ledger()).isEqualTo(before)
 
-        portfolioShareRepository.save(shared.copy(status = ShareStatus.ACTIVE))
-        assertThat(ann.merge(invest, ann.funding).status).isEqualTo(200)
+        share(theirs, invest.owner)
+        assertThat(ann.merge(invest, target).status).isEqualTo(200)
     }
 
     /** [edited] is saved, and names each cash leg of [trade] that stayed. */

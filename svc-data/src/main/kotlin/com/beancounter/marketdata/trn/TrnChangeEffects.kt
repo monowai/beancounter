@@ -2,6 +2,7 @@ package com.beancounter.marketdata.trn
 
 import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.AutoSettleResult
 import com.beancounter.marketdata.cash.CashAutoSettleService
@@ -103,6 +104,7 @@ class TrnChangeEffects(
     /**
      * Invalidate [portfolioId] from the earliest trade date in [trns], then each other
      * portfolio holding one of [cashLegs] from its earliest leg date, once per portfolio.
+     * A balance can move cash that left before it, so then the legs in [portfolioId] count too.
      * Nothing when [trns] is empty.
      */
     fun invalidate(
@@ -110,10 +112,11 @@ class TrnChangeEffects(
         trns: Collection<Trn>,
         cashLegs: Collection<Trn>
     ) {
-        val fromDate = trns.minOfOrNull { it.tradeDate } ?: return
-        invalidate(portfolioId, fromDate)
-        cashLegs
-            .filter { it.portfolio.id != portfolioId }
+        if (trns.isEmpty()) return
+        val (own, other) = cashLegs.partition { it.portfolio.id == portfolioId }
+        val changed = if (trns.any { it.trnType == TrnType.BALANCE }) trns + own else trns
+        invalidate(portfolioId, changed.minOf { it.tradeDate })
+        other
             .groupBy { it.portfolio.id }
             .forEach { (fundingId, legs) -> invalidate(fundingId, legs.minOf { it.tradeDate }) }
     }

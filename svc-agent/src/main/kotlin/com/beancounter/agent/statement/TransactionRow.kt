@@ -1,7 +1,7 @@
 package com.beancounter.agent.statement
 
+import com.beancounter.agent.statement.AccountNumbers.LAST_FOUR
 import com.beancounter.agent.statement.StatementScrubber.CENTS
-import com.beancounter.agent.statement.StatementScrubber.LAST_FOUR
 import com.beancounter.agent.statement.StatementScrubber.MARK
 import com.beancounter.agent.statement.StatementScrubber.MASK
 import com.beancounter.agent.statement.StatementScrubber.MONTH

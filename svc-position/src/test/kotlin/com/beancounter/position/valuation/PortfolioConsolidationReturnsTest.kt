@@ -70,7 +70,10 @@ class PortfolioConsolidationReturnsTest {
                     rates.entries.associate { (date, rate) ->
                         "$date" to
                             FxPairResults(
-                                mapOf(IsoCurrencyPair("USD", "GBP") to FxRate(USD, gbp, BigDecimal(rate), date))
+                                mapOf(
+                                    IsoCurrencyPair("USD", "GBP") to FxRate(USD, gbp, BigDecimal(rate), date),
+                                    IsoCurrencyPair("USD", "NZD") to FxRate(USD, NZD, BigDecimal("1.82"), date)
+                                )
                             )
                     }
                 )
@@ -90,6 +93,13 @@ class PortfolioConsolidationReturnsTest {
             consolidation.context(
                 AggregateValuationRequest(listOf(source), value = false, targetCurrencyCode = target.code)
             )
+        return together(context, *perPortfolio)
+    }
+
+    private fun together(
+        context: Portfolio,
+        vararg perPortfolio: List<Trn>
+    ): Position {
         val tradeDayRates = TradeDayRates(fxService, mock { on { bearerToken } doReturn "token" })
         val accumulated =
             perPortfolio.map { trns ->
@@ -97,7 +107,7 @@ class PortfolioConsolidationReturnsTest {
                 tradeDayRates.restate(trns, context).forEach { accumulator.accumulate(it, positions) }
                 source to positions
             }
-        return consolidation.consolidate(context, accumulated).getOrThrow(asset)
+        return PortfolioConsolidation(mock()).consolidate(context, accumulated).getOrThrow(asset)
     }
 
     private fun Position.portfolioView() =
@@ -245,4 +255,57 @@ class PortfolioConsolidationReturnsTest {
 
     private fun sell(date: LocalDate) =
         buy.copy(trnType = TrnType.SELL, tradeDate = date, tradeAmount = BigDecimal("1200"))
+
+    private fun trade(
+        type: TrnType,
+        date: LocalDate,
+        amount: String,
+        portfolio: Portfolio
+    ) = Trn(
+        trnType = type,
+        asset = asset,
+        quantity = BigDecimal.TEN,
+        tradeDate = date,
+        tradeAmount = BigDecimal(amount),
+        tradePortfolioRate = BigDecimal("1.40"),
+        tradeBaseRate = BigDecimal("1.70"),
+        portfolio = portfolio
+    )
+
+    @Test
+    fun `should not take a purchase for an opening balance when another portfolio sold the same day`() {
+        val seller = Portfolio("SELLER", currency = USD, base = USD)
+        val buyer = Portfolio("BUYER", currency = USD, base = USD)
+        val swapped = bought.plusYears(1)
+
+        val position =
+            together(
+                seller,
+                listOf(
+                    trade(TrnType.BUY, bought, "1000", seller),
+                    trade(TrnType.SELL, swapped, "1500", seller)
+                ),
+                listOf(trade(TrnType.BUY, swapped, "1500", buyer))
+            )
+        assertThat(
+            position.periodicCashFlows
+                .netByDay()
+                .values
+                .sumOf { it }
+        ).isEqualByComparingTo("-1000")
+    }
+
+    @Test
+    fun `should give views in one currency the same cost as their shared cash flows`() {
+        val context = Portfolio("CONTEXT", currency = NZD, base = NZD)
+        val other = Portfolio("OTHER", currency = SGD, base = Currency("GBP"))
+
+        val position = together(context, emptyList(), listOf(trade(TrnType.BUY, bought, "1000", other)))
+
+        // SGD 1,400 at 1.30, or USD 1,000 at 1.82. The GBP view, converted at its own rate, would come to another cost.
+        listOf(Position.In.PORTFOLIO, Position.In.BASE).forEach { view ->
+            assertThat(position.getMoneyValues(view).costBasis).describedAs("$view").isEqualByComparingTo("1820")
+            assertThat(position.cashFlowsIn(view).cashFlows).containsExactly(CashFlow(-1820.0, bought))
+        }
+    }
 }

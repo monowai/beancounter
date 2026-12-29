@@ -1,16 +1,14 @@
 package com.beancounter.agent.statement
 
 /**
- * A statement page's text with what identifies the card holder taken out, before any model
- * sees it. A card or account number is masked to its last four digits, which is all the reader
- * keeps of it; an email address and an identity card number go; and a page keeps only the lines
- * a read needs: those that print a date, an amount, a masked number, a statement heading or the
- * currency over a column. The
- * name and address block prints none of these, so it is never sent; a number in an address that
- * reads like a date (10/12) keeps its line only when the line is nothing but a date. Off a line
- * that is not a transaction go a name after a title (MR, MS…), as a two-column layout can put it
- * beside a heading, the words printed before a masked number, as a card's embossed name is, and
- * an address.
+ * A statement page's text with what identifies the card holder taken out, before any model sees it.
+ * A card or account number is masked to its last four digits; an email address and an identity card
+ * number go; and a page keeps only the lines a read needs: those that print a date, an amount, a
+ * masked number, a statement heading or the currency over a column. The name and address block
+ * prints none of these, so it is never sent; a number in an address that reads like a date (10/12)
+ * keeps its line only when the line is nothing but a date. Off a line that is not a transaction go
+ * a name after a title (MR, MS…), as a two-column layout can put it beside a heading, the words
+ * printed before a masked number, as a card's embossed name is, and an address.
  * A bank prints the payee under the transaction, so a [StatementKind.BANK] page also keeps up to
  * [CONTINUED] lines after one, without a titled name, a policy number, a payment reference or a
  * street numbered with a slash. They end at a heading, a balance or a line known as an address, so
@@ -29,17 +27,10 @@ object StatementScrubber {
         Regex("""(?m)^\s*(\d{1,2}[ /.-](\p{L}{3}|\d{1,2})|\d{4}-\d{2}-\d{2})\b.*$CENTS""")
 
     internal const val MASK = "XXXX"
-    internal const val LAST_FOUR = 4
 
     /** How many lines a bank prints under a transaction. */
     private const val CONTINUED = 3
 
-    /** Fewer digits or masks than this is not a card or account number. */
-    private const val NUMBER_LENGTH = 9
-
-    /** Groups of three or more digits or masks, joined by a space or dash, optionally ending in a short check group. */
-    private val NUMBER =
-        Regex("""(?<![\p{L}\d.,/-])[\dXx*•]{3,}(?:[ -][\dXx*•]{3,})*(?:-\d{1,2})?(?![\p{L}\d]|[.,/-]\d)""")
     private val EMAIL = Regex("""[\w.+-]+@[\w-]+(?:\.[\w-]+)+""")
 
     /** A Singapore NRIC or FIN, printed whole or with its digits masked. */
@@ -63,12 +54,12 @@ object StatementScrubber {
     private val LETTER = Regex("""\p{L}""")
     private val AMOUNT = Regex(CENTS)
     private val CARD = Regex("""\bCARD\b""", RegexOption.IGNORE_CASE)
-    private val MASKED = Regex("""$MASK\d{$LAST_FOUR}""")
+    private val MASKED = Regex("""$MASK\d{${AccountNumbers.LAST_FOUR}}""")
 
     /** Words of letters alone printed just before a masked number, other than a month: a card's embossed name. */
     private val BEFORE_MASKED =
         Regex(
-            """(?<![\p{L}\d'.-])(?:(?!(?:$MONTH)\b)[\p{L}'.-]+\s+)+(?=$MASK\d{$LAST_FOUR})""",
+            """(?<![\p{L}\d'.-])(?:(?!(?:$MONTH)\b)[\p{L}'.-]+\s+)+(?=$MASK\d{${AccountNumbers.LAST_FOUR}})""",
             RegexOption.IGNORE_CASE
         )
     private val HEADING = Regex("""\b(?:STATEMENT|DUE|TOTAL|BANK|CURRENCY|AMOUNT)\b""", RegexOption.IGNORE_CASE)
@@ -149,8 +140,7 @@ object StatementScrubber {
     }
 
     /** [text] with each card or account number masked to its last four, each email and identity number gone. */
-    fun numbersMasked(text: String): String =
-        NUMBER.replace(text.replace(IDENTITY, "")) { maskedNumber(it.value) }.replace(EMAIL, "")
+    fun numbersMasked(text: String): String = AccountNumbers.masked(text.replace(IDENTITY, "")).replace(EMAIL, "")
 
     fun printsAmount(line: String): Boolean = AMOUNT.containsMatchIn(line)
 
@@ -181,15 +171,6 @@ object StatementScrubber {
             }
         return patterns.fold(line) { left, pattern -> left.replace(pattern, "") }.trim()
     }
-
-    private fun maskedNumber(number: String): String {
-        if (number.count { it != ' ' && it != '-' } < NUMBER_LENGTH) return number
-        return MASK + lastFour(number).orEmpty()
-    }
-
-    /** The last four digits of a card or account number however it is printed, or null with fewer. */
-    fun lastFour(number: String): String? =
-        number.filter(Char::isDigit).takeIf { it.length >= LAST_FOUR }?.takeLast(LAST_FOUR)
 
     private fun isNeeded(line: String) = NEEDED.any { it.containsMatchIn(line) } || isNumericDate(line)
 

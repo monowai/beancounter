@@ -9,25 +9,32 @@ import com.beancounter.common.contracts.BulkClassificationResponse
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.LeftOut
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.BcJson
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.US
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
+import com.beancounter.position.irr.VALUED_ON
+import com.beancounter.position.irr.valued
 import com.beancounter.position.utils.ConcurrencyProbe
 import com.beancounter.position.utils.TestHelpers
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -420,6 +427,59 @@ class PositionValuationServiceTest {
     }
 
     @Test
+    fun `BALANCE-established position anchors IRR opening investment to cost basis`() {
+        val opened = VALUED_ON.minusDays(430)
+        val added = VALUED_ON.minusDays(400)
+
+        val held =
+            pension(
+                entry(TrnType.BALANCE, "88000", opened),
+                entry(TrnType.ADD, "2312.5", added)
+            )
+
+        assertThat(held.getMoneyValues(Position.In.TRADE).costBasis).isEqualByComparingTo("90312.5")
+        assertThat(held.periodicCashFlows.cashFlows).containsExactly(
+            CashFlow(-88000.0, opened),
+            CashFlow(-2312.5, added),
+            CashFlow(90312.5, VALUED_ON)
+        )
+        assertThat(held.getMoneyValues(Position.In.TRADE).irr?.toDouble()).isCloseTo(0.0, within(IRR_TOLERANCE))
+    }
+
+    @Test
+    fun `should not know the return of a pension stated higher with nothing recorded as paid in`() {
+        val held =
+            pension(
+                entry(TrnType.BALANCE, "88000", VALUED_ON.minusDays(430)),
+                entry(TrnType.BALANCE, "90312.5", VALUED_ON.minusDays(400))
+            )
+
+        val values = held.getMoneyValues(Position.In.TRADE)
+        assertThat(values.marketValue).isEqualByComparingTo("90312.5")
+        assertThat(listOf(values.irr, values.lifetimeIrr, values.roi, values.totalGain)).containsOnlyNulls()
+    }
+
+    private val pension =
+        Asset("PENSION", id = "PENSION", market = Market("PRIVATE", currencyId = "USD"), category = "POLICY")
+
+    private fun pension(vararg entries: Trn): Position =
+        valued(portfolio, entries.toList(), mapOf(pension to "1")).getOrThrow(pension)
+
+    private fun entry(
+        type: TrnType,
+        amount: String,
+        date: LocalDate
+    ) = Trn(
+        trnType = type,
+        asset = pension,
+        quantity = BigDecimal(amount),
+        tradeDate = date,
+        tradeAmount = BigDecimal(amount),
+        tradeCurrency = portfolio.currency,
+        portfolio = portfolio
+    )
+
+    @Test
     fun `should use IRR calculator for positions held longer than minHoldingDays`() {
         // Given - position opened 400 days ago (more than 365 day threshold)
         whenever(tokenService.bearerToken).thenReturn("Token Value")
@@ -616,5 +676,9 @@ class PositionValuationServiceTest {
         // recordReturns should be called for gains calculation (3 times: trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
             .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.55")))
+    }
+
+    private companion object {
+        const val IRR_TOLERANCE = 0.0001
     }
 }

@@ -531,6 +531,41 @@ interface TrnRepository :
         @Param("callerIdPrefix") callerIdPrefix: String
     ): Boolean
 
+    /**
+     * Whether the balance of the account [cashAssetId] in [portfolioId] was set from [from] on and
+     * before [before]. It is what its day closed on, so one set on [from] counts.
+     */
+    @Query(
+        "select count(t) > 0 from Trn t " +
+            "where t.portfolio.id = :portfolioId and t.asset.id = :cashAssetId " +
+            "and t.trnType = com.beancounter.common.model.TrnType.BALANCE " +
+            "and t.status = com.beancounter.common.model.TrnStatus.SETTLED " +
+            "and t.tradeDate >= :from and t.tradeDate < :before"
+    )
+    fun isBalanceSet(
+        @Param("portfolioId") portfolioId: String,
+        @Param("cashAssetId") cashAssetId: String,
+        @Param("from") from: LocalDate,
+        @Param("before") before: LocalDate
+    ): Boolean
+
+    /**
+     * The trades dated on or before [day] that settle after it, with a cash leg on the account
+     * [cashAssetId] in [portfolioId].
+     */
+    @Query(
+        "select t from Trn t where t.tradeDate <= :day and t.id in (" +
+            "select leg.settlesTrnId from Trn leg " +
+            "where leg.portfolio.id = :portfolioId and leg.asset.id = :cashAssetId " +
+            "and leg.callerRef.provider = '" + CallerRef.AUTO_SETTLE + "' " +
+            "and leg.settleDate > :day)"
+    )
+    fun findTradesSettlingAcross(
+        @Param("portfolioId") portfolioId: String,
+        @Param("cashAssetId") cashAssetId: String,
+        @Param("day") day: LocalDate
+    ): List<Trn>
+
     /** The cash legs that settle the trade [settlesTrnId]. */
     fun findBySettlesTrnId(settlesTrnId: String): List<Trn>
 

@@ -4,22 +4,22 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.SystemUser
 import org.springframework.stereotype.Component
 
-/** Finds the portfolio that funds another's trades, for as long as that one's owner may use it. */
+/** Finds the portfolio that funds another's trades. Both have the same owner; a share does not count. */
 @Component
 class FundingPortfolios(
     private val portfolioRepository: PortfolioRepository,
     private val accessControl: PortfolioAccessControl
 ) {
     /**
-     * The portfolio [id] when [owner] may write to it: their own, or shared in full with them. Null
-     * otherwise, and when it is not there. Needs no caller, so stream consumers can ask it.
+     * The portfolio [id] when it is [owner]'s. Null otherwise, and when it is not there. Needs no
+     * caller, so stream consumers can ask it.
      */
     fun find(
         id: String,
         owner: SystemUser
-    ): Portfolio? = portfolioRepository.findById(id).orElse(null)?.takeIf { accessControl.isWritable(owner, it) }
+    ): Portfolio? = portfolioRepository.findById(id).orElse(null)?.takeIf { it.owner.id == owner.id }
 
-    /** Whether the caller may have [id] fund a portfolio of [owner]: both must be able to write to it. */
+    /** Whether the caller may have [id] fund a portfolio of [owner]: it is [owner]'s, and they may write to it. */
     fun mayUse(
         id: String,
         owner: SystemUser

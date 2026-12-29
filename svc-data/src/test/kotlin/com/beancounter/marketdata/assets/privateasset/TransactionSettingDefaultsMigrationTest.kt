@@ -27,7 +27,7 @@ class TransactionSettingDefaultsMigrationTest {
         )
         jdbcTemplate.update("INSERT INTO private_asset_config VALUES ('stored', 15, TRUE)")
 
-        ClassPathResource("db/migration/V71__private_asset_transaction_setting_defaults.sql")
+        ClassPathResource("db/migration/V73__private_asset_transaction_setting_defaults.sql")
             .inputStream
             .bufferedReader(StandardCharsets.UTF_8)
             .useLines { lines -> lines.filterNot { it.startsWith("--") }.joinToString("\n") }

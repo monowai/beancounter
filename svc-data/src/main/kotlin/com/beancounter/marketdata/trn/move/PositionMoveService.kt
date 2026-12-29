@@ -13,6 +13,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.portfolio.WritablePortfolios
+import com.beancounter.marketdata.trn.CashTrnServices
 import com.beancounter.marketdata.trn.TrnChangeEffects
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
@@ -49,6 +50,11 @@ class PositionMoveService(
             throw NotFoundException(
                 "No transactions found for asset ${request.assetId} in portfolio ${sourcePortfolio.code}"
             )
+        }
+
+        // A private cash account pays only for trades of its owner.
+        transactions.mapNotNull { it.cashAsset }.forEach {
+            CashTrnServices.requireOwned(it, targetPortfolio.owner.id)
         }
 
         // Their cash legs stay where they are, each still linked to its trade.

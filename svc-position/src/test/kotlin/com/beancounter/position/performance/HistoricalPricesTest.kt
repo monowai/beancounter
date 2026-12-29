@@ -64,6 +64,23 @@ class HistoricalPricesTest {
     }
 
     @Test
+    fun `should put a PRIVATE asset's latest price on the share basis of a date before its split`() {
+        val fund = Asset(code = "FUND", id = "FUND-id", name = "Fund", market = Market("PRIVATE", USD.code))
+        val priced = valuationDate.plusMonths(2)
+        val prices =
+            HistoricalPrices(
+                pricesOf(MarketData(fund, priced, close = BigDecimal("50")))
+                    .copy(splitFactors = mapOf(valuationDate.toString() to mapOf(fund.id to BigDecimal.TEN))),
+                emptyMap(),
+                TwrBoundary()
+            )
+        val holding = position(fund, averageCost = "20")
+
+        assertThat(prices.on(valuationDate).unitValue(holding, USD)).isEqualByComparingTo("500")
+        assertThat(prices.on(priced).unitValue(holding, USD)).isEqualByComparingTo("50")
+    }
+
+    @Test
     fun `should not know the value without a rate on the date, whatever another day's was`() {
         val prices = sgdPrices(valuationDate.minusDays(1) to "0.70", valuationDate.plusDays(1) to "0.80")
 

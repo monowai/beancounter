@@ -21,7 +21,7 @@ class AutoSettleLegMigrationTest {
     private val settled = LocalDate.of(2026, 3, 10)
 
     private val statements: List<String> by lazy {
-        val resource = ClassPathResource("db/migration/V70__auto_settle_legs_of_one_trade.sql")
+        val resource = ClassPathResource("db/migration/V71__auto_settle_legs_of_one_trade.sql")
         assertThat(resource.exists()).isTrue()
         resource.inputStream
             .bufferedReader(StandardCharsets.UTF_8)
@@ -47,6 +47,7 @@ class AutoSettleLegMigrationTest {
             "CREATE TABLE trn (id VARCHAR(255) PRIMARY KEY, trn_type VARCHAR(255), provider VARCHAR(255), " +
                 "batch VARCHAR(255), caller_id VARCHAR(255), portfolio_id VARCHAR(255), " +
                 "trade_date DATE, settle_date DATE, asset_id VARCHAR(255), trade_amount DECIMAL(19, 4), " +
+                "status VARCHAR(255) DEFAULT 'SETTLED', " +
                 "CONSTRAINT uk_trn_caller UNIQUE (provider, batch, caller_id))"
         )
         db.execute(
@@ -287,5 +288,62 @@ class AutoSettleLegMigrationTest {
 
         assertThat(db.rows()).isEqualTo(before)
         assertThat(db.links()).isEqualTo(mapOf("buy-own" to "buy", "buy-cash" to "buy"))
+    }
+
+    private fun JdbcTemplate.balance(
+        portfolio: String,
+        date: LocalDate
+    ) = insert("balance-$portfolio-$date", "BC", "balances", "$portfolio-$date", portfolio, date, null, "BALANCE")
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should keep the settle date when the funding balance was set before it`(mode: String) {
+        listOf(traded, settled.minusDays(1)).forEach { set ->
+            val db = database(mode)
+            db.trade("buy", "c1")
+            db.pair("buy", "c1")
+            db.balance("ann-cash", set)
+
+            db.migrateTwice()
+
+            assertThat(db.rows().filterKeys { it in setOf("buy-own", "buy-cash") }.values)
+                .hasSize(2)
+                .containsOnly(settled to settled)
+            assertThat(db.links()).hasSize(2)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should move to the trade date when a balance was set outside those days or not settled`(mode: String) {
+        val db = database(mode)
+        db.trade("buy", "c1")
+        db.pair("buy", "c1")
+        db.balance("ann-cash", traded.minusDays(1))
+        db.balance("ann-cash", settled)
+        db.balance("bob-cash", traded)
+        db.balance("ann-cash", traded)
+        db.update("UPDATE trn SET status = 'PROPOSED' WHERE id = ?", "balance-ann-cash-$traded")
+
+        db.migrateTwice()
+
+        assertThat(db.rows().filterKeys { it in setOf("buy-own", "buy-cash") }.values)
+            .hasSize(2)
+            .containsOnly(traded to settled)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should move the trade's own leg when its portfolio's balance was set between too`(mode: String) {
+        val db = database(mode)
+        db.trade("buy", "c1")
+        db.pair("buy", "c1")
+        db.balance("ann-cash", traded)
+        db.balance("ann", traded)
+
+        db.migrateTwice()
+
+        assertThat(db.rows().getValue("buy-own")).isEqualTo(traded to settled)
+        assertThat(db.rows().getValue("buy-cash")).isEqualTo(settled to settled)
     }
 }

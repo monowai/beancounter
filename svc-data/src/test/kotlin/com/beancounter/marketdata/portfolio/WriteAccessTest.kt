@@ -151,12 +151,13 @@ class WriteAccessTest {
 
     private fun share(
         with: Holder,
-        level: ShareAccessLevel
+        level: ShareAccessLevel,
+        portfolio: Portfolio = shared
     ) = portfolioShareRepository.save(
         PortfolioShare(
-            portfolio = shared,
+            portfolio = portfolio,
             sharedWith = with.own.owner,
-            createdBy = shared.owner,
+            createdBy = portfolio.owner,
             accessLevel = level,
             status = ShareStatus.ACTIVE
         )
@@ -338,6 +339,7 @@ class WriteAccessTest {
             "describes the caller's own assets, and changes no transaction in them, whoever holds them" to
                 setOf(
                     "PATCH /assets/me/{assetId}",
+                    "PUT /assets/{assetId}/account-number",
                     "POST /assets/config/{assetId}",
                     "DELETE /assets/config/{assetId}",
                     "POST /assets/valuations/confirm",
@@ -483,6 +485,9 @@ class WriteAccessTest {
         val adviser = Holder()
         share(adviser, ShareAccessLevel.FULL)
         val ids = mapOf("trnIds" to listOf(proposed))
+        // The cash account is the owner's, so its trades move only to a portfolio of the owner.
+        val second = owner.portfolio()
+        share(adviser, ShareAccessLevel.FULL, second)
         val changes =
             listOf(
                 Triple("PATCH", "/portfolios/${shared.id}", PortfolioInput(shared.code, "Changed")),
@@ -493,7 +498,7 @@ class WriteAccessTest {
                 Triple("PATCH", "/trns/$settled/status", mapOf("status" to "PROPOSED")),
                 Triple("POST", "/cash/transfer", transfer(shared, shared)),
                 Triple("DELETE", "/trns/$proposed", null),
-                Triple("POST", "/trns/move", PositionMoveRequest(shared.id, adviser.own.id, cash.id)),
+                Triple("POST", "/trns/move", PositionMoveRequest(shared.id, second.id, cash.id)),
                 Triple("DELETE", "$trns/${shared.id}", null)
             )
 

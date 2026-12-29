@@ -15,8 +15,6 @@ import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Portfolio
-import com.beancounter.common.model.PortfolioShare
-import com.beancounter.common.model.ShareStatus
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
@@ -31,8 +29,6 @@ import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.cash.AutoSettleBackfill
 import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.fx.FxRateService
-import com.beancounter.marketdata.portfolio.PortfolioRepository
-import com.beancounter.marketdata.portfolio.PortfolioShareRepository
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.settlement.TrnSettlementService
 import com.beancounter.marketdata.utils.BcMvcHelper
@@ -40,6 +36,8 @@ import com.beancounter.marketdata.utils.TRNS_ROOT
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.springframework.beans.factory.annotation.Autowired
@@ -92,12 +90,6 @@ class CashLegsOfOneTradeTest {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
-
-    @Autowired
-    private lateinit var portfolioRepository: PortfolioRepository
-
-    @Autowired
-    private lateinit var portfolioShareRepository: PortfolioShareRepository
 
     @Autowired
     private lateinit var trnSettlementService: TrnSettlementService
@@ -330,17 +322,11 @@ class CashLegsOfOneTradeTest {
         trnRepository.deleteById(gone.id)
     }
 
-    /** Ann's trades are paid for from bob's funding portfolio, which is shared with her. */
-    private fun bobFundsAnn() {
-        portfolioShareRepository.save(
-            PortfolioShare(
-                portfolio = bob.funding,
-                sharedWith = ann.invest.owner,
-                createdBy = bob.funding.owner,
-                status = ShareStatus.ACTIVE
-            )
+    /** The funding half of ann's pair of [amount] is in bob's portfolio, as an older version could post it. */
+    private fun bobHasHalf(amount: String) {
+        trnRepository.save(
+            ann.legs(amount).single { it.portfolio.id == ann.funding.id }.apply { portfolio = bob.funding }
         )
-        portfolioRepository.save(ann.invest.copy(cashPortfolioId = bob.funding.id))
     }
 
     @Test
@@ -368,34 +354,14 @@ class CashLegsOfOneTradeTest {
         assertPair(bob, "500")
     }
 
-    @Test
-    fun `should replace an older pair with a half in another owner's funding portfolio`() {
-        bobFundsAnn()
-        val trade = ann.buy("100", "ann-file")
-        unlink(ann.legs("100") + bob.legs("100"))
-
-        ann.edit(trade, "120")
-
-        assertThat(ann.legs("100") + bob.legs("100")).isEmpty()
-        assertThat(
-            ann
-                .legs("120")
-                .single()
-                .portfolio.id
-        ).isEqualTo(ann.invest.id)
-        assertThat(
-            bob
-                .legs("120")
-                .single()
-                .portfolio.id
-        ).isEqualTo(bob.funding.id)
-    }
-
-    @Test
-    fun `should change no cash and say so when half a pair stands beside another owner's older cash legs`() {
-        bobLeavesLegs()
-        bobFundsAnn()
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `should change no cash and say so when half an older pair is in another owner's portfolio`(
+        besideTheirOwn: Boolean
+    ) {
+        if (besideTheirOwn) bobLeavesLegs()
         val trade = ann.buy("100", "ann-file", TrnStatus.PROPOSED)
+        bobHasHalf("100")
         unlink(ann.legs("100") + bob.legs("100"))
 
         trnSettlementService.settle(trade.portfolio, trade)
@@ -406,7 +372,7 @@ class CashLegsOfOneTradeTest {
             TrnStatus.PROPOSED
         )
         assertThat(ann.legs("120") + bob.legs("120")).isEmpty()
-        assertPair(bob, "500")
+        if (besideTheirOwn) assertPair(bob, "500")
     }
 
     /** Two trades with the same caller id of which only the second has cash legs, as an older save left them. */

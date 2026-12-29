@@ -118,7 +118,7 @@ class BookingEngine {
             on { findById(any()) } doAnswer { Optional.ofNullable(books.portfolios[it.getArgument<String>(0)]) }
         }
     private val fundingPortfolios = FundingPortfolios(portfolioRepository, accessControl)
-    private val tradeCashLegs = TradeCashLegs(database.trns, fundingPortfolios)
+    private val tradeCashLegs = TradeCashLegs(database.trns)
     private val postProcessor =
         TrnPostProcessor(
             TrnMigrator(),

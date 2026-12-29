@@ -43,10 +43,14 @@ enum class StatementKind {
  * memory for one read and never stored.
  *
  * @property csv a card's transactions before its statement, which has no pages
+ * @property printedNumbers the card and account numbers a PDF's text prints whole; null for a scan or an image, which
+ * has no text. The model is sent them masked; they are kept here so that a bank account can be given its own. Unmasked:
+ * never log them or send them on
  */
 class StatementDocument(
     val pages: List<StatementPage>,
-    val csv: UnbilledCsv? = null
+    val csv: UnbilledCsv? = null,
+    val printedNumbers: List<String>? = null
 ) {
     init {
         require(csv == null || pages.isEmpty()) { "A CSV has no pages" }
@@ -109,7 +113,10 @@ class StatementDocument(
                     }
                     val texts = texts(document)
                     if (texts.sumOf { it.count(Char::isLetterOrDigit) } >= MIN_TEXT) {
-                        StatementDocument(scrubbed(read(texts), kind).map(StatementPage::Text))
+                        StatementDocument(
+                            pages = scrubbed(read(texts), kind).map(StatementPage::Text),
+                            printedNumbers = texts.flatMap(AccountNumbers::whole)
+                        )
                     } else {
                         consented(consent)
                         StatementDocument(rendered(document))

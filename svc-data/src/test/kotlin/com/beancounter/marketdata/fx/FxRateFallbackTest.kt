@@ -1,7 +1,6 @@
 package com.beancounter.marketdata.fx
 
 import com.beancounter.common.contracts.FxRequest
-import com.beancounter.common.exception.SystemException
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Market
@@ -16,9 +15,10 @@ import com.beancounter.marketdata.fx.fxrates.FxProviderService
 import com.beancounter.marketdata.markets.MarketService
 import com.beancounter.marketdata.persistence.ConflictTolerantWriter
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import java.math.BigDecimal
@@ -112,23 +112,52 @@ class FxRateFallbackTest {
         assertThat(nzdUsd!!.rate).isGreaterThan(BigDecimal.ZERO)
     }
 
+    @ParameterizedTest
+    @CsvSource("10, true", "11, false")
+    fun `should have no rate from more than ten days before the day asked for`(
+        daysOld: Long,
+        isKnown: Boolean
+    ) {
+        val stored = fridayRates.map { it.copy(date = mondayDate.minusDays(daysOld)) }
+        `when`(fxProviderService.getDefaultProviderId()).thenReturn("FRANKFURTER")
+        `when`(fxRateRepository.findMostRecentBefore(mondayDate)).thenReturn(stored)
+        `when`(fxRateRepository.findBaseRate(USD)).thenReturn(baseRate)
+        val fromCache = answer()
+        // A provider can answer with an old rate as well.
+        `when`(fxRateRepository.findMostRecentBefore(mondayDate)).thenReturn(emptyList())
+        `when`(fxProviderService.getRates(mondayString, null)).thenReturn(stored)
+
+        assertThat(listOf(fromCache, answer()).map { it.containsKey(nzdUsd) }).containsOnly(isKnown)
+    }
+
     @Test
-    fun `should throw when no cached rates exist and providers fail`() {
+    fun `should leave a pair out, and answer the others, when it has no rate`() {
+        `when`(currencyService.getCode("AUD")).thenReturn(AUD)
+        `when`(fxProviderService.getDefaultProviderId()).thenReturn("FRANKFURTER")
+        `when`(fxRateRepository.findBaseRate(USD)).thenReturn(baseRate)
+        `when`(fxProviderService.getRates(mondayString, null))
+            .thenReturn(listOf(fridayRates[0].copy(date = LocalDate.of(2020, 1, 2)), fridayRates[1]))
+
+        assertThat(answer(nzdUsd, IsoCurrencyPair("AUD", "USD"))).containsOnlyKeys(nzdUsd)
+    }
+
+    private val nzdUsd = IsoCurrencyPair("NZD", "USD")
+    private val baseRate = FxRate(from = USD, to = USD, rate = BigDecimal.ONE, date = LocalDate.of(1900, 1, 1))
+
+    private fun answer(vararg pairs: IsoCurrencyPair = arrayOf(nzdUsd)) =
+        fxRateService.getRates(FxRequest(mondayString, mutableSetOf(*pairs)), "test-token").data.rates
+
+    @Test
+    fun `should have no rate when no cached rates exist and providers fail`() {
         `when`(fxRateRepository.findByDateRange(mondayDate)).thenReturn(emptyList())
         `when`(fxProviderService.getRates(mondayString, null)).thenReturn(emptyList())
         `when`(fxProviderService.getDefaultProviderId()).thenReturn("FRANKFURTER")
         // No cached rates at all
         `when`(fxRateRepository.findMostRecentBefore(mondayDate)).thenReturn(emptyList())
 
-        val request =
-            FxRequest(
-                rateDate = mondayString,
-                pairs = mutableSetOf(IsoCurrencyPair("NZD", "USD"))
-            )
+        `when`(fxRateRepository.findBaseRate(USD)).thenReturn(baseRate)
 
-        assertThatThrownBy { fxRateService.getRates(request, "test-token") }
-            .isInstanceOf(SystemException::class.java)
-            .hasMessageContaining("No rates found")
+        assertThat(answer()).isEmpty()
     }
 
     @Test

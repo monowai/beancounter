@@ -22,8 +22,8 @@ internal class MarketRates(
     private val log = LoggerFactory.getLogger(MarketRates::class.java)
 
     /**
-     * The rate of each of [needed], stored ones in one read. A day that has none stored, or none from
-     * around it, is read on its own, which has bc-data fetch and keep it.
+     * The rate of each of [needed], stored ones in one read. A day that has none is read on its own,
+     * which has bc-data fetch and keep it. bc-data says which rate is still that of a day, for either read.
      */
     fun of(needed: Set<DayPair>): Map<DayPair, BigDecimal> {
         if (needed.isEmpty()) return emptyMap()
@@ -52,7 +52,6 @@ internal class MarketRates(
                 found[day.first.toString()]
                     ?.rates
                     ?.get(day.second)
-                    ?.takeIf { it.date >= day.first.minusDays(CLOSED_DAYS) }
                     ?.let { day to it.rate }
             }.toMap()
     }
@@ -76,10 +75,5 @@ internal class MarketRates(
     ): Map<IsoCurrencyPair, FxRate> {
         log.warn("No rates for {} on {}: the amounts that need them are unknown", pairs, date, cause)
         return emptyMap()
-    }
-
-    private companion object {
-        /** The longest that markets stay closed: an older rate is not the day's. */
-        const val CLOSED_DAYS = 10L
     }
 }

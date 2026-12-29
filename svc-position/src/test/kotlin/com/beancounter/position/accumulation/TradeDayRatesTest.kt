@@ -52,7 +52,7 @@ class TradeDayRatesTest {
     private fun rate(
         rate: String,
         date: LocalDate
-    ) = mapOf(usdToSgd to FxRate(USD, SGD, BigDecimal(rate), date))
+    ) = mapOf(usdToSgd to FxRate(USD, SGD, BigDecimal(rate), traded, rateDate = date))
 
     private fun stored(from: LocalDate) =
         whenever(fxService.getBulkRates(any(), any()))
@@ -75,9 +75,7 @@ class TradeDayRatesTest {
     }
 
     @Test
-    fun `should ask for the day's rate when the stored one is of long before`() {
-        stored(from = traded.minusMonths(2))
-
+    fun `should ask for the day's rate when none is stored`() {
         assertThat(inSgd().tradePortfolioRate).isEqualByComparingTo("1.35")
         verify(fxService).getRates(argThat<FxRequest> { rateDate == "$traded" }, any())
     }

@@ -249,4 +249,24 @@ class BulkFxRateServiceTest {
             assertThat(rateDate).isEqualTo(friday)
         }
     }
+
+    @Test
+    fun `should judge the age of a rate by each day asked for`() {
+        val stored = LocalDate.of(2026, 1, 6)
+        `when`(fxRateRepository.findByDateBetween(stored.minusDays(10), LocalDate.of(2026, 5, 1)))
+            .thenReturn(listOf(usdRate(GBP, "0.5", stored)))
+        stubBaseRate()
+
+        val result =
+            fxRateService.getBulkRates(
+                BulkFxRequest(
+                    startDate = "2026-01-06",
+                    endDate = "2026-05-01",
+                    dates = listOf("2026-01-06", "2026-01-16", "2026-01-17", "2026-05-01"),
+                    pairs = setOf(IsoCurrencyPair("GBP", "USD"))
+                )
+            )
+
+        assertThat(result.data).containsOnlyKeys("2026-01-06", "2026-01-16")
+    }
 }

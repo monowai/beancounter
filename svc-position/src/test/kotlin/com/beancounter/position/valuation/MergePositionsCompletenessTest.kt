@@ -42,6 +42,7 @@ class MergePositionsCompletenessTest {
             "isChangeLeftOut", // likewise
             "restatedOnDay", // derived by the valuation that follows, from deals
             "soldOutSpans", // read by adoptDates to find when the holdings together opened
+            "isHeld", // read off quantityValues and portfolioBreakdown
             "asset", // aggregate identity — positions are keyed by it
             "portfolioBreakdown" // derived AFTER merge by applyPortfolioBreakdown
         )

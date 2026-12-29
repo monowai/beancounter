@@ -85,7 +85,7 @@ data class PriceRequest(
             val day = DateUtils().getFormattedDate(date)
             val toPrice =
                 positions.positions.values
-                    .filter { includeZeroQuantity || it.quantityValues.hasPosition() || it.isDealtBy(day) }
+                    .filter { includeZeroQuantity || it.isHeld || it.isDealtBy(day) }
             return PriceRequest(date, toPrice.map { parse(it.asset) }, currentMode, splits = splitsOf(toPrice))
         }
 

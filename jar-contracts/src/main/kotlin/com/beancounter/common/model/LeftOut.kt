@@ -55,9 +55,19 @@ data class LeftOut(
     companion object {
         /** [position], which has no value in some view. Its own currency needs no rate, so it then has no price. */
         fun of(position: Position): LeftOut {
-            val own = position.moneyValues[Position.In.TRADE]?.marketValue
-            return of(position.asset, if (own != null) Reason.NO_RATE else Reason.NO_PRICE)
-                .copy(debt = (own ?: position.quantityValues.getTotal()).signum() < 0)
+            val values = position.moneyValues[Position.In.TRADE]
+            val own = values?.marketValue
+            // Without a price what cancels out is still worth nothing.
+            return of(
+                position.asset,
+                if (own != null &&
+                    values.priceData.close != null
+                ) {
+                    Reason.NO_RATE
+                } else {
+                    Reason.NO_PRICE
+                }
+            ).copy(debt = (own ?: position.quantityValues.getTotal()).signum() < 0)
         }
 
         /** [position], whose change on the day is not known. A balance stated again hides what was paid in too. */

@@ -36,7 +36,7 @@ import java.time.LocalDate
 private fun Positions.totalsFor(key: Position.In): Totals = requireNotNull(totals[key]) { "Missing totals for $key" }
 
 private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> =
-    withoutPrice(prices).filter { it.quantityValues.hasPosition() }.map { it.asset }
+    withoutPrice(prices).filter { it.isHeld }.map { it.asset }
 
 private fun Positions.soldOutWithoutPrice(prices: PriceResponse): List<Position> =
     withoutPrice(prices).filterNot { it.quantityValues.hasPosition() }
@@ -48,13 +48,17 @@ private fun Positions.withoutPrice(prices: PriceResponse): List<Position> {
 
 /** What needs the price of one of [assets] is not known: an earlier or empty value never stands in for it. */
 private fun Positions.forgetValues(assets: List<Asset>) {
-    val cashUtils = CashUtils()
     assets.map(::getOrCreate).forEach { position ->
-        position.moneyValues.values.forEach { values ->
-            values.priceData = PriceData.unknown()
-            values.marketValue = null
-            if (!cashUtils.isCash(position.asset)) values.gainOnDay = null
-        }
+        position.moneyValues.values.forEach { it.priceData = PriceData.unknown() }
+        if (position.quantityValues.hasPosition()) position.forgetValue()
+    }
+}
+
+private fun Position.forgetValue() {
+    val isCash = CashUtils().isCash(asset)
+    moneyValues.values.forEach { values ->
+        values.marketValue = null
+        if (!isCash) values.gainOnDay = null
     }
 }
 

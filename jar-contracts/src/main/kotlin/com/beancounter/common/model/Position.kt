@@ -60,6 +60,11 @@ class Position(
      */
     var portfolioBreakdown: List<PortfolioBreakdown> = emptyList()
 
+    /** Whether it is held at all: by one of its portfolios, though between them it can cancel out. */
+    @get:JsonIgnore
+    val isHeld: Boolean
+        get() = quantityValues.hasPosition() || portfolioBreakdown.isNotEmpty()
+
     /** The holding's cash flows in its trade currency. */
     @get:JsonIgnore
     val periodicCashFlows: PeriodicCashFlows

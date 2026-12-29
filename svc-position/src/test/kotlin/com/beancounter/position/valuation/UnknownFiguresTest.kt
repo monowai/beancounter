@@ -327,6 +327,27 @@ class UnknownFiguresTest {
         assertThat(known.leftOut).isEmpty()
     }
 
+    @Test
+    fun `should know what each portfolio has of what cancels out between them, when its price is known`() {
+        val other = TestHelpers.createTestPortfolio("other")
+        val account = cash("0")
+        listOf(account to onAccount(account), holding(priced, "0", "0") to priceOfPriced).forEach { (held, price) ->
+            held.portfolioBreakdown = listOf(inPortfolio(portfolio, "-25"), inPortfolio(other, "25"))
+            val worth = price.close.multiply(BigDecimal("25"))
+
+            val known = netWorth(valued(price, holdings = listOf(held)), listOf(portfolio, other))
+            assertThat(known.totalValue).isEqualByComparingTo("0")
+            assertThat(known.portfolios.map { it.value?.toDouble() })
+                .containsExactly(-worth.toDouble(), worth.toDouble())
+
+            val unknown = netWorth(valued(holdings = listOf(held)), listOf(portfolio, other))
+            assertThat(unknown.totalValue).isEqualByComparingTo("0")
+            assertThat(unknown.portfolios.map { it.value }).containsOnlyNulls()
+            assertThat(unknown.portfolios.flatMap { it.leftOut }.map { it.reason })
+                .containsExactly(LeftOut.Reason.NO_PRICE, LeftOut.Reason.NO_PRICE)
+        }
+    }
+
     private fun inPortfolio(
         holder: Portfolio,
         units: String

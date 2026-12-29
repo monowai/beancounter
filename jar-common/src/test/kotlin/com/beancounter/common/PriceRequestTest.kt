@@ -5,6 +5,7 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.DayDeal
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
@@ -103,6 +104,19 @@ class PriceRequestTest {
             .hasSize(2)
             .extracting("code")
             .containsExactlyInAnyOrder("AAPL", "SOLD")
+    }
+
+    @Test
+    fun `should ask for the price of what several portfolios hold though it cancels out`() {
+        val positions = Positions(Portfolio("TEST"))
+        val owed = Position(AssetUtils.getTestAsset(Market("NASDAQ"), "OWED"), positions.portfolio)
+        owed.portfolioBreakdown =
+            listOf("ONE" to "-5", "TWO" to "5").map { (code, units) ->
+                PortfolioBreakdown(code, code, code, BigDecimal(units))
+            }
+        positions.add(owed)
+
+        assertThat(PriceRequest.of(DateUtils.TODAY, positions).assets.map { it.code }).containsExactly("OWED")
     }
 
     @Test

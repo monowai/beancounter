@@ -1,6 +1,8 @@
 package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
@@ -77,13 +79,13 @@ class PositionCalculationSupportTest {
         // the portfolio holds, so it is not a currency at all and cannot be a
         // denominator.
         val moneyValues = foreignHolding()
-        val baseTotals = Totals(SGD, marketValue = BigDecimal("248065.03"))
 
         // When
-        calculationSupport.assignWeights(moneyValues, baseTotals)
+        calculationSupport.assignWeights(moneyValues, totals(trade = "245867.22").apply { isMixedCurrencies = true })
 
         // Then — 4,462.53 / 248,065.03 SGD, not 3,482 USD / 245,867.22 "SGD".
-        assertThat(moneyValues.baseMoneyValues.weight)
+        assertThat(moneyValues.tradeMoneyValues.weight)
+            .isEqualTo(moneyValues.baseMoneyValues.weight)
             .isEqualByComparingTo(BigDecimal("0.017989"))
     }
 
@@ -92,27 +94,34 @@ class PositionCalculationSupportTest {
         listOf("0", "-250").forEach { total ->
             val moneyValues = foreignHolding()
 
-            calculationSupport.assignWeights(moneyValues, Totals(SGD, marketValue = BigDecimal(total)))
+            calculationSupport.assignWeights(moneyValues, totals(portfolio = total))
 
             assertThat(moneyValues.portfolioMoneyValues.weight).isNull()
         }
     }
 
     @Test
-    fun `every bucket carries the same weight because a weight is dimensionless`() {
-        // Given
-        val moneyValues = foreignHolding()
-        val baseTotals = Totals(SGD, marketValue = BigDecimal("248065.03"))
+    fun `should weigh a holding in each view by what is known in that view`() {
+        val moneyValues = foreignHolding().also { it.baseMoneyValues.marketValue = null }
 
-        // When
-        calculationSupport.assignWeights(moneyValues, baseTotals)
+        calculationSupport.assignWeights(
+            moneyValues,
+            totals(trade = "6964.00", base = null, portfolio = "17850.12")
+        )
 
-        // Then — viewing the position in USD does not change what fraction of
-        // the portfolio it is.
-        assertThat(moneyValues.tradeMoneyValues.weight)
-            .isEqualByComparingTo(moneyValues.baseMoneyValues.weight)
-        assertThat(moneyValues.portfolioMoneyValues.weight)
-            .isEqualByComparingTo(moneyValues.baseMoneyValues.weight)
+        assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo("0.5")
+        assertThat(moneyValues.portfolioMoneyValues.weight).isEqualByComparingTo("0.25")
+        assertThat(moneyValues.baseMoneyValues.weight).isNull()
+    }
+
+    private fun totals(
+        trade: String = "100",
+        base: String? = "248065.03",
+        portfolio: String = "248065.03"
+    ) = Positions().apply {
+        setTotal(Position.In.TRADE, Totals(USD, marketValue = BigDecimal(trade)))
+        setTotal(Position.In.BASE, Totals(SGD, marketValue = base?.let(::BigDecimal)))
+        setTotal(Position.In.PORTFOLIO, Totals(SGD, marketValue = BigDecimal(portfolio)))
     }
 
     @Test

@@ -226,19 +226,15 @@ class PositionValuationService(
     }
 
     private fun weightsAndGains(positions: Positions) {
-        val baseTotals = positions.totalsFor(Position.In.BASE)
         val asAtDate = dateUtils.getDate(positions.asAt)
 
         for (position in positions.positions.values) {
             val positionContext = PositionContext(position, positions, asAtDate)
-            processPositionWeightsAndGains(positionContext, baseTotals)
+            processPositionWeightsAndGains(positionContext)
         }
     }
 
-    private fun processPositionWeightsAndGains(
-        positionContext: PositionContext,
-        baseTotals: Totals
-    ) {
+    private fun processPositionWeightsAndGains(positionContext: PositionContext) {
         val tradeMoneyValues = calculationSupport.calculateTradeMoneyValues(positionContext.position)
         val baseMoneyValues =
             calculationSupport.calculateBaseMoneyValues(
@@ -252,7 +248,7 @@ class PositionValuationService(
             )
 
         val moneyValuesGroup = MoneyValuesGroup(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues)
-        calculationSupport.assignWeights(moneyValuesGroup, baseTotals)
+        calculationSupport.assignWeights(moneyValuesGroup, positionContext.positions)
 
         if (!cashUtils.isCash(positionContext.position.asset)) {
             processNonCashPosition(positionContext, moneyValuesGroup)

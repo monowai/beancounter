@@ -60,32 +60,25 @@ class PositionCalculationSupport {
     ): MoneyValues = position.getMoneyValues(Position.In.PORTFOLIO, portfolioCurrency)
 
     /**
-     * A weight is dimensionless: the fraction of the portfolio a position
-     * represents is the same number whichever currency you value it in. So it
-     * is computed once — in the base currency, the one currency every position
-     * converts to — and stamped on every bucket.
-     *
-     * Both sides of the ratio must share a currency. A trade-currency market
-     * value over the trade-currency totals is not a ratio at all: those totals
-     * sum values across every trade currency the portfolio holds, so the
-     * denominator has no currency. A foreign holding weighed that way comes out
-     * wrong by its own FX rate.
-     *
-     * Null when the total is zero or less: nothing is a share of that.
+     * The position's share, in each view, of what is known in that view. A trade total can add up several
+     * currencies: the share is then that of the base view. Null when the total is zero or less: nothing is a
+     * share of that.
      */
     fun assignWeights(
         moneyValuesGroup: MoneyValuesGroup,
-        baseTotals: Totals
+        positions: Positions
     ) {
-        val weight =
-            bothKnown(
-                moneyValuesGroup.baseMoneyValues.marketValue,
-                baseTotals.marketValue
-            ) { value, total -> total.takeIf { it.signum() > 0 }?.let { percentUtils.percent(value, it) } }
-        moneyValuesGroup.tradeMoneyValues.weight = weight
-        moneyValuesGroup.baseMoneyValues.weight = weight
-        moneyValuesGroup.portfolioMoneyValues.weight = weight
+        val (trade, base, portfolio) = moneyValuesGroup
+        base.weight = base.weightIn(positions.totals[Position.In.BASE])
+        portfolio.weight = portfolio.weightIn(positions.totals[Position.In.PORTFOLIO])
+        trade.weight =
+            if (positions.isMixedCurrencies) base.weight else trade.weightIn(positions.totals[Position.In.TRADE])
     }
+
+    private fun MoneyValues.weightIn(totals: Totals?): BigDecimal? =
+        bothKnown(marketValue, totals?.marketValue) { value, total ->
+            total.takeIf { it.signum() > 0 }?.let { percentUtils.percent(value, it) }
+        }
 
     /**
      * Calculates ROI for a given money values object.

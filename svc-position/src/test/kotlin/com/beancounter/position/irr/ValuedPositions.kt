@@ -34,6 +34,7 @@ import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import com.beancounter.position.accumulation.expecting
+import com.beancounter.position.accumulation.withSameDayReversalsRated
 import com.beancounter.position.marketvalue.FxUtils
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
@@ -69,11 +70,12 @@ internal fun valuedTogether(
     return valuation(closes, emptyMap()).value(together.apply { asAt = VALUED_ON.toString() }, listOf(mock()))
 }
 
-/** [trns] as a request for them accumulates them, not yet valued. */
+/** [recorded] as a request for them accumulates them, not yet valued. */
 internal fun accumulated(
     portfolio: Portfolio,
-    trns: List<Trn>
+    recorded: List<Trn>
 ): Positions {
+    val trns = recorded.withSameDayReversalsRated()
     val positions = Positions(portfolio, asAt = VALUED_ON.toString()).expecting(trns)
     val cashAccumulator = CashAccumulator(CurrencyResolver())
     val behaviours =

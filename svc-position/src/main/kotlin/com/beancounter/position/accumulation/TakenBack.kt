@@ -1,9 +1,11 @@
 package com.beancounter.position.accumulation
 
+import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.isReversal
+import com.beancounter.common.model.rateFor
 import java.math.BigDecimal
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -21,14 +23,38 @@ private data class Reversible(
 
 private fun pairsTakenBack(trns: Collection<Trn>): Set<Trn> {
     if (trns.none { it.isReversal }) return emptySet()
-    val pairs = Collections.newSetFromMap(IdentityHashMap<Trn, Boolean>())
+    val taken = Collections.newSetFromMap(IdentityHashMap<Trn, Boolean>())
+    pairsOf(trns).forEach { (entry, reversal) -> taken.addAll(listOf(entry, reversal)) }
+    return taken
+}
+
+/** Each income or cost in [trns] that is taken back, with what does so. */
+private fun pairsOf(trns: Collection<Trn>): List<Pair<Trn, Trn>> =
     trns
         .filter { it.trnType.earnsOrCosts }
         .groupBy { Reversible(it.portfolio.id, it.asset.id, it.trnType, it.tradeAmount.abs().stripTrailingZeros()) }
         .values
-        .forEach { alike ->
+        .flatMap { alike ->
             val (reversals, entries) = alike.sortedBy { it.tradeDate }.partition { it.isReversal }
-            entries.zip(reversals).forEach { (entry, reversal) -> pairs.addAll(listOf(entry, reversal)) }
+            entries.zip(reversals)
         }
-    return pairs
+
+/**
+ * These entries with any rate for an income or a cost that is taken back the same day, where one of the two has
+ * none: what they come to together is nothing in every currency. An amount that is wanting would be unknown for good.
+ */
+fun Collection<Trn>.withSameDayReversalsRated(): List<Trn> {
+    if (none { it.isReversal }) return toList()
+    val rated = IdentityHashMap<Trn, Trn>()
+    groupBy { it.tradeDate to it.tradeCurrency.code }
+        .values
+        .flatMap(::pairsOf)
+        .filter { (entry, reversal) -> !entry.isRated || !reversal.isRated }
+        .forEach { pair -> pair.toList().forEach { rated[it] = it.atPar() } }
+    return map { rated[it] ?: it }
 }
+
+private val Trn.isRated get() = rateFor(Position.In.BASE) != null && rateFor(Position.In.PORTFOLIO) != null
+
+private fun Trn.atPar() =
+    copy(tradePortfolioRate = BigDecimal.ONE, tradeBaseRate = BigDecimal.ONE, tradeHoldingRate = BigDecimal.ONE)

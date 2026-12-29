@@ -8,6 +8,7 @@ import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.HoldingRates
 import com.beancounter.position.accumulation.expecting
+import com.beancounter.position.accumulation.withSameDayReversalsRated
 import com.beancounter.position.performance.EdgeCrossings
 import org.springframework.stereotype.Service
 
@@ -28,9 +29,10 @@ class PositionService internal constructor(
         portfolio: Portfolio,
         positionRequest: PositionRequest
     ): PositionResponse {
-        val positions = Positions(portfolio).expecting(positionRequest.trns)
-        holdingRates.stamp(positionRequest.trns)
-        for (step in AccumulationOrder.of(positionRequest.trns.toList())) {
+        val trns = positionRequest.trns.withSameDayReversalsRated()
+        val positions = Positions(portfolio).expecting(trns)
+        holdingRates.stamp(trns)
+        for (step in AccumulationOrder.of(trns)) {
             edge.record(step, positions)
         }
         return PositionResponse(positions)

@@ -10,6 +10,7 @@ import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.expecting
+import com.beancounter.position.accumulation.withSameDayReversalsRated
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -35,8 +36,9 @@ class SnapshotReplayer(
         portfolio: Portfolio,
         transactions: List<Trn>
     ): List<LeftOut> {
-        val positions = Positions(portfolio).expecting(transactions)
-        transactions.sortedWith(TrnType.inTradeOrder).forEach { accumulator.accumulate(it, positions) }
+        val trns = transactions.withSameDayReversalsRated()
+        val positions = Positions(portfolio).expecting(trns)
+        trns.sortedWith(TrnType.inTradeOrder).forEach { accumulator.accumulate(it, positions) }
         return positions.positions.values
             .filterNot { cashUtils.isCash(it.asset) || boundary.isExcluded(it.asset) }
             .filterNot { it.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).isPaidInKnown() }
@@ -83,7 +85,7 @@ class SnapshotReplayer(
         leftOut: List<LeftOut> = emptyList()
     ): List<CachedSnapshot> {
         val measured = boundary.leavingOut(leftOut)
-        val inOrder = transactions.sortedWith(TrnType.inTradeOrder)
+        val inOrder = transactions.withSameDayReversalsRated().sortedWith(TrnType.inTradeOrder)
         val replay = SnapshotReplay(portfolio, inOrder, prices, EdgeCrossings(accumulator, measured), measured)
         return valuationDates.map { date ->
             val snapshot = replay.snapshotOn(date)

@@ -239,6 +239,108 @@ class UnknownRateTest {
     }
 
     @Test
+    fun `should name no account for the rate a deposit did not have, as every figure is complete`() {
+        val paidIn = euros(TrnType.DEPOSIT, "500").copy(tradePortfolioRate = BigDecimal.ZERO)
+        val rates = rateNow + mapOf((eur to NZD) to "1.80")
+        val valued =
+            valued(
+                portfolio,
+                listOf(trn(TrnType.BUY, "1000", "1.50"), paidIn),
+                mapOf(shares to "120", euros to "1"),
+                rates
+            )
+
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(total.marketValue).isEqualByComparingTo("2820")
+        assertThat(total.gain).isEqualByComparingTo("420")
+        assertThat(total.leftOut).isEmpty()
+
+        val alone = valued(portfolio, listOf(paidIn), mapOf(euros to "1"), rates)
+        val account = alone.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(account.marketValue).isEqualByComparingTo("900")
+        assertThat(account.leftOut).isEmpty()
+    }
+
+    @Test
+    fun `should not know the gain of a holding whose cost is in a third currency without a rate`() {
+        // Worth 1,300 in its own currency; 500 of its cost was paid in pounds, on a day they had no rate.
+        val local = trn(TrnType.BUY, "700", "1.50")
+        val inPounds =
+            trn(
+                TrnType.BUY,
+                "500",
+                "0"
+            ).copy(tradeCurrency = Currency("GBP"), tradeBaseRate = BigDecimal.ZERO)
+        val valued = valued(portfolio, listOf(local, inPounds), mapOf(shares to "65"), rateNow)
+
+        listOf(Position.In.TRADE, Position.In.PORTFOLIO).forEach { view ->
+            val inView = valued.sharesIn(view)
+            assertThat(inView.marketValue).describedAs("$view").isNotNull()
+            assertThat(inView.unrealisedGain).describedAs("$view").isNull()
+            assertThat(inView.totalGain).describedAs("$view").isNull()
+        }
+    }
+
+    @Test
+    fun `should make nothing of an income or a cost taken back the same day, whatever the rate`() {
+        listOf(TrnType.DIVI, TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION).forEach { type ->
+            listOf("0" to "0", "0" to "1.40", "1.40" to "0").forEach { (rate, reversedAt) ->
+                val day = bought.plusYears(1)
+                val valued =
+                    valuedWith(
+                        rateNow,
+                        trn(TrnType.BUY, "1000", "1.50"),
+                        trn(type, "50", rate, day),
+                        trn(type, "-50", reversedAt, day)
+                    )
+
+                val inNzd = valued.sharesIn(Position.In.PORTFOLIO)
+                assertThat(inNzd.dividends).describedAs("$type").isEqualByComparingTo("0")
+                assertThat(inNzd.expenses).describedAs("$type").isEqualByComparingTo("0")
+                assertThat(inNzd.totalGain).describedAs("$type").isEqualByComparingTo("420")
+                assertThat(inNzd.irr).isNotNull()
+                assertThat(valued.totals.getValue(Position.In.PORTFOLIO).leftOut).isEmpty()
+            }
+        }
+        val nextDay = trn(TrnType.DIVI, "-50", "0", bought.plusDays(2))
+        val apart = valuedWith(rateNow, trn(TrnType.BUY, "1000", "1.50"), trn(TrnType.DIVI, "50", "0"), nextDay)
+        assertThat(apart.sharesIn(Position.In.PORTFOLIO).dividends).isNull()
+    }
+
+    @Test
+    fun `should leave a holding out of the figures a dividend with no rate is in, and of no other`() {
+        val local = Asset(code = "LOCAL", id = "LOCAL", name = "Local", market = Market("NZX", currencyId = NZD.code))
+        val bought = trn(TrnType.BUY, "800", "1").copy(asset = local, tradeCurrency = NZD)
+        val paid = trn(TrnType.DIVI, "20", "1", this.bought.plusYears(1)).copy(asset = local, tradeCurrency = NZD)
+        val unrated = trn(TrnType.DIVI, "50", "0", this.bought.plusYears(1))
+        val trns = listOf(trn(TrnType.BUY, "1000", "1.50"), bought, unrated, paid)
+        val valued = valued(portfolio, trns, mapOf(shares to "120", local to "100"), rateNow)
+
+        val total = valued.totals.getValue(Position.In.PORTFOLIO)
+        assertThat(total.marketValue).isEqualByComparingTo("2920")
+        assertThat(total.purchases).isEqualByComparingTo("2300")
+        assertThat(total.income).isEqualByComparingTo("20")
+        assertThat(total.gain).isEqualByComparingTo("220")
+        assertThat(total.leftOut.map { it.code to it.reason }).containsExactly("SHARES" to LeftOut.Reason.NO_COST)
+    }
+
+    @Test
+    fun `should name the account whose interest has no rate beside one that earned none`() {
+        val paidIn = trn(TrnType.DEPOSIT, "5", "2", units = "5").copy(asset = pounds, tradeCurrency = Currency("GBP"))
+        val other = euros(TrnType.DEPOSIT, "100")
+        val interest =
+            trn(TrnType.INCOME, "5", "0", units = "0").copy(asset = pounds, tradeCurrency = Currency("GBP"))
+        val rates = mapOf((eur to NZD) to "1.80", (Currency("GBP") to NZD) to "2.10")
+        val total =
+            valued(portfolio, listOf(other, paidIn, interest), mapOf(euros to "1", pounds to "1"), rates)
+                .totals
+                .getValue(Position.In.PORTFOLIO)
+
+        assertThat(total.marketValue).isEqualByComparingTo("190.5")
+        assertThat(total.leftOut.map { it.code to it.reason }).containsExactly("GBP" to LeftOut.Reason.NO_COST)
+    }
+
+    @Test
     fun `should not know the gain of a sale with no rate, but know nothing is held any more`() {
         val valued =
             valuedWith(rateNow, trn(TrnType.BUY, "1000", "1.50"), trn(TrnType.SELL, "1100", "0", bought.plusYears(1)))

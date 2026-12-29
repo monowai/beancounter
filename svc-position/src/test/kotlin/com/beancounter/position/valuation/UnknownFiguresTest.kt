@@ -7,6 +7,7 @@ import com.beancounter.client.services.PriceService
 import com.beancounter.common.contracts.BulkClassificationResponse
 import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxResponse
+import com.beancounter.common.contracts.NetWorth
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.input.AssetInput
@@ -130,7 +131,12 @@ class UnknownFiguresTest {
 
     @Test
     fun `should count interest on cash as income`() {
-        val account = cash("250").also { it.moneyValues.values.forEach { values -> values.dividends = BigDecimal("30") } }
+        val account =
+            cash("250").also {
+                it.moneyValues.values.forEach { values ->
+                    values.dividends = BigDecimal("30")
+                }
+            }
         val share = holding(priced, "10", "1000")
         share.moneyValues.values.forEach { it.dividends = BigDecimal("12") }
 
@@ -155,6 +161,32 @@ class UnknownFiguresTest {
         assertThat(total.marketValue).isEqualByComparingTo("250")
         assertThat(total.cash).isEqualByComparingTo("250")
         assertThat(listOf(total.purchases, total.gain, total.gainOnDay)).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should know that a holding is worth nothing beside one without a price`() {
+        val valued = valued(price(priced, close = "0", previousClose = "110"))
+        valued.positions.values.forEach { it.portfolioBreakdown = listOf(inPortfolio(portfolio, "5")) }
+
+        val allocation = AllocationService(tokenService, mock()).calculateAllocation(valued)
+        assertThat(allocation.totalValue).isEqualByComparingTo("0")
+        assertThat(allocation.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY).marketValue)
+            .isEqualByComparingTo("0")
+        assertThat(allocation.categoryBreakdown.getValue(AssetCategory.REPORT_ETF).marketValue).isNull()
+        val netWorth = netWorth(valued, listOf(portfolio))
+        assertThat(netWorth.totalValue).isEqualByComparingTo("0")
+        assertThat(netWorth.leftOut.map { it.code }).containsExactly("MISSING")
+    }
+
+    private fun netWorth(
+        positions: Positions,
+        portfolios: List<Portfolio>
+    ): NetWorth {
+        val valuation = mock<Valuation> { on { getAggregatedPositions(any()) } doReturn PositionResponse(positions) }
+        val configs = mock<AssetConfigClient> { on { findAll() } doReturn emptyList() }
+        val change = HoldingsChange(mock(), fxService, tokenService, dateUtils)
+        return NetWorthService(valuation, configs, fxService, tokenService, change, mock())
+            .calculate(portfolios, DateUtils.TODAY, portfolio.currency.code)
     }
 
     @Test
@@ -199,13 +231,8 @@ class UnknownFiguresTest {
         positions.getOrThrow(priced).portfolioBreakdown =
             listOf(inPortfolio(portfolio, "7.5"), inPortfolio(other, "2.5"))
         positions.getOrThrow(missing).portfolioBreakdown = listOf(inPortfolio(portfolio, "5"))
-        val valuation = mock<Valuation> { on { getAggregatedPositions(any()) } doReturn PositionResponse(positions) }
-        val configs = mock<AssetConfigClient> { on { findAll() } doReturn emptyList() }
-        val change = HoldingsChange(mock(), fxService, tokenService, dateUtils)
 
-        val netWorth =
-            NetWorthService(valuation, configs, fxService, tokenService, change, mock())
-                .calculate(listOf(portfolio, other), DateUtils.TODAY, portfolio.currency.code)
+        val netWorth = netWorth(positions, listOf(portfolio, other))
 
         assertThat(netWorth.totalValue).isEqualByComparingTo("1200")
         assertThat(netWorth.holdingsValue).isEqualByComparingTo("1200")

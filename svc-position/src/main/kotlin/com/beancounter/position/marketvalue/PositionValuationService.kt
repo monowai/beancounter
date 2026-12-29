@@ -284,7 +284,8 @@ class PositionValuationService(
         asAtDate: LocalDate
     ): HoldingIrr {
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
-        val isWorthUnknown = position.quantityValues.hasPosition() && position.getMoneyValues(bucket).marketValue == null
+        val isWorthUnknown =
+            position.quantityValues.hasPosition() && position.getMoneyValues(bucket).marketValue == null
         if (isWorthUnknown) return HoldingIrr(current = null, lifetime = null)
         val current = positionIrr.ofPosition(position, bucket)
         val heldOnce = position.cashFlowsIn(bucket).closedCycles.isEmpty()

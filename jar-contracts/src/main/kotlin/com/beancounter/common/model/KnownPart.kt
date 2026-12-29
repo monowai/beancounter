@@ -82,7 +82,7 @@ fun KnownPart<Position>.withKnownChange(view: Position.In): KnownPart<Position> 
     }
 
 /** Whether this holds anything: one stated at zero, or sold out of, is no more than history. */
-private fun Position.isHeldIn(view: Position.In): Boolean =
+fun Position.isHeldIn(view: Position.In): Boolean =
     quantityValues.hasPosition() || moneyValues[view]?.marketValue?.signum() != 0
 
 /** The ids of the assets held: what is kept outside these positions of any other asset is not in them yet. */

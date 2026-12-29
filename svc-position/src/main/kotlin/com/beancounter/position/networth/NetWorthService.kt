@@ -76,7 +76,8 @@ class NetWorthService(
     ): NetWorth {
         val target = currency.trim().uppercase()
         val positions = aggregated(portfolios, asAt, target, live)
-        val composite = CompositeTotals.of(assetConfigClient.findAll(), positions.heldAssetIds(Position.In.PORTFOLIO))
+        val held = positions.heldAssetIds(Position.In.PORTFOLIO)
+        val composite = CompositeTotals.of(assetConfigClient.findAll(), held)
 
         val sourceCurrencies =
             buildSet {
@@ -97,7 +98,13 @@ class NetWorthService(
         val healthcareReserve = convert(composite.reserve, rates)?.let(::money)
         val withoutValue = holdingsTotals.leftOut.filter { it.reason.hidesValue } + standalone.leftOut
         // Sum the rounded components so totalValue always reconciles with what is returned.
-        val totalValue = listOf(holdingsValue, standaloneCompositeValue).knownTotal(withoutValue)
+        val known =
+            listOf(
+                holdingsValue.takeIf { held.isNotEmpty() || it?.signum() != 0 },
+                standaloneCompositeValue.takeIf { composite.standalone.isNotEmpty() }
+            ).filterNotNull()
+        // Nothing beside what is left out is not a known 0.
+        val totalValue = if (known.isEmpty() && withoutValue.isNotEmpty()) null else known.sumKnown()
         val gainOnDay = positions.gainOnDay(Position.In.PORTFOLIO)?.let(::money)
         val changes = periodChanges(positions, asAt)
         val weekChangeAmount = changes.week?.let(::money)
@@ -353,12 +360,6 @@ private class StandaloneAccount(
     val currency: String,
     val balance: BigDecimal
 )
-
-/** The sum of the known ones. Null when something is left out and what is known comes to nothing. */
-private fun List<BigDecimal?>.knownTotal(leftOut: List<LeftOut>): BigDecimal? {
-    val known = filterNotNull()
-    return if (leftOut.isNotEmpty() && known.all { it.signum() == 0 }) null else known.sumKnown()
-}
 
 /** Holdings whose change on the day is not known, nor what of it was paid in: only their value is counted. */
 private fun Iterable<Position>.restatedOnDay(): List<LeftOut> =

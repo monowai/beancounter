@@ -105,6 +105,7 @@ internal class PortfolioControllerOwnershipTests {
             "irr",
             "gainOnDay",
             "gainOnDayValue",
+            "leftOut",
             "assetClassification",
             "valuedAt",
             "lastUpdated",

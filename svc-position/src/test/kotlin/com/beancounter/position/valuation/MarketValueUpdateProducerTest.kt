@@ -90,15 +90,23 @@ class MarketValueUpdateProducerTest {
     }
 
     @Test
-    fun `should not send a value that leaves out a holding without a price`() {
+    fun `should name the holding without a price that a value leaves out, unless nothing else is known`() {
         val positions = Positions(testPortfolio)
         val leftOut = LeftOut.of(TestHelpers.createTestAsset("NO_PRICE", "US"), LeftOut.Reason.NO_PRICE)
-        val total = Totals(testPortfolio.base, marketValue = BigDecimal.TEN, leftOut = listOf(leftOut))
+        val total = Totals(testPortfolio.base, marketValue = null, leftOut = listOf(leftOut))
         positions.setTotal(Position.In.BASE, total)
 
         marketValueUpdateProducer.publish(positions)
-
         verify(streamBridge, never()).send(any(), any<Message<*>>())
+
+        positions.setTotal(Position.In.BASE, total.copy(marketValue = BigDecimal.TEN))
+        marketValueUpdateProducer.publish(positions)
+        verify(streamBridge).send(
+            eq("portfolioMarketValue-out-0"),
+            ArgumentMatchers.argThat<Message<Portfolio>> {
+                it.payload.marketValue.compareTo(BigDecimal.TEN) == 0 && it.payload.leftOut == listOf(leftOut)
+            }
+        )
     }
 
     @Test

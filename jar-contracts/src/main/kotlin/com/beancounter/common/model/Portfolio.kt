@@ -1,6 +1,7 @@
 package com.beancounter.common.model
 
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.ManyToOne
@@ -61,5 +62,9 @@ data class Portfolio(
         precision = 15,
         scale = 4
     )
-    val gainOnDayValue: BigDecimal? = null
+    val gainOnDayValue: BigDecimal? = null,
+    // The holdings that the figures of the last valuation leave out, and why. Null when it left out none.
+    @Convert(converter = LeftOutConverter::class)
+    @Column(name = "left_out", columnDefinition = "TEXT")
+    val leftOut: List<LeftOut>? = null
 )

@@ -944,6 +944,25 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should show the stored change without a holding that is left out of it, and name it`() {
+        val named = LeftOut.of(TestHelpers.createTestAsset("only-p-usd"), LeftOut.Reason.NO_PRICE)
+        val portfolio =
+            portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
+                .copy(gainOnDayValue = BigDecimal("10250"), leftOut = listOf(named))
+        val shares = shares(portfolio to "51200")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "51200", *shares), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "SGD").portfolios.single()
+
+        // It has a price again, and is in the value; the change was stored without it.
+        assertThat(row.value).isEqualByComparingTo("51200")
+        assertThat(row.gainOnDay).isEqualByComparingTo("320")
+        assertThat(row.leftOut).containsExactly(named.copy(reason = LeftOut.Reason.NO_COST))
+    }
+
+    @Test
     fun `should group index assets as investment`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "1000")
         val index =

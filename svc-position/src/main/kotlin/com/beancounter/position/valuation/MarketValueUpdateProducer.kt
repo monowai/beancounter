@@ -29,8 +29,9 @@ class MarketValueUpdateProducer(
 
     /**
      * Publishes [valued]'s market value when it is today's valuation; a historical
-     * one is never published, nor one that leaves out a holding: the value
-     * stored before stays, with its date. Only a single portfolio's closing valuation,
+     * one is never published. One that leaves out holdings names them, unless
+     * nothing is known or what it leaves out is a debt: the value stored before then
+     * stays, with its date. Only a single portfolio's closing valuation,
      * built from its own transactions, reaches here: an aggregate belongs to no
      * portfolio, a live (delayed-quote) valuation is display only, and positions sent
      * by a caller are not known to be the portfolio's.
@@ -42,9 +43,8 @@ class MarketValueUpdateProducer(
         val base = valued.totals[Position.In.BASE]
         // Without totals nothing is held, which is worth nothing.
         val marketValue = if (base == null) BigDecimal.ZERO else base.marketValue
-        val leftOut = base?.leftOut.orEmpty().filter { it.reason.hidesValue }
-        if (marketValue == null || leftOut.isNotEmpty()) {
-            log.warn("Market value of portfolio {} not updated, not known: {}", valued.portfolio.code, leftOut)
+        if (marketValue == null) {
+            log.warn("Market value of portfolio {} not updated, not known: {}", valued.portfolio.code, base?.leftOut)
             return
         }
         // Best effort, like the send: a payload that cannot be built never fails the valuation.
@@ -75,7 +75,10 @@ class MarketValueUpdateProducer(
         )
         return portfolio
             .setMarketValue(marketValue, irr, gainOnDay, assetClassification(valued), valuedAt)
-            .copy(gainOnDayValue = valued.gainOnDayValue(Position.In.BASE)?.let(::toMoney))
+            .copy(
+                gainOnDayValue = valued.gainOnDayValue(Position.In.BASE)?.let(::toMoney),
+                leftOut = baseTotals?.leftOut?.ifEmpty { null }
+            )
     }
 
     fun sendMessage(payload: Portfolio) {

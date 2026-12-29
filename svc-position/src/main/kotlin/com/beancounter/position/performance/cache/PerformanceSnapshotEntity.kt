@@ -2,6 +2,7 @@ package com.beancounter.position.performance.cache
 
 import com.beancounter.common.contracts.IncomeApart
 import com.beancounter.common.model.LeftOut
+import com.beancounter.common.model.LeftOutConverter
 import com.beancounter.common.utils.KeyGenUtils
 import jakarta.persistence.Column
 import jakarta.persistence.Convert

@@ -79,6 +79,36 @@ class GainOnDayTest {
     }
 
     @Test
+    fun `should know what a sale today gained when the last close is from before today`() {
+        val lastClose = MarketData(asset, yesterday, close = BigDecimal("110"), previousClose = BigDecimal("100"))
+        val held = deal("10", "900", yesterday.minusDays(9))
+
+        assertThat(gain(held, deal("10", "1130", today, TrnType.SELL), price = lastClose)).isEqualByComparingTo("30")
+    }
+
+    @Test
+    fun `should count the change of what was sold out since the day of the last price as of what is still held`() {
+        val friday = MarketData(asset, today.minusDays(3), close = BigDecimal("110"), previousClose = BigDecimal("100"))
+        val held = deal("10", "900", friday.priceDate.minusDays(9))
+        val sold = { daysAgo: Long -> deal("10", "1130", today.minusDays(daysAgo), TrnType.SELL) }
+
+        assertThat(gain(held, sold(3), price = friday)).isEqualByComparingTo("130")
+        assertThat(gain(held, sold(1), price = friday)).isEqualByComparingTo("130")
+        assertThat(gain(held, sold(5), price = friday)).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should measure the units of every deal since an older price from what each was paid`() {
+        val friday = MarketData(asset, today.minusDays(3), close = BigDecimal("110"), previousClose = BigDecimal("100"))
+        val held = deal("10", "900", friday.priceDate.minusDays(9))
+        val onFriday = deal("4", "460", friday.priceDate)
+        val since = deal("1", "105", friday.priceDate.plusDays(1))
+
+        // 10 units from 100, 4 from 115 and 1 from 105, all to 110.
+        assertThat(gain(held, onFriday, since, price = friday)).isEqualByComparingTo("85")
+    }
+
+    @Test
     fun `should not know the change of a price from more than ten days before`() {
         val held = deal("10", "900", today.minusDays(40))
         val price = { days: Long ->
@@ -88,6 +118,8 @@ class GainOnDayTest {
         assertThat(gain(held, price = price(10))).isEqualByComparingTo("100")
         assertThat(gain(held, price = price(11))).isNull()
         assertThat(gain(held, deal("10", "1130", today, TrnType.SELL), price = price(11))).isNull()
+        assertThat(gain(held, deal("10", "1130", today.minusDays(11), TrnType.SELL), price = price(30)))
+            .isEqualByComparingTo("0")
     }
 
     @Test

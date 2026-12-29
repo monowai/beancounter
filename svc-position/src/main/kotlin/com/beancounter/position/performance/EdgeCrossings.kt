@@ -88,7 +88,7 @@ class EdgeCrossings(
     ): Crossing? {
         if (change.signum() == 0) return null
         val position = positions.getOrThrow(trn.asset)
-        val paidIn = if (cashUtils.isCash(trn.asset)) change else position.lastDeals.lastOrNull()?.paid
+        val paidIn = if (cashUtils.isCash(trn.asset)) change else position.deals.lastOrNull()?.paid
         return Crossing(
             trn.asset,
             trn.tradeDate,

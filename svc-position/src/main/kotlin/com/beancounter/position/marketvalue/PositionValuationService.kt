@@ -55,7 +55,7 @@ private fun Positions.forgetValues(assets: List<Asset>) {
 
 /** The change on the day of a holding whose balance was stated on it is not known; see [Position.restatedOnDay]. */
 private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
-    restatedOnDay = lastDeals.any { it.date == date && it.isMixed }
+    restatedOnDay = deals.any { it.date == date && it.isMixed }
     if (restatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
 }
 
@@ -115,7 +115,11 @@ class PositionValuationService(
         positions.soldOutWithoutPrice(priceResponse).forEach {
             marketValue.valueSoldOut(positions, it, fxResponse.data.rates, asAtDate)
         }
-        positions.positions.values.forEach { it.forgetChangeWhenRestatedOn(asAtDate) }
+        positions.positions.values.forEach {
+            it.forgetChangeWhenRestatedOn(asAtDate)
+            // Nothing reads them once it is valued, and what is valued can be cached.
+            it.deals.clear()
+        }
 
         // Ensure gains are calculated for ALL positions, including those without market data
         // (e.g., closed positions where quantity = 0)

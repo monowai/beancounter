@@ -27,7 +27,7 @@ class MergePositionsCompletenessTest {
             "held", // per-broker quantities, summed by broker name
             "subAccounts", // per-sub-account balances, summed by code
             "dateValues", // adoptDates
-            "lastDeals", // each portfolio's, one after the other
+            "deals", // each portfolio's, one after the other
             "earmarkedQuantity" // signed net PROPOSED cash-leg qty, summed
         )
 
@@ -38,7 +38,7 @@ class MergePositionsCompletenessTest {
             "hasUnstatedPast", // likewise
             "isPriceOld", // derived by the valuation that follows
             "isChangeLeftOut", // likewise
-            "restatedOnDay", // derived by the valuation that follows, from lastDeals
+            "restatedOnDay", // derived by the valuation that follows, from deals
             "soldOutSpans", // read by adoptDates to find when the holdings together opened
             "asset", // aggregate identity — positions are keyed by it
             "portfolioBreakdown" // derived AFTER merge by applyPortfolioBreakdown

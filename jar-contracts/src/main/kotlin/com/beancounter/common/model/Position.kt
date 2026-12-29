@@ -81,9 +81,12 @@ class Position(
         distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it)), isUnheld) }
     }
 
-    /** The deals of the last day there were any: their units did not see that whole day's price move. */
+    /**
+     * The units dealt in: those since the last price did not see all of its move. That
+     * price can be of any day, so all are kept until the holding is valued.
+     */
     @JsonIgnore
-    var lastDeals: List<DayDeal> = emptyList()
+    var deals: MutableList<DayDeal> = mutableListOf()
 
     /** Keeps the units and the price of [trn] when it bought, sold or moved any. */
     fun recordDeal(trn: Trn) {
@@ -103,7 +106,7 @@ class Position(
     }
 
     fun recordDeal(deal: DayDeal) {
-        lastDeals = lastDeals.filter { it.date == deal.date } + deal
+        deals.add(deal)
     }
 
     /**

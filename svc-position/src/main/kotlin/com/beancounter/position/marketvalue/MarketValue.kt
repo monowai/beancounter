@@ -49,11 +49,35 @@ private fun MarketData.previousPriceFor(asAt: LocalDate): BigDecimal? =
 private fun MarketData.gainOnDay(
     position: Position,
     asAt: LocalDate
+): BigDecimal? =
+    when {
+        isPrivate -> gainSince(asAt, position, previousPriceFor(asAt))
+        !position.quantityValues.hasPosition() -> gainOfSoldOut(position, asAt)
+        isTooOldFor(asAt) -> null
+        else -> gainSince(priceDate, position, previousPriceFor(asAt))
+    }
+
+/** What was sold on [asAt] was worth the last price before it. What was sold long ago gained nothing since. */
+private fun MarketData.gainOfSoldOut(
+    position: Position,
+    asAt: LocalDate
+): BigDecimal? =
+    when {
+        position.dealsSince(asAt.minusDays(DateUtils.MAX_CARRIED_DAYS)).isEmpty() -> BigDecimal.ZERO
+        priceDate < asAt && position.dealsSince(asAt).isNotEmpty() ->
+            gainSince(asAt, position, close.takeUnless { isTooOldFor(asAt) })
+        else -> gainSince(priceDate, position, previousPriceFor(asAt))
+    }
+
+private fun MarketData.gainSince(
+    day: LocalDate,
+    position: Position,
+    priceBefore: BigDecimal?
 ): BigDecimal? {
-    val deals = position.dealsSince(if (isPrivate) asAt else priceDate)
+    val deals = position.dealsSince(day)
     val held = position.quantityValues.getTotal()
     val before = held.subtract(deals.sumOf { it.units })
-    val valueBefore = if (before.signum() == 0) BigDecimal.ZERO else previousPriceFor(asAt)?.multiply(before)
+    val valueBefore = if (before.signum() == 0) BigDecimal.ZERO else priceBefore?.multiply(before)
     return close.multiply(held) minusKnown valueBefore minusKnown deals.map(::paidFor).sumKnown()
 }
 
@@ -85,7 +109,7 @@ private fun Positions.valueMovedUnits(
         }
 }
 
-private fun Position.dealsSince(date: LocalDate) = lastDeals.filterNot { it.date.isBefore(date) }
+private fun Position.dealsSince(date: LocalDate) = deals.filterNot { it.date.isBefore(date) }
 
 /**
  * Compute the market value and accumulate gains

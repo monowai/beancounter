@@ -1,6 +1,7 @@
 package com.beancounter.position.valuation
 
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.GroupByPreference
 import com.beancounter.common.model.LeftOut
@@ -94,6 +95,31 @@ class UnknownRateTest {
                 .values
                 .single()
         assertThat(byCurrency[Position.In.PORTFOLIO]).isEqualTo(total.irr)
+    }
+
+    @Test
+    fun `should weigh by its own total in a view that leaves out cash the base view counts`() {
+        val inUsdBase = Portfolio("P", currency = NZD, base = USD)
+        val euros =
+            Asset(
+                code = "EUR",
+                id = "EUR",
+                name = "Euros",
+                market = Market("CASH", currencyId = "EUR"),
+                category = "CASH",
+                assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+            )
+        val eur = Currency("EUR")
+        val paidIn = trn(TrnType.DEPOSIT, "500", "1", units = "500").copy(asset = euros, tradeCurrency = eur)
+        val trns = listOf(trn(TrnType.BUY, "1000", "1.50"), paidIn).map { it.copy(portfolio = inUsdBase) }
+        val rates = mapOf((USD to NZD) to "1.60", (eur to USD) to "0.6")
+
+        val valued = valued(inUsdBase, trns, mapOf(shares to "120", euros to "1"), rates)
+
+        assertThat(valued.sharesIn(Position.In.BASE).weight).isEqualByComparingTo("0.8")
+        assertThat(valued.sharesIn(Position.In.TRADE).weight).isEqualByComparingTo("0.8")
+        assertThat(valued.sharesIn(Position.In.PORTFOLIO).weight).isEqualByComparingTo("1")
+        assertThat(valued.getOrThrow(euros).getMoneyValues(Position.In.PORTFOLIO).weight).isNull()
     }
 
     @Test

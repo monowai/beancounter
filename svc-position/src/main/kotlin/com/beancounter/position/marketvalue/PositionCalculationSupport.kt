@@ -60,20 +60,35 @@ class PositionCalculationSupport {
     ): MoneyValues = position.getMoneyValues(Position.In.PORTFOLIO, portfolioCurrency)
 
     /**
-     * The position's share, in each view, of what is known in that view. A trade total can add up several
-     * currencies: the share is then that of the base view. Null when the total is zero or less: nothing is a
-     * share of that.
+     * The position's share of what is known, the same number in every view: it is worked out once, in base, as
+     * a share has no currency. A view that leaves out other holdings than the base view does, cash included,
+     * for want of an exchange rate has shares of its own total instead, so that they still add up to all of it.
+     * A trade total can add up several currencies, which nothing is a share of. Null when the total is zero or
+     * less: nothing is a share of that.
      */
     fun assignWeights(
         moneyValuesGroup: MoneyValuesGroup,
         positions: Positions
     ) {
         val (trade, base, portfolio) = moneyValuesGroup
-        base.weight = base.weightIn(positions.totals[Position.In.BASE])
-        portfolio.weight = portfolio.weightIn(positions.totals[Position.In.PORTFOLIO])
-        trade.weight =
-            if (positions.isMixedCurrencies) base.weight else trade.weightIn(positions.totals[Position.In.TRADE])
+        val baseTotals = positions.totals[Position.In.BASE]
+        val inBase = base.weightIn(baseTotals)
+
+        fun MoneyValues.weigh(totals: Totals?) {
+            weight = if (totals.withoutValue() == baseTotals.withoutValue()) inBase else weightIn(totals)
+        }
+        base.weight = inBase
+        portfolio.weigh(positions.totals[Position.In.PORTFOLIO])
+        if (positions.isMixedCurrencies) trade.weight = inBase else trade.weigh(positions.totals[Position.In.TRADE])
     }
+
+    private fun Totals?.withoutValue(): Set<String> =
+        this
+            ?.leftOut
+            .orEmpty()
+            .filter { it.reason.hidesValue }
+            .map { it.assetId }
+            .toSet()
 
     private fun MoneyValues.weightIn(totals: Totals?): BigDecimal? =
         bothKnown(marketValue, totals?.marketValue) { value, total ->

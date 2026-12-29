@@ -1,5 +1,6 @@
 package com.beancounter.position.marketvalue
 
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -84,9 +85,7 @@ class PositionCalculationSupportTest {
         calculationSupport.assignWeights(moneyValues, totals(trade = "245867.22").apply { isMixedCurrencies = true })
 
         // Then — 4,462.53 / 248,065.03 SGD, not 3,482 USD / 245,867.22 "SGD".
-        assertThat(moneyValues.tradeMoneyValues.weight)
-            .isEqualTo(moneyValues.baseMoneyValues.weight)
-            .isEqualByComparingTo(BigDecimal("0.017989"))
+        assertThat(moneyValues.weights()).containsOnly(BigDecimal("0.017989"))
     }
 
     @Test
@@ -94,25 +93,38 @@ class PositionCalculationSupportTest {
         listOf("0", "-250").forEach { total ->
             val moneyValues = foreignHolding()
 
-            calculationSupport.assignWeights(moneyValues, totals(portfolio = total))
+            calculationSupport.assignWeights(moneyValues, totals(base = total))
 
-            assertThat(moneyValues.portfolioMoneyValues.weight).isNull()
+            assertThat(moneyValues.weights()).containsOnlyNulls()
         }
     }
 
     @Test
-    fun `should weigh a holding in each view by what is known in that view`() {
-        val moneyValues = foreignHolding().also { it.baseMoneyValues.marketValue = null }
+    fun `every bucket carries the same weight because a weight is dimensionless`() {
+        val moneyValues = foreignHolding()
 
-        calculationSupport.assignWeights(
-            moneyValues,
-            totals(trade = "6964.00", base = null, portfolio = "17850.12")
-        )
+        // Each view's own rounding would make them differ.
+        calculationSupport.assignWeights(moneyValues, totals(trade = "193557.28", portfolio = "248060.00"))
+
+        assertThat(moneyValues.weights()).containsOnly(BigDecimal("0.017989"))
+    }
+
+    @Test
+    fun `should weigh by its own total in a view that leaves out other holdings than the base view`() {
+        val moneyValues = foreignHolding().also { it.baseMoneyValues.marketValue = null }
+        val totals = totals(trade = "6964.00", base = null, portfolio = "17850.12")
+        totals.totals.getValue(Position.In.BASE).leftOut =
+            listOf(LeftOut("VOO", "VOO", null, LeftOut.Reason.NO_RATE))
+
+        calculationSupport.assignWeights(moneyValues, totals)
 
         assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo("0.5")
         assertThat(moneyValues.portfolioMoneyValues.weight).isEqualByComparingTo("0.25")
         assertThat(moneyValues.baseMoneyValues.weight).isNull()
     }
+
+    private fun MoneyValuesGroup.weights() =
+        listOf(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues).map { it.weight }
 
     private fun totals(
         trade: String = "100",

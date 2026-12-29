@@ -6,7 +6,7 @@ import java.time.LocalDate
 /**
  * What a bank account statement shows, as read by a model. A proposal: the user confirms each
  * line before anything is recorded. A null field was not on the statement. Nothing that names
- * the account holder is here: no name, no address, no full account number.
+ * the account holder is here: no name, no address.
  *
  * @property issuer the bank's name as printed
  * @property statementDate the last day the statement covers
@@ -25,6 +25,9 @@ data class BankStatementProposal(
  * One account's transactions in the order printed, and whether they come to its closing balance.
  *
  * @property lastFour the last four digits of the account number
+ * @property accountNumber the whole number as printed, for the user's own record of the account; null when the
+ * statement masks it, or prints two that end the same. From a PDF's text it is a number the text prints; from an image
+ * it is as the model read it, unchecked. Never logged
  * @property currency ISO code of the account
  * @property closingBalance the printed closing balance, negative when overdrawn; null when none is
  * printed, or when the next page starts with another account, as it may then only be the balance
@@ -33,6 +36,7 @@ data class BankStatementProposal(
  */
 data class BankAccount(
     val lastFour: String? = null,
+    val accountNumber: String? = null,
     val currency: String? = null,
     val openingBalance: BigDecimal? = null,
     val closingBalance: BigDecimal? = null,

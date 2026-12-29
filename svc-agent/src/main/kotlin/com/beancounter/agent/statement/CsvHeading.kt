@@ -1,6 +1,6 @@
 package com.beancounter.agent.statement
 
-import com.beancounter.agent.statement.StatementScrubber.LAST_FOUR
+import com.beancounter.agent.statement.AccountNumbers.LAST_FOUR
 import com.beancounter.agent.statement.StatementScrubber.MASK
 
 /** What the lines above a CSV's columns say of the card. Null when they do not say, or say several. */

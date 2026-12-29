@@ -128,9 +128,9 @@ class IrrCalculatorEdgeCaseTest {
 
     @Test
     fun `should pick the rate on the side of the gain when several fit`() {
-        // -1000, +2500, -1540 at yearly steps fits both 10% and 40%. It lost 40 overall but neither is a loss, so the nearer to zero.
+        // -1000, +2500, -1540 at yearly steps fits both 10% and 40%: gains, on money that lost 40 overall.
         val several = flows(-1000.0 to start, 2500.0 to daysLater(365), -1540.0 to daysLater(730))
-        assertThat(irrCalculator.calculate(several)).isCloseTo(0.1, within(1e-9))
+        assertThat(irrCalculator.calculate(several)).isNull()
 
         // -1000, +2300, -1200 at yearly steps fits both 50% and -20%. It gained 100.
         val gained = flows(-1000.0 to start, 2300.0 to daysLater(365), -1200.0 to daysLater(730))

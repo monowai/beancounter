@@ -94,26 +94,13 @@ class IrrCalculator(
         val amounts = flows.values.map { it.toDouble() }.toDoubleArray()
         val times = flows.keys.map { ChronoUnit.DAYS.between(first, it).toDouble() / span }.toDoubleArray()
         val signChanges = amounts.asSequence().zipWithNext().count { (one, next) -> one * next < 0 }
-        return solve(amounts, times, side = gain, step = if (signChanges == 1) COARSE else FINE)
+        return bracket(PresentValue(amounts, times), side = gain, firstStep = if (signChanges == 1) COARSE else FINE)
     }
 
     /**
      * The root nearest zero growth on the gain's [side], as several rates can fit flows that change
-     * sign more than once, and on the other side only when there is none. Not when the first money came
-     * out: a rate against the gain is then what the money received would have cost, and no return.
-     */
-    private fun solve(
-        amounts: DoubleArray,
-        times: DoubleArray,
-        side: Int,
-        step: Double
-    ): Double? {
-        val worth = PresentValue(amounts, times)
-        val isPaidFirst = amounts.first() < 0
-        return bracket(worth, side, step) ?: if (isPaidFirst) bracket(worth, -side, step) else null
-    }
-
-    /**
+     * sign more than once. One on the other side alone calls a loss a gain, or a gain a loss: no return.
+     *
      * Walks away from zero in widening steps until the present value changes sign, and solves there. A step
      * can also go over two rates that both fit: the value then turns back towards where it came from, so
      * its turning point tells.

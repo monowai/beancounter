@@ -111,4 +111,23 @@ class TradeDayRatesTest {
 
         assertThat(inSgd(cost).tradeHoldingRate).isEqualByComparingTo("0.61")
     }
+
+    @Test
+    fun `should read the rates of several portfolios at once`() {
+        stored(from = traded)
+        val other = Portfolio("Q", currency = USD, base = USD)
+
+        val restated =
+            rates.restateEach(
+                listOf(
+                    own.copy(currency = SGD) to listOf(buy),
+                    other.copy(currency = SGD) to listOf(buy.copy(portfolio = other))
+                )
+            )
+
+        assertThat(restated.map { it.first.code }).containsExactly("P", "Q")
+        assertThat(restated.map { it.second.single().tradePortfolioRate })
+            .allSatisfy { assertThat(it).isEqualByComparingTo("1.34") }
+        verify(fxService).getBulkRates(any(), any())
+    }
 }

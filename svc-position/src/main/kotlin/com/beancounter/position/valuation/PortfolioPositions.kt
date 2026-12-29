@@ -60,14 +60,16 @@ class PortfolioPositions(
         portfolios: Collection<Portfolio>,
         valuationDate: String,
         context: Portfolio
-    ): List<Pair<Portfolio, Positions>> =
-        read(portfolios, valuationDate)
-            .filter { it.trns.isNotEmpty() }
-            .map {
-                val view = it.portfolio.copy(currency = context.currency, base = context.base)
-                val trns = tradeDayRates.restate(it.trns, view)
-                it.portfolio to accumulate(view, trns, it.proposedLegs, valuationDate)
-            }
+    ): List<Pair<Portfolio, Positions>> {
+        val held = read(portfolios, valuationDate).filter { it.trns.isNotEmpty() }
+        val inContext =
+            tradeDayRates.restateEach(
+                held.map { it.portfolio.copy(currency = context.currency, base = context.base) to it.trns }
+            )
+        return held.zip(inContext) { own, (view, trns) ->
+            own.portfolio to accumulate(view, trns, own.proposedLegs, valuationDate)
+        }
+    }
 
     /**
      * Reads each portfolio's trns and proposed cash legs from bc-data, [READ_CONCURRENCY]

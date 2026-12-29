@@ -30,13 +30,24 @@ class TradeDayRates(
     fun restate(
         trns: List<Trn>,
         view: Portfolio
-    ): List<Trn> {
-        if (trns.all { it.portfolio.currency.code == view.currency.code && it.portfolio.base.code == view.base.code }) {
-            return trns
+    ): List<Trn> = restateEach(listOf(view to trns)).single().second
+
+    /** [restate] for the trns of several views, whose rates are all read at once. */
+    fun restateEach(trnsOfViews: List<Pair<Portfolio, List<Trn>>>): List<Pair<Portfolio, List<Trn>>> {
+        val rates =
+            market.of(
+                trnsOfViews
+                    .filterNot { (view, trns) -> trns.areKeptAs(view) }
+                    .flatMap { (view, trns) -> needed(trns, view) }
+                    .toSet()
+            )
+        return trnsOfViews.map { (view, trns) ->
+            view to if (trns.areKeptAs(view)) trns else trns.map { it.restated(view, rates) }
         }
-        val rates = marketRates(trns, view)
-        return trns.map { it.restated(view, rates) }
     }
+
+    private fun List<Trn>.areKeptAs(view: Portfolio) =
+        all { it.portfolio.currency.code == view.currency.code && it.portfolio.base.code == view.base.code }
 
     private fun Trn.restated(
         view: Portfolio,
@@ -67,17 +78,14 @@ class TradeDayRates(
         into: Currency
     ) = IsoCurrencyPair(trn.tradeCurrency.code, into.code)
 
-    private fun marketRates(
+    private fun needed(
         trns: List<Trn>,
         view: Portfolio
-    ) = market.of(
-        trns
-            .flatMap { trn ->
-                listOf(view.currency, view.base)
-                    .filterNot { trn.isKeptIn(it) }
-                    .map { trn.tradeDate to pair(trn, it) }
-            }.toSet()
-    )
+    ) = trns.flatMap { trn ->
+        listOf(view.currency, view.base)
+            .filterNot { trn.isKeptIn(it) }
+            .map { trn.tradeDate to pair(trn, it) }
+    }
 
     private companion object {
         /** How a trn says that it holds no rate. */

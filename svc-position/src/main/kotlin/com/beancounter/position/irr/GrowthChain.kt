@@ -83,20 +83,24 @@ internal class GrowthChain {
 
     /**
      * Money in is there from the start of a step, money out leaves at its end. A step that starts from
-     * nothing has nothing to grow, so growth carries over. Less than nothing is no stake to grow.
+     * nothing has nothing to grow, so growth carries over; when it has something at its end that no money
+     * was put in for, that has no start to be measured from. Less than nothing is no stake to grow.
      */
     private fun growTo(value: BigDecimal) {
         val from = lastKnown ?: return
         val growth =
             when {
                 value.signum() < 0 || from.signum() < 0 -> null
-                from.signum() == 0 -> BigDecimal.ONE
+                from.signum() == 0 -> BigDecimal.ONE.takeIf { isPaidFor(value) }
                 flowsSince.signum() < 0 -> value.subtract(flowsSince).divide(from, MC)
                 else -> value.divide(from.add(flowsSince), MC)
             }
         factor = growth?.let { factor?.multiply(it, MC) }
         startFrom(value)
     }
+
+    private fun isPaidFor(value: BigDecimal) =
+        flowsSince.signum() > 0 || (flowsSince.signum() == 0 && value.signum() == 0)
 
     private fun startFrom(value: BigDecimal) {
         lastKnown = value

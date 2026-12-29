@@ -257,6 +257,22 @@ class TwrCalculatorTest {
         }
     }
 
+    @Test
+    fun `should not grow from nothing without money put in`() {
+        val nothing = snapshots("0" to "0")[0].copy(valueBeforeFlow = BigDecimal.ZERO)
+        val dividend = snapshots("100" to "0", "150" to "0")
+
+        assertThat(growth("0" to "0", "100" to "0", "150" to "0")).containsExactly(1000.0, null, null)
+        // Paid on the first day of all, and drawn at once.
+        assertThat(growth(listOf(dividend[0].copy(valueBeforeFlow = BigDecimal.ZERO), dividend[1])))
+            .containsExactly(null, null)
+        assertThat(
+            growth(listOf(nothing, nothing.copy(externalCashFlow = BigDecimal("-100"))))
+        ).containsExactly(1000.0, null)
+        // Money that comes in for shares without a price is put in all the same.
+        assertThat(growthWithGaps("0" to "0", null to "100", "150" to "0")).containsExactly(1000.0, null, 1000.0)
+    }
+
     /** 1000 held; that day's flow leaves [close], and what was held is worth [before]. */
     private fun growthAcrossFlow(
         before: String,

@@ -93,7 +93,10 @@ class SnapshotReplayer(
         val income = IncomeReplay(portfolio, measured, omitted.incomeApart)
         val edge = EdgeCrossings(accumulator, measured, prices)
         val replay = SnapshotReplay(inOrder, prices, edge, measured, income, now)
-        return valuationDates.map(replay::snapshotOn)
+        return valuationDates.map {
+            val snapshot = replay.snapshotOn(it)
+            if (it == valuationDates.last()) snapshot.copy(transfers = replay.transfers) else snapshot
+        }
     }
 
     /** The first of each month after [startDate], up to [endDate]. */
@@ -155,8 +158,11 @@ private class SnapshotReplay(
     private var isPaidInto = false
     private var isEmptied = false
 
-    /** The trades that money moved for between this portfolio and another, at a rate that is not known. */
-    private val unratedTransfers = mutableSetOf<String>()
+    /** The trades that money moved for between this portfolio and another, but for those that are inside. */
+    val transfers = mutableSetOf<String>()
+
+    /** Whether any of that went to another portfolio charted together with this one: it is still a stake there. */
+    private var hasPassedOn = false
 
     /**
      * The last day anything measured was dealt in, but for what was taken back, and whether a day before it ended
@@ -172,8 +178,10 @@ private class SnapshotReplay(
     /** The day before the next trn, or the one being valued, is over. */
     private fun endDay() {
         val held = boundary.held(positions)
-        wasHeld = wasHeld || held.any { it.quantityValues.getTotal().signum() > 0 }
-        if (wasHeld && held.isEmpty() && !isEmptied) isPaidInto = false
+        val isStakeElsewhere = hasPassedOn && isPaidInto
+        wasHeld = wasHeld || isStakeElsewhere || held.any { it.quantityValues.getTotal().signum() > 0 }
+        val isGone = held.isEmpty() && !isStakeElsewhere
+        if (wasHeld && isGone && !isEmptied) isPaidInto = false
         isEmptied = held.isEmpty()
     }
 
@@ -205,8 +213,7 @@ private class SnapshotReplay(
             owes = owes,
             isUnpaid = beganUnpaid || isUnpaid,
             isPaidInto = isPaidInto,
-            leftOutHeld = boundary.leftOutHeld(positions),
-            unratedTransfers = unratedTransfers.toSet()
+            leftOutHeld = boundary.leftOutHeld(positions)
         )
     }
 
@@ -244,10 +251,10 @@ private class SnapshotReplay(
     private fun accumulateFlow(trn: Trn): BigDecimal? {
         val crossing = edge.accumulate(trn, positions) ?: return BigDecimal.ZERO
         if (crossing.funds in boundary.transfers) {
-            isPaidInto = isPaidInto || crossing.isIn
+            hasPassedOn = hasPassedOn || !crossing.isIn
             return BigDecimal.ZERO
         }
-        crossing.funds?.takeIf { crossing.money == null }?.let(unratedTransfers::add)
+        crossing.funds?.let(transfers::add)
         val units = crossing.units ?: return crossing.money
         val position = positions.getOrThrow(trn.asset)
         return prices.on(trn.tradeDate).unitValue(position, portfolio.currency, crossing.statedRate)?.multiply(units)

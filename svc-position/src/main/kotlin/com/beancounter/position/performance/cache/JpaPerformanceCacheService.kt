@@ -105,7 +105,7 @@ class JpaPerformanceCacheService(
                     measuredValue = snapshot.measuredValue,
                     incomeApart = snapshot.incomeApart,
                     assets = snapshot.assets,
-                    unratedTransfers = snapshot.unratedTransfers.joinToString(",")
+                    transfers = snapshot.transfers.joinToString(",")
                 )
             }
         repository.saveAll(toSave)
@@ -162,6 +162,6 @@ class JpaPerformanceCacheService(
             measuredValue = measuredValue,
             incomeApart = incomeApart,
             assets = assets,
-            unratedTransfers = unratedTransfers.toIds()
+            transfers = transfers.toIds()
         )
 }

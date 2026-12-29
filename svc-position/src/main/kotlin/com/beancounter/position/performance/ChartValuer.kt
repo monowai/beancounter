@@ -58,8 +58,8 @@ class ChartValuer(
     ): Valued = valued(charts(listOf(own), startDate, endDate), startDate)
 
     /**
-     * Charts of [portfolios] together. What two of them moved between them at a rate that is not known is taken as
-     * never moved.
+     * Charts of [portfolios] together, where what two of them moved between them never came or went; see
+     * [Valued.movedInside].
      */
     fun valuedTogether(
         portfolios: List<Portfolio>,
@@ -68,21 +68,8 @@ class ChartValuer(
     ): Valued {
         val runs = charts(concurrently(portfolios) { own(it, endDate) }, startDate, endDate)
         val valued = valued(runs, startDate)
-        val moved =
-            runs.first().second.indices.map { portfolio ->
-                valued.runs
-                    .flatMap { (_, series) ->
-                        series[portfolio].lastOrNull()?.unratedTransfers.orEmpty()
-                    }.toSet()
-            }
-        val inside =
-            moved
-                .flatten()
-                .groupingBy { it }
-                .eachCount()
-                .filterValues { it > 1 }
-                .keys
-        if (inside.isEmpty()) return valued
+        val inside = valued.movedInside()
+        if (inside.all { it.isEmpty() }) return valued
         val settled =
             concurrently(
                 runs
@@ -90,7 +77,7 @@ class ChartValuer(
                     .second.indices
                     .toList()
             ) { portfolio ->
-                val own = moved[portfolio] intersect inside
+                val own = inside[portfolio]
                 runs.map { (_, charts) ->
                     val chart = charts[portfolio]
                     if (own.isEmpty()) {
@@ -327,4 +314,21 @@ class Valued(
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
             .map { it.valuationDate }
+
+    /**
+     * For each portfolio the trades that it paid or was paid for in another of these. None where that makes no
+     * difference: it does where one of them does not know what moved, or paid with money that it never got. What it
+     * paid is then not money that came in for the other.
+     */
+    fun movedInside(): List<Set<String>> {
+        val portfolios = runs.first().second.indices
+        val isPlain = { day: CachedSnapshot -> day.netContributions != null && !day.isUnpaid }
+        if (runs.all { (_, series) -> series.flatten().all(isPlain) }) return portfolios.map { emptySet() }
+        val moved =
+            portfolios.map { portfolio ->
+                runs.flatMap { (_, series) -> series[portfolio].lastOrNull()?.transfers.orEmpty() }.toSet()
+            }
+        val timesMoved = moved.flatten().groupingBy { it }.eachCount()
+        return moved.map { own -> own.filter { timesMoved.getValue(it) > 1 }.toSet() }
+    }
 }

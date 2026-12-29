@@ -154,7 +154,7 @@ class AggregatePerformanceComposer(
             contrib = onDay.map { it.contrib }.sumKnown(),
             holdsUnits = onDay.any { it.holdsUnits },
             growthValue = onDay.map { it.growthValue }.sumKnown(),
-            isUnpaid = onDay.any { it.isUnpaid } && onDay.none { it.holdsUnits && !it.isUnpaid },
+            isUnpaid = onDay.any { it.isUnpaid } && onDay.none { !it.isUnpaid && (it.holdsUnits || it.isPaidInto) },
             isPaidInto = onDay.any { it.isPaidInto },
             leftOutHeld = onDay.flatMap { it.leftOutHeld }.toSet()
         )

@@ -32,10 +32,10 @@ data class CachedSnapshot(
      */
     val assets: List<ChartedAsset> = emptyList(),
     /**
-     * The trades up to this day that money moved for between this portfolio and another, at a rate that is not
-     * known: in a chart with that other one none of it came or went.
+     * The trades that money moved for between this portfolio and another, on the last day of a series alone: in a
+     * chart with that other one none of it came or went.
      */
-    val unratedTransfers: Set<String> = emptySet(),
+    val transfers: Set<String> = emptySet(),
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.cumulativeIncome]. */
     val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.isUnpaid]. */

@@ -15,6 +15,7 @@ import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -257,6 +258,59 @@ class MoneyOfItsDayTest {
             listOf(portfolio, payer).forEach {
                 val one = service.aggregate(listOf(it), 12, eur).last()
                 assertThat(listOf(one.lifetimeContributions, one.growthOf1000)).containsOnlyNulls()
+            }
+        }
+    }
+
+    @Test
+    fun `should not start the growth of portfolios together until money comes in from outside them all`() {
+        val payer = portfolio.copy(id = "payer", code = "PAYER")
+        closes = { _, day ->
+            when {
+                day < later -> "99"
+                day < later.plusMonths(2) -> "101"
+                else -> "110"
+            }
+        }
+        rates = { pair, _ -> if (pair.startsWith("USD")) "1" else "0.60" }
+        val leg = { type: TrnType ->
+            inNzd(type, "10010").copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, "trade-1", "leg-$type"))
+        }
+        val bought =
+            listOf(
+                trn(TrnType.BUY, share, "100", "10000").paidFrom(kiwis, "10010"),
+                leg(TrnType.DEPOSIT),
+                leg(TrnType.WITHDRAWAL).copy(portfolio = payer)
+            )
+        val growth = { trns: List<Trn> ->
+            val service = service(trns)
+            // The second time from what was kept of the first.
+            List(2) {
+                service
+                    .aggregate(listOf(portfolio, payer), 12, NZD)
+                    .data.series
+                    .filter { it.date >= opened }
+                    .associate { it.date to it.growthOf1000 }
+            }
+        }
+        val paidIn = { day: LocalDate -> inNzd(TrnType.DEPOSIT, "10010", day).copy(portfolio = payer) }
+
+        growth(bought).forEach { assertThat(it.values).isNotEmpty.containsOnlyNulls() }
+        growth(bought + paidIn(later)).forEach { days ->
+            assertThat(days.filterKeys { it < later }.values).isNotEmpty.containsOnlyNulls()
+            assertThat(days[later]).isEqualByComparingTo("1000")
+            assertThat(days[today]).isEqualByComparingTo("1089.1089")
+        }
+        // All of it goes on to the other on the day it comes in, or on a later one.
+        listOf(opened, opened.minusDays(5)).forEach { day ->
+            growth(bought + paidIn(day)).forEach { days ->
+                val steps =
+                    days.values
+                        .filterNotNull()
+                        .distinctBy { it.toDouble() }
+                        .takeLast(3)
+                assertThat(steps).hasSize(3)
+                assertThat(steps[2].toDouble() / steps[0].toDouble()).isCloseTo(110.0 / 99, within(0.0001))
             }
         }
     }

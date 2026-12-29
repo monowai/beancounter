@@ -48,5 +48,6 @@ ALTER TABLE performance_snapshot ADD COLUMN left_out_held TEXT NOT NULL DEFAULT 
 -- What holdings with an entry of no known rate earned is not in the sums above.
 ALTER TABLE performance_snapshot ADD COLUMN income_apart TEXT NOT NULL DEFAULT '[]';
 
--- Money for a trade in another portfolio stays inside a chart of the two, so it needs no rate there.
-ALTER TABLE performance_snapshot ADD COLUMN unrated_transfers TEXT NOT NULL DEFAULT '';
+-- Money for a trade in another portfolio stays inside a chart of the two: it needs no rate there, and is not
+-- money that came in. The trades are kept on the last day of a series alone.
+ALTER TABLE performance_snapshot ADD COLUMN transfers TEXT NOT NULL DEFAULT '';

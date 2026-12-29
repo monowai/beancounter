@@ -72,8 +72,8 @@ data class PerformanceSnapshotEntity(
     @Convert(converter = ChartedAssetConverter::class)
     @Column(name = "assets", nullable = false, columnDefinition = "TEXT")
     val assets: List<ChartedAsset> = emptyList(),
-    @Column(name = "unrated_transfers", nullable = false, columnDefinition = "TEXT")
-    val unratedTransfers: String = "",
+    @Column(name = "transfers", nullable = false, columnDefinition = "TEXT")
+    val transfers: String = "",
     // No default: this is a JPA entity with no DI, so it cannot resolve "now" in the
     // configured beancounter.zone itself. The one caller (JpaPerformanceCacheService)
     // passes an explicit LocalDateTime.now(dateUtils.zoneId).

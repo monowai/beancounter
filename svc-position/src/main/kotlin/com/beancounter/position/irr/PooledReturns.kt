@@ -60,7 +60,8 @@ class PooledReturns(
         }
     }
 
-    private fun List<Position>.measuredIn(view: Position.In) = knownIn(view).withKnownCost(view).counted
+    private fun List<Position>.measuredIn(view: Position.In) =
+        knownIn(view).withKnownCost(view).counted.whereMoneyMoved(view)
 
     /**
      * The currency that the values in [view] are in, of those of [group] that count. Null when they are in
@@ -73,6 +74,16 @@ class PooledReturns(
         val currencies = group.measuredIn(view).map { it.getMoneyValues(view).currency.code }.distinct()
         return currencies.singleOrNull().takeUnless { group.knownIn(view).leftOut.leavesOutDebt() }
     }
+
+    /** Without those that add nothing to the rest; all of them when none does. */
+    private fun List<Position>.whereMoneyMoved(view: Position.In) = filter { it.addsTo(view) }.ifEmpty { this }
+
+    /** Whether it is held, or money moved for it that was not all taken back the same day. */
+    private fun Position.addsTo(view: Position.In): Boolean =
+        quantityValues.hasPosition() ||
+            cashFlowsIn(view).lifetime().let { flows ->
+                !flows.isKnown || flows.netByDay().values.any { it.signum() != 0 }
+            }
 
     private fun holdings(positions: Positions) = positions.positions.values.filterNot { cashUtils.isCash(it.asset) }
 

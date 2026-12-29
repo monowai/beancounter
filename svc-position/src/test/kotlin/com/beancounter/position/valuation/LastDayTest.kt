@@ -86,6 +86,25 @@ class LastDayTest {
         assertThat(valued.total.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NO_COST))
     }
 
+    @ParameterizedTest
+    @ValueSource(longs = [0, 1])
+    fun `should pool a group in its currency beside a holding of another that only had an entry taken back`(
+        days: Long
+    ) {
+        val held = trn(TrnType.BUY, share, "10", "1000", before)
+        val fee = trn(TrnType.EXPENSE, abroad, "0", "50", before.plusDays(3))
+        val back = fee.copy(tradeAmount = BigDecimal("-50"), tradeDate = fee.tradeDate.plusDays(days))
+        val closes = mapOf(share to "110")
+        val rates = mapOf((Currency("GBP") to USD) to "1.25")
+
+        val alone = valued(portfolio, listOf(held), closes).tradeReturn
+        val beside = valued(portfolio, listOf(held, fee, back), closes, rates).tradeReturn
+
+        assertThat(alone).isNotNull()
+        // Taken back another day it is money that was out in between, in its own currency.
+        if (days == 0L) assertThat(beside).isEqualTo(alone) else assertThat(beside).isNull()
+    }
+
     /** Of all that has no sector, in the currency it trades in. */
     private val Positions.tradeReturn
         get() =

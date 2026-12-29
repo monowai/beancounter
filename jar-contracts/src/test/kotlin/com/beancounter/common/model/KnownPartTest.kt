@@ -39,6 +39,20 @@ class KnownPartTest {
     }
 
     @Test
+    fun `should give of several reasons for an asset the one that leaves out the most`() {
+        val reasons = { given: List<LeftOut.Reason> ->
+            given.map { leftOut("ACME").copy(reason = it) }.merged().map { it.reason }
+        }
+
+        with(LeftOut.Reason.NO_CHANGE) {
+            assertThat(reasons(listOf(this, LeftOut.Reason.NO_COST))).containsExactly(LeftOut.Reason.NO_COST)
+            assertThat(reasons(listOf(this, LeftOut.Reason.NO_RATE))).containsExactly(LeftOut.Reason.NO_RATE)
+        }
+        assertThat(reasons(listOf(LeftOut.Reason.NOT_MEASURED, LeftOut.Reason.NO_COST)))
+            .containsExactly(LeftOut.Reason.NO_COST)
+    }
+
+    @Test
     fun `should not know a sum when nothing in it is known`() {
         assertThat(listOf(part(acme).total, part(acme).cost())).containsOnlyNulls()
     }

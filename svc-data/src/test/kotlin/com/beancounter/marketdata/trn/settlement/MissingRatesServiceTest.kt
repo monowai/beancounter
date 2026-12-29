@@ -93,9 +93,17 @@ class MissingRatesServiceTest {
             status = TrnStatus.SETTLED
         ).also(trnRepository::save)
 
-    private fun fillOn(today: LocalDate): Int {
+    private fun fillOn(today: LocalDate) = serviceOn(today).fill()
+
+    private fun serviceOn(today: LocalDate): MissingRatesService {
         val clock = mock<DateUtils> { on { date } doReturn today }
-        return MissingRatesService(trnRepository, FxTransactions(fxService, clock), trnChangeEffects, clock).fill()
+        return MissingRatesService(trnRepository, FxTransactions(fxService, clock), trnChangeEffects, clock)
+    }
+
+    private fun stubRate() {
+        whenever(fxService.getRates(any(), any())).doReturn(
+            FxResponse(FxPairResults(mapOf(pair() to FxRate(USD, NZD, BigDecimal("1.60"), tradeDate))))
+        )
     }
 
     private fun Trn.stored(): Trn = trnRepository.findById(id).get()
@@ -103,9 +111,7 @@ class MissingRatesServiceTest {
     @Test
     fun `should give a transaction dated ahead of the clock its rate once there is one`() {
         val trn = recorded()
-        whenever(fxService.getRates(any(), any())).doReturn(
-            FxResponse(FxPairResults(mapOf(pair() to FxRate(USD, NZD, BigDecimal("1.60"), tradeDate))))
-        )
+        stubRate()
 
         fillOn(tradeDate.minusDays(1))
         assertThat(trn.stored().tradePortfolioRate).isEqualByComparingTo("0")
@@ -113,6 +119,18 @@ class MissingRatesServiceTest {
         fillOn(tradeDate)
         assertThat(trn.stored().tradePortfolioRate).isEqualByComparingTo("1.60")
         assertThat(trn.stored().tradeBaseRate).isEqualByComparingTo("1.60")
+    }
+
+    @Test
+    fun `should look at the last ten days alone when it looks for recent ones`() {
+        val trn = recorded()
+        stubRate()
+
+        serviceOn(tradeDate.plusDays(DateUtils.MAX_CARRIED_DAYS + 1)).fillRecent()
+        assertThat(trn.stored().tradePortfolioRate).isEqualByComparingTo("0")
+
+        serviceOn(tradeDate.plusDays(DateUtils.MAX_CARRIED_DAYS)).fillRecent()
+        assertThat(trn.stored().tradePortfolioRate).isEqualByComparingTo("1.60")
     }
 
     @Test

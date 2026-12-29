@@ -1,17 +1,23 @@
 package com.beancounter.marketdata.trn
 
+import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.input.TrnInput
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.MathUtils
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.broker.BrokerSettlementAccountRepository
 import com.beancounter.marketdata.cash.CASH
+import com.beancounter.marketdata.cash.CashAutoSettleService
 import com.beancounter.marketdata.cash.ladder.CashMovement
+import com.beancounter.marketdata.cash.payerIn
 import com.beancounter.marketdata.currency.CurrencyService
+import com.beancounter.marketdata.portfolio.FundingPortfolios
 import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -24,7 +30,8 @@ class CashTrnServices(
     private val assetFinder: AssetFinder,
     private val assetService: AssetService,
     val currencyService: CurrencyService,
-    private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository
+    private val brokerSettlementAccountRepository: BrokerSettlementAccountRepository,
+    private val fundingPortfolios: FundingPortfolios
 ) {
     fun getCashImpact(
         trnInput: TrnInput,
@@ -36,6 +43,26 @@ class CashTrnServices(
             trnInput.cashAmount.compareTo(BigDecimal.ZERO) != 0 -> trnInput.cashAmount
             else -> cashImpact(trnInput.trnType, tradeAmount, trnInput.tradeCashRate)
         }
+
+    /**
+     * The portfolio the person chose to pay for the trade. A client that does not know the field sends
+     * none: keep the stored one, while it is the owner's. One that is not there and one the owner or
+     * the caller may not use get the same answer.
+     */
+    fun cashPortfolioId(
+        portfolio: Portfolio,
+        trnInput: TrnInput,
+        existing: Trn?
+    ): String? {
+        if (trnInput.trnType !in CashAutoSettleService.triggerTypes) return null
+        val kept = existing?.let { payerIn(portfolio, it) }
+        val sent = trnInput.cashPortfolioId
+        if (sent == null || sent == kept) return kept
+        if (sent != portfolio.id && !fundingPortfolios.mayUse(sent, portfolio.owner)) {
+            throw BusinessException("Cash portfolio not found: $sent")
+        }
+        return sent
+    }
 
     companion object {
         /**

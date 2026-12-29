@@ -13,6 +13,7 @@ import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
+import com.beancounter.marketdata.cash.payerIn
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.trn.TrnRepository
 import com.beancounter.marketdata.trn.TrnService
@@ -70,6 +71,7 @@ class PositionMoveService(
             if (needsFxRecalc) {
                 recalculateFxRates(trn, targetPortfolio)
             }
+            trn.cashPortfolioId = payerIn(targetPortfolio, trn)
             trn.portfolio = targetPortfolio
         }
 

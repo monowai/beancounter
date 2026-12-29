@@ -164,12 +164,16 @@ class TrnService(
                 trnInput,
                 existing
             )
+        // Cash that another portfolio paid goes back first: the re-sync below posts for the new one,
+        // or for none. Asked before the save, which writes the new values onto [existing].
+        val samePayer = trn.cashPortfolioId == existing.cashPortfolioId
+        val returned = if (samePayer) emptyList() else trnChangeEffects.dropCashLegs(existing)
         trnRepository.save(trn)
         // Re-sync the compensating cash transfer to the edited values — reconcile
         // deletes any stale pair and re-posts so the legs track the new
         // amount/date/currency AND the new status. Editing a SETTLED trade down to
         // PROPOSED must revert its legs to PROPOSED too (not orphan them settled).
-        val warnings = trnChangeEffects.afterChange(portfolio.id, listOf(trn))
+        val warnings = trnChangeEffects.afterChange(portfolio.id, listOf(trn), returned)
         return TrnResponse(arrayListOf(trn), warnings)
     }
 

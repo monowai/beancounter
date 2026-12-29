@@ -11,7 +11,6 @@ import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.performance.cache.CachedSnapshot
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -194,9 +193,8 @@ private class SnapshotReplay(
      * - The cash leg of a trade in an excluded asset moves money between cash
      *   inside TWR and an asset outside it, so it is a flow too.
      * - ADD and REDUCE move units in or out without cash (an in-specie transfer). The
-     *   flow is the units' market value on the trade date, or the cost they are carried at
-     *   when there is no price, so the transfer itself is neither return nor loss. The trn's own
-     *   price is often the original cost carried over and is not used.
+     *   flow is the units' market value on the trade date, so the transfer itself is neither return
+     *   nor loss. The trn's own price is often the original cost carried over and is not used.
      * - A trade, dividend, income or cost with no cash asset settles outside the portfolio: a buy
      *   or a cost is funded from outside and sale proceeds, a dividend or income leave at once. The trade
      *   amount is the flow, so a realised gain stays in the return when its proceeds go.
@@ -247,46 +245,18 @@ private class SnapshotReplay(
         val position = positions.getOrCreate(trn)
         return InKindState(
             position.quantityValues.getTotal(),
-            prices.on(trn.tradeDate).transferValue(position, portfolio.currency)
+            prices.on(trn.tradeDate).lastKnownValue(position, portfolio.currency)
         )
     }
 
-    /**
-     * Market value, in portfolio currency, of the units an in-specie trn moved. An asset
-     * with no market price is carried at average cost, which a first ADD only sets and
-     * a REDUCE to zero clears, so the value is read after the trn and, failing that,
-     * [before] it. With neither a price nor a cost basis, the trn's own amount is the
-     * value moved; only when that is zero too, or no units moved, is the flow left out.
-     */
+    /** Market value, in portfolio currency, of the units an in-specie trn moved. Null when they had no price or rate. */
     private fun inKindValue(
         trn: Trn,
         before: InKindState
     ): BigDecimal? {
         val after = inKindState(trn) ?: return null
         val unitsMoved = after.units.subtract(before.units)
-        val unitValue = after.unitValue ?: before.unitValue
-        return when {
-            unitValue != null -> unitsMoved.multiply(unitValue)
-            unitsMoved.signum() == 0 -> BigDecimal.ZERO
-            else -> tradeAmountFlow(trn, unitsMoved)
-        }
-    }
-
-    /** [trn]'s own amount in portfolio currency, signed by [unitsMoved]. */
-    private fun tradeAmountFlow(
-        trn: Trn,
-        unitsMoved: BigDecimal
-    ): BigDecimal? {
-        val tradeAmount = trn.tradeAmountIn(portfolio)
-        if (tradeAmount?.signum() == 0) {
-            log.warn(
-                "No price, cost basis or amount for in-specie {} of {} on {}; left out of TWR flows",
-                trn.trnType,
-                trn.asset.code,
-                trn.tradeDate
-            )
-        }
-        return if (unitsMoved.signum() < 0) tradeAmount?.negate() else tradeAmount
+        return if (unitsMoved.signum() == 0) BigDecimal.ZERO else after.unitValue?.multiply(unitsMoved)
     }
 
     /** What a restated holding cost and is worth on the trn's date, in portfolio currency; each null when not known. */
@@ -302,7 +272,6 @@ private class SnapshotReplay(
     )
 
     companion object {
-        private val log = LoggerFactory.getLogger(SnapshotReplayer::class.java)
         private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)
     }
 }

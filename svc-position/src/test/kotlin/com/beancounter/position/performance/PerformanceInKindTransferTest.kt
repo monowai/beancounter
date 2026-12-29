@@ -141,10 +141,8 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should value units added in specie before the window at cost and the rate of the trade`() {
-        // An NZD fund moved into a USD portfolio 14 months ago. The 12 month window
-        // fetches prices and rates for its own dates only, so the day the units
-        // arrived has neither: the units go in at cost, at the rate kept with the trade.
+    fun `should value units added in specie before the window at the price and rate of that day`() {
+        // Cost 5 each and worth 20 on the day they arrived, 14 months ago: before anything the chart shows.
         val nzFund =
             Asset(code = "NZFUND", id = "NZFUND-id", name = "NZ Fund", market = Market("NZX", currencyId = NZD.code))
         givenTrns(
@@ -185,7 +183,7 @@ class PerformanceInKindTransferTest {
                 .data.series
                 .last()
 
-        assertThat(last.netContributions).isEqualByComparingTo("30")
+        assertThat(last.netContributions).isEqualByComparingTo("120")
         assertThat(last.marketValue).isEqualByComparingTo("120")
     }
 
@@ -301,9 +299,7 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should value an in-specie reduce of an unpriced asset at the cost it was carried at`() {
-        // No market price: the snapshot carries the units at average cost. Reducing to
-        // zero clears that cost, so the flow must use the value held before the reduce.
+    fun `should not know what units came to that moved in or out without ever having a price`() {
         givenTrns(
             deposit(today.minusMonths(6), "1000"),
             inKind(TrnType.ADD, today.minusMonths(4), quantity = "10", price = "20"),
@@ -311,15 +307,13 @@ class PerformanceInKindTransferTest {
         )
         lenient().`when`(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse(emptyMap()))
 
-        val last =
-            performanceService
-                .calculate(portfolio, 12)
-                .data.series
-                .last()
+        val series = performanceService.calculate(portfolio, 12).data.series
 
-        assertThat(last.marketValue).isEqualByComparingTo("1000")
-        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
-        assertThat(last.netContributions).isEqualByComparingTo("1000")
+        // What they cost says nothing of what they were worth.
+        assertThat(series.last { it.date < today.minusMonths(4) }.netContributions).isEqualByComparingTo("1000")
+        assertThat(series.last().marketValue).isEqualByComparingTo("1000")
+        assertThat(series.last().netContributions).isNull()
+        assertThat(series.last().cumulativeReturn).isNull()
     }
 
     @Test

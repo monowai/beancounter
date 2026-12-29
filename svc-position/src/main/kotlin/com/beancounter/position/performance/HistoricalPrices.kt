@@ -130,7 +130,8 @@ class PricesOnDate internal constructor(
             .map { lastKnownValue(it, currency)?.multiply(it.quantityValues.getTotal()) }
             .sumKnown()
 
-    private fun lastKnownValue(
+    /** [unitValue] at the last known price or rate for one the day does not have. Null when there never was one. */
+    fun lastKnownValue(
         pos: Position,
         currency: Currency
     ): BigDecimal? =
@@ -147,26 +148,8 @@ class PricesOnDate internal constructor(
         currency: Currency
     ): BigDecimal? = unitPriceOf(pos) convertedAt rate(pos, currency, rateOf)
 
-    /**
-     * What one unit of [pos] moved in or out at: its value at its last known price, or, when it never had
-     * one, the average cost it is carried at in [currency]. Null when it has neither.
-     */
-    fun transferValue(
-        pos: Position,
-        currency: Currency
-    ): BigDecimal? = lastKnownValue(pos, currency) ?: averageCost(pos, currency)
-
     private fun unitPriceOf(pos: Position): BigDecimal? =
         if (cashUtils.isCash(pos.asset)) BigDecimal.ONE else unitPrice(pos)
-
-    private fun averageCost(
-        pos: Position,
-        currency: Currency
-    ): BigDecimal? =
-        pos.moneyValues.values
-            .firstOrNull { it.currency.code == currency.code }
-            ?.averageCost
-            ?.takeIf { it.signum() != 0 }
 
     private fun rate(
         pos: Position,

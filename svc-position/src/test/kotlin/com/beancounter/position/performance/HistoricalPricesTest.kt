@@ -41,7 +41,7 @@ class HistoricalPricesTest {
         val held = position(listed, averageCost = "20")
 
         assertThat(prices.on(valuationDate).unitValue(held, USD)).isEqualByComparingTo("0")
-        assertThat(prices.on(valuationDate).transferValue(held, USD)).isEqualByComparingTo("0")
+        assertThat(prices.on(valuationDate).lastKnownValue(held, USD)).isEqualByComparingTo("0")
     }
 
     @Test

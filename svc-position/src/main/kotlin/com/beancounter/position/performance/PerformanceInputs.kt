@@ -59,7 +59,7 @@ class PerformanceInputs(
 
     /**
      * Prices and FX rates for every date in [valuationDates], which always open and
-     * close the requested window. The assets valued are added to [historyAssetIds], for the
+     * close the requested window, and for the earlier days units were moved in or out on. The assets valued are added to [historyAssetIds], for the
      * caller to send one nudge for all its portfolios; see [ensureAssetHistory].
      */
     fun prices(
@@ -70,12 +70,13 @@ class PerformanceInputs(
     ): HistoricalPrices {
         val token = tokenService.bearerToken
         val assets = collectAssets(transactions)
+        val dates = (transferDates(transactions).filter { it < valuationDates.first() } + valuationDates).distinct()
         historyAssetIds.addAll(
             assets.mapNotNull { it.resolvedAsset?.id ?: it.assetId.takeIf { id -> id.isNotEmpty() } }
         )
         return HistoricalPrices(
-            prefetchPrices(assets, collectSplits(transactions), valuationDates, token),
-            prefetchFxRates(collectFxPairs(transactions, portfolio), valuationDates, token),
+            prefetchPrices(assets, collectSplits(transactions), dates, token),
+            prefetchFxRates(collectFxPairs(transactions, portfolio), dates, token),
             boundary
         )
     }
@@ -124,6 +125,10 @@ class PerformanceInputs(
             .filter { !cashUtils.isCash(it) && !boundary.isExcluded(it) }
             .distinctBy { it.id }
             .map { PriceAsset(it) }
+
+    /** Units moved in or out are worth that day's price, whether or not it is one to show. */
+    private fun transferDates(transactions: List<Trn>): List<LocalDate> =
+        transactions.filter { boundary.isInKindTransfer(it) }.map { it.tradeDate }
 
     private fun collectFxPairs(
         transactions: List<Trn>,

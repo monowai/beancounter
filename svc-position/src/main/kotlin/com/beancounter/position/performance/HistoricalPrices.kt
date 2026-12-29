@@ -26,7 +26,13 @@ class HistoricalPrices(
     private val prices: BulkPriceResponse,
     private val fxCache: Map<String, FxPairResults>,
     private val boundary: TwrBoundary
-) {
+) : DayRates {
+    override fun of(
+        day: LocalDate,
+        from: Currency,
+        into: Currency
+    ): BigDecimal? = fxCache[day.toString()]?.rates?.get(IsoCurrencyPair(from.code, into.code))?.rate
+
     /** By ISO date, then asset id. bc-data answers with whole rows until it knows to send closes alone. */
     private val closes: Map<String, Map<String, BigDecimal>> =
         prices.closes.ifEmpty { prices.toClosesOnly().closes }
@@ -140,12 +146,13 @@ class PricesOnDate internal constructor(
     /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).
      * A cash unit is worth one of its currency, so needs no price. Null when a non-cash asset
-     * has no price, or there is no rate that day.
+     * has no price, or there is no rate that day nor an [otherRate] to take then.
      */
     fun unitValue(
         pos: Position,
-        currency: Currency
-    ): BigDecimal? = unitPriceOf(pos) convertedAt rate(pos, currency, rateOf)
+        currency: Currency,
+        otherRate: BigDecimal? = null
+    ): BigDecimal? = unitPriceOf(pos) convertedAt (rate(pos, currency, rateOf) ?: otherRate)
 
     private fun unitPriceOf(pos: Position): BigDecimal? =
         if (cashUtils.isCash(pos.asset)) BigDecimal.ONE else unitPrice(pos)

@@ -8,6 +8,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.merged
+import com.beancounter.common.model.rateFor
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
@@ -118,7 +119,7 @@ class SnapshotReplayer(
         val measured = boundary.leavingOut(omitted.leftOut)
         val inOrder = transactions.withSameDayReversalsRated().sortedWith(TrnType.inTradeOrder)
         val income = IncomeReplay(portfolio, measured, omitted.incomeApart)
-        val edge = EdgeCrossings(accumulator, measured)
+        val edge = EdgeCrossings(accumulator, measured, prices)
         val replay = SnapshotReplay(portfolio, inOrder, prices, edge, measured, income)
         return valuationDates.map { date ->
             val snapshot = replay.snapshotOn(date)
@@ -226,7 +227,9 @@ private class SnapshotReplay(
         val crossing = edge.accumulate(trn, positions) ?: return BigDecimal.ZERO
         val units = crossing.units ?: return crossing.money
         val position = positions.getOrThrow(trn.asset)
-        return prices.on(trn.tradeDate).unitValue(position, portfolio.currency)?.multiply(units)
+        val isQuotedAlike = trn.tradeCurrency.code == trn.asset.market.currency.code
+        val stated = if (isQuotedAlike) trn.rateFor(Position.In.PORTFOLIO) else null
+        return prices.on(trn.tradeDate).unitValue(position, portfolio.currency, stated)?.multiply(units)
     }
 }
 

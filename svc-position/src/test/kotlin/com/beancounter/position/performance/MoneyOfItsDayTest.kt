@@ -88,6 +88,120 @@ class MoneyOfItsDayTest {
         assertThat(chart.last().growthOf1000).isEqualByComparingTo("1000")
     }
 
+    @Test
+    fun `should take what paid for a holding outside growth at the rate of its day, not the deal's`() {
+        val held = trn(TrnType.ADD, share, "30", "0")
+        val bought =
+            trn(TrnType.BUY, share, "2", "1000", later).copy(
+                cashAsset = kiwis,
+                cashCurrency = NZD,
+                cashAmount = BigDecimal("-1520"),
+                tradeCashRate = BigDecimal("1.52"),
+                tradePortfolioRate = BigDecimal("1.52"),
+                tradeBaseRate = BigDecimal("0.95")
+            )
+
+        // The 1,520 is NZD, so EUR 912 at 0.60 and not 950.
+        assertThat(together(held, bought).last().lifetimeContributions).isEqualByComparingTo("-912")
+        assertThat(
+            alone(held, bought)
+                .data.series
+                .last()
+                .netContributions
+        ).isEqualByComparingTo("-1520")
+    }
+
+    @Test
+    fun `should take money in another currency at the rate of its day, and at the deal's when it has none`() {
+        val paid = trn(TrnType.DEPOSIT, dollars, "100", "100").copy(tradePortfolioRate = BigDecimal("1.45"))
+        val bought = trn(TrnType.BUY, share, "10", "100").copy(tradePortfolioRate = BigDecimal("1.45"))
+        val paidIn = { trn: Trn ->
+            alone(trn)
+                .data.series
+                .last()
+                .netContributions
+        }
+
+        listOf(paid, bought).forEach { assertThat(paidIn(it)).isEqualByComparingTo("150") }
+        rates = { _, day -> if (day == opened) null else "1.50" }
+        listOf(paid, bought).forEach { assertThat(paidIn(it)).isEqualByComparingTo("145") }
+        assertThat(paidIn(bought.copy(tradePortfolioRate = BigDecimal.ZERO))).isNull()
+    }
+
+    @Test
+    fun `should take money from before the chart at the rate of its day too`() {
+        val before = today.minusMonths(14)
+        rates = { _, day -> if (day == before) "1.40" else "1.50" }
+        val paid = trn(TrnType.DEPOSIT, dollars, "100", "100", before).copy(tradePortfolioRate = BigDecimal("1.45"))
+
+        assertThat(
+            alone(paid)
+                .data.series
+                .last()
+                .netContributions
+        ).isEqualByComparingTo("140")
+    }
+
+    @Test
+    fun `should take what a sale paid out in another currency`() {
+        val bought = trn(TrnType.BUY, share, "10", "100")
+        val sold =
+            trn(TrnType.SELL, share, "10", "100", later)
+                .copy(cashCurrency = eur, cashAmount = BigDecimal("88"), tradeCashRate = BigDecimal("0.88"))
+        val paidIn = {
+            alone(bought, sold)
+                .data.series
+                .last()
+                .netContributions
+        }
+
+        rates = { pair, _ -> if (pair == "EUR>NZD") "1.70" else "1.50" }
+        assertThat(paidIn()).isEqualByComparingTo("0.40") // 150 - 88 x 1.70
+        rates = { pair, _ -> if (pair == "EUR>NZD") null else "1.50" }
+        assertThat(paidIn()).isEqualByComparingTo("0") // The deal says that they were 100 USD.
+        val unstated = sold.copy(tradeCashRate = BigDecimal.ZERO)
+        assertThat(
+            alone(bought, unstated)
+                .data.series
+                .last()
+                .netContributions
+        ).isNull()
+    }
+
+    @Test
+    fun `should take units moved in at the rate the deal states when the day has none`() {
+        rates = { _, day -> if (day < opened.plusDays(3)) null else "1.50" }
+        val added = trn(TrnType.ADD, share, "10", "95").copy(tradePortfolioRate = BigDecimal("1.40"))
+
+        assertThat(
+            alone(added)
+                .data.series
+                .last()
+                .netContributions
+        ).isEqualByComparingTo("140")
+    }
+
+    @Test
+    fun `should not know what was earned when all that is held is left out`() {
+        val chart = alone(trn(TrnType.ADD, share, "70", "0")).data.series.last()
+
+        assertThat(listOf(chart.cumulativeIncome, chart.cumulativeDividends)).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should earn nothing by an entry reversed the same day, without a rate for it`() {
+        rates = { _, day -> if (day == later) null else "1.50" }
+        val bought = trn(TrnType.BUY, share, "10", "100")
+        listOf(dollars to TrnType.INCOME, share to TrnType.INCOME, share to TrnType.DIVI).forEach { (asset, type) ->
+            val entry = trn(type, asset, "29", "29", later).copy(tradePortfolioRate = BigDecimal.ZERO)
+            val reversal = entry.copy(tradeAmount = BigDecimal("-29"), quantity = BigDecimal("-29"))
+
+            val chart = together(bought, entry, reversal, view = NZD).data
+            assertThat(chart.series.last().cumulativeIncome).isEqualByComparingTo("0")
+            assertThat(chart.incomeLeftOut + chart.leftOut).isEmpty()
+        }
+    }
+
     /** From [day] on, of the portfolio alone and in a combined chart. */
     private fun growthFrom(
         day: LocalDate,

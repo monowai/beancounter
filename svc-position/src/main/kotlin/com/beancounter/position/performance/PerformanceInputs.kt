@@ -59,7 +59,7 @@ class PerformanceInputs(
 
     /**
      * Prices and FX rates for every date in [valuationDates], which always open and
-     * close the requested window, and for the earlier days units were moved in or out on. The assets
+     * close the requested window, and for the earlier days units, or money in another currency, moved in or out on. The assets
      * valued are added to [historyAssetIds], for the caller to send one nudge for all its portfolios; see
      * [ensureAssetHistory].
      */
@@ -71,13 +71,15 @@ class PerformanceInputs(
     ): HistoricalPrices {
         val token = tokenService.bearerToken
         val assets = collectAssets(transactions)
-        val dates = (transferDates(transactions).filter { it < valuationDates.first() } + valuationDates).distinct()
+        val opened = valuationDates.first()
+        val dates = (transferDates(transactions).filter { it < opened } + valuationDates).distinct()
+        val rateDates = (dates + foreignFlowDates(transactions, portfolio).filter { it < opened }).distinct().sorted()
         historyAssetIds.addAll(
             assets.mapNotNull { it.resolvedAsset?.id ?: it.assetId.takeIf { id -> id.isNotEmpty() } }
         )
         return HistoricalPrices(
             prefetchPrices(assets, collectSplits(transactions), dates, token),
-            prefetchFxRates(collectFxPairs(transactions, portfolio), dates, token),
+            prefetchFxRates(collectFxPairs(transactions, portfolio), rateDates, token),
             boundary
         )
     }
@@ -130,6 +132,17 @@ class PerformanceInputs(
     /** Units moved in or out are worth that day's price, whether or not it is one to show. */
     private fun transferDates(transactions: List<Trn>): List<LocalDate> =
         transactions.filter { boundary.isInKindTransfer(it) }.map { it.tradeDate }
+
+    /** Money that moved is worth what it was that day in the chart's currency. */
+    private fun foreignFlowDates(
+        transactions: List<Trn>,
+        portfolio: Portfolio
+    ): List<LocalDate> =
+        transactions
+            .filter { boundary.isFlowEvent(it) }
+            .filter { trn ->
+                listOfNotNull(trn.tradeCurrency, trn.cashCurrency).any { it.code != portfolio.currency.code }
+            }.map { it.tradeDate }
 
     private fun collectFxPairs(
         transactions: List<Trn>,

@@ -6,11 +6,9 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.model.rateFor
 import com.beancounter.common.model.recordCrossing
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
-import com.beancounter.common.utils.convertedAt
 import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
 import java.math.BigDecimal
@@ -18,6 +16,7 @@ import java.math.BigDecimal
 /**
  * What crosses the edge of a portfolio: the one definition behind the money moved on a day, the change of that
  * day and the contributions of growth. [boundary] says which assets are inside; every one of them unless told.
+ * [rates] are the market's; without them money counts at the rate its trn states.
  *
  * - Money that enters or leaves by itself does; see [TwrBoundary.isExternalCashFlow].
  * - A trade, dividend, income or cost with no cash asset settles outside: a buy or a cost is paid from there and
@@ -34,7 +33,8 @@ import java.math.BigDecimal
  */
 class EdgeCrossings(
     private val accumulator: Accumulator,
-    private val boundary: TwrBoundary = TwrBoundary.EVERYTHING
+    private val boundary: TwrBoundary = TwrBoundary.EVERYTHING,
+    private val rates: DayRates = DayRates.STATED
 ) {
     private val cashUtils = CashUtils()
 
@@ -61,11 +61,11 @@ class EdgeCrossings(
         return when {
             boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> {
                 val funds = trn.callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch
-                val money = trn.moneyMovedIn(positions.portfolio)
+                val money = trn.convert(trn.moneyMoved, positions.portfolio, rates)
                 Crossing(trn.asset, trn.tradeDate, money, trn.isMoneyIn, funds = funds)
             }
             boundary.isExcludedCashLeg(trn) -> {
-                val money = trn.cashLegIn(positions.portfolio)
+                val money = trn.convert(trn.cashLeg, positions.portfolio, rates)
                 Crossing(trn.asset, trn.tradeDate, money, TrnType.isCashCredited(trn.trnType))
             }
             boundary.isInKindTransfer(trn) -> {
@@ -92,7 +92,7 @@ class EdgeCrossings(
         return Crossing(
             trn.asset,
             trn.tradeDate,
-            money = paidIn convertedAt trn.rateFor(Position.In.PORTFOLIO),
+            money = trn.convert(Moved(paidIn, trn.tradeCurrency), positions.portfolio, rates),
             isIn = change.signum() > 0,
             isUnsaid = paidIn == null
         )

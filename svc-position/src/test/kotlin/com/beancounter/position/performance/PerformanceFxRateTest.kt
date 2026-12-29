@@ -286,7 +286,7 @@ class PerformanceFxRateTest {
             )
         whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenReturn(TrnResponse(listOf(bought, sold)))
         stubPrices()
-        stubRates()
+        stubRates { it != sold.tradeDate }
 
         val together = performanceService.aggregate(listOf(portfolio), 12, USD).data
         val alone = performanceService.calculate(portfolio, 12).data

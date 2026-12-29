@@ -29,14 +29,14 @@ class TrnAmountsTest {
     fun `should not know the cash leg when no trade to portfolio rate is stored`() {
         val trn = buy(cashAmount = "-100", tradePortfolioRate = BigDecimal.ZERO, portfolio = sgdPortfolio)
 
-        assertThat(trn.cashLegIn(sgdPortfolio)).isNull()
+        assertThat(trn.convert(trn.cashLeg, sgdPortfolio)).isNull()
     }
 
     @Test
     fun `should keep a cash leg already in portfolio currency unrounded`() {
         val trn = buy(cashAmount = "-100.125", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio)
 
-        val cashLeg = trn.cashLegIn(usdPortfolio)
+        val cashLeg = trn.convert(trn.cashLeg, usdPortfolio)
 
         assertThat(cashLeg).isEqualByComparingTo("-100.125")
     }
@@ -54,7 +54,7 @@ class TrnAmountsTest {
     fun `should convert the cash leg at the stored trade to portfolio rate`() {
         val trn = buy(cashAmount = "-100", tradePortfolioRate = BigDecimal("1.35"), portfolio = sgdPortfolio)
 
-        assertThat(trn.cashLegIn(sgdPortfolio)).isEqualByComparingTo("-135")
+        assertThat(trn.convert(trn.cashLeg, sgdPortfolio)).isEqualByComparingTo("-135")
     }
 
     @Test
@@ -68,7 +68,7 @@ class TrnAmountsTest {
                 tradeCashRate = BigDecimal("1.35")
             )
 
-        assertThat(expense.externalFlowIn(usdPortfolio)).isEqualByComparingTo("-100")
+        assertThat(expense.convert(expense.moneyMoved, usdPortfolio)).isEqualByComparingTo("-100")
     }
 
     private fun buy(

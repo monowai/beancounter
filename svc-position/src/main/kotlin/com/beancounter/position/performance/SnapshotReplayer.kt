@@ -9,6 +9,7 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.merged
 import com.beancounter.common.model.rateFor
+import com.beancounter.common.model.statedBalance
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.accumulation.Accumulator
@@ -41,7 +42,13 @@ class SnapshotReplayer(
     ): List<LeftOut> {
         val unknown = withoutCost(portfolio, transactions)
         if (transactions.any(boundary.leavingOut(unknown)::measures)) return unknown
-        val outside = transactions.map { it.asset }.filter(boundary::isExcluded).distinctBy { it.id }
+        val outside =
+            transactions
+                .filterNot {
+                    it.statesNothing
+                }.map { it.asset }
+                .filter(boundary::isExcluded)
+                .distinctBy { it.id }
         return unknown + outside.map { LeftOut.of(it, LeftOut.Reason.NOT_MEASURED) }
     }
 
@@ -237,7 +244,7 @@ private class SnapshotReplay(
         while (trnIndex < transactions.size && due(transactions[trnIndex])) {
             val trn = transactions[trnIndex]
             if (!wasHeld && trn.tradeDate != dealtOn) endDay()
-            if (boundary.measures(trn) && trn !in positions.takenBack) dealtOn = trn.tradeDate
+            if (boundary.measures(trn) && trn !in positions.takenBack && !trn.statesNothing) dealtOn = trn.tradeDate
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
             isPaidInto = isPaidInto || amount == null || amount.signum() > 0
@@ -267,6 +274,9 @@ private class SnapshotReplay(
         return prices.on(trn.tradeDate).unitValue(position, portfolio.currency, stated)?.multiply(units)
     }
 }
+
+/** A balance of nothing deals in nothing: whatever it ends was dealt in before it. */
+private val Trn.statesNothing get() = trnType == TrnType.BALANCE && statedBalance.signum() == 0
 
 private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)
 

@@ -314,6 +314,18 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should not start growth with a balance of nothing`() {
+        listOf(house, house.copy(includeInPerformance = true), kiwis).forEach { asset ->
+            val empty = trn(TrnType.BALANCE, asset, "0", "0")
+
+            assertThat(growthFrom(today.minusMonths(12), empty)).isNotEmpty.allSatisfy {
+                assertThat(it).isEqualByComparingTo("1000")
+            }
+            assertThat(alone(empty).data.leftOut + together(empty).data.leftOut).isEmpty()
+        }
+    }
+
+    @Test
     fun `should not know the growth of what was dealt in but never worth anything`() {
         val fee = trn(TrnType.EXPENSE, share, "0", "50")
         val sameDay = arrayOf(trn(TrnType.BUY, share, "10", "100"), trn(TrnType.SELL, share, "10", "120"))

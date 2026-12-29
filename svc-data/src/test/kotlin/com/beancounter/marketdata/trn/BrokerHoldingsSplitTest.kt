@@ -230,6 +230,29 @@ class BrokerHoldingsSplitTest {
             .containsExactlyInAnyOrder(TrnType.BUY, TrnType.SPLIT, TrnType.SELL)
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a trade dated after today is not held yet`(isAtBroker: Boolean) {
+        val user = SystemUser(id = "later-$isAtBroker", email = "later-$isAtBroker@test.com")
+        mockAuthConfig.login(user, systemUserService)
+        val broker = seedSplitScenario(user, "DBS", "LATER-$isAtBroker", "BSPL", sellQty = "40")
+        val trades = trnRepository.findAllByBrokerId(broker.id, user)
+        val sale = trades.single { it.trnType == TrnType.SELL }
+        sale.tradeDate = LocalDate.now().plusDays(2)
+        trades.forEach {
+            if (!isAtBroker) it.broker = null
+            trnRepository.save(it)
+        }
+        val brokerId = if (isAtBroker) broker.id else NO_BROKER
+
+        assertThat(trnBrokerService.getBrokerHoldings(brokerId).holdings.map { it.quantity })
+            .singleElement(BIG_DECIMAL)
+            .isEqualByComparingTo("48")
+        assertThat(trnBrokerService.getAssetBrokerHoldings(sale.asset.id).data.map { it.holding.quantity })
+            .singleElement(BIG_DECIMAL)
+            .isEqualByComparingTo("48")
+    }
+
     @Test
     fun `a split applies to units held at no broker`() {
         val user = SystemUser(id = "split-no-broker", email = "split-no-broker@test.com")

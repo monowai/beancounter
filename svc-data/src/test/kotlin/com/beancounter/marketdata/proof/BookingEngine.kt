@@ -170,9 +170,8 @@ class BookingEngine {
                 "brokerHoldings" to
                     books.brokers.mapValues { (id, _) ->
                         brokerTrns
-                            .getBrokerHoldings(
-                                id
-                            ).holdings
+                            .getBrokerHoldings(id, asAt)
+                            .holdings
                             .associate { it.assetId to it.quantity.toPlainString() }
                     }
             )

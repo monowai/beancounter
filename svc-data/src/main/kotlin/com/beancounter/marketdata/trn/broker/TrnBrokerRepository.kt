@@ -36,7 +36,8 @@ interface TrnBrokerRepository {
             "left join fetch t.cashCurrency " +
             "where t.broker.id = ?1 " +
             "and t.portfolio.owner = ?2 " +
-            "and t.status = ?3 " +
+            "and t.tradeDate <= ?3 " +
+            "and t.status = ?4 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -45,6 +46,7 @@ interface TrnBrokerRepository {
     fun findByBrokerIdAndOwner(
         brokerId: String,
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 
@@ -127,7 +129,8 @@ interface TrnBrokerRepository {
             "left join fetch t.cashCurrency " +
             "where t.broker is null " +
             "and t.portfolio.owner = ?1 " +
-            "and t.status = ?2 " +
+            "and t.tradeDate <= ?2 " +
+            "and t.status = ?3 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -135,6 +138,7 @@ interface TrnBrokerRepository {
     )
     fun findWithNoBroker(
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 
@@ -237,7 +241,8 @@ interface TrnBrokerRepository {
             "where t.asset.id = ?1 " +
             "and t.broker is not null " +
             "and t.portfolio.owner = ?2 " +
-            "and t.status = ?3 " +
+            "and t.tradeDate <= ?3 " +
+            "and t.status = ?4 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -246,6 +251,7 @@ interface TrnBrokerRepository {
     fun findByAssetAndOwner(
         assetId: String,
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 
@@ -264,7 +270,8 @@ interface TrnBrokerRepository {
             "where t.asset.id = ?1 " +
             "and t.broker is null " +
             "and t.portfolio.owner = ?2 " +
-            "and t.status = ?3 " +
+            "and t.tradeDate <= ?3 " +
+            "and t.status = ?4 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -273,6 +280,7 @@ interface TrnBrokerRepository {
     fun findWithNoBrokerByAssetAndOwner(
         assetId: String,
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 

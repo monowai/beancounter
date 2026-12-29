@@ -16,6 +16,7 @@ import com.beancounter.marketdata.trn.TrnRepository
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.time.LocalDate
 
 /**
  * Service for broker-related transaction operations including holdings aggregation and transfers.
@@ -44,7 +45,7 @@ class TrnBrokerService(
      */
     fun findForBroker(
         brokerId: String,
-        tradeDate: java.time.LocalDate
+        tradeDate: LocalDate
     ): Collection<Trn> {
         val user = systemUserService.getOrThrow()
 
@@ -96,11 +97,16 @@ class TrnBrokerService(
      * Get aggregated holdings for a specific broker for reconciliation.
      * Calculates net quantities by asset based on settled transactions.
      * Pass "NO_BROKER" to find transactions that need broker assignment.
+     *
+     * @param tradeDate transactions up to this date
      */
-    fun getBrokerHoldings(brokerId: String): BrokerHoldingsResponse {
+    fun getBrokerHoldings(
+        brokerId: String,
+        tradeDate: LocalDate = DateUtils().date
+    ): BrokerHoldingsResponse {
         val user = systemUserService.getOrThrow()
 
-        val (brokerIdResult, brokerName, transactions) = resolveBrokerTransactions(brokerId, user)
+        val (brokerIdResult, brokerName, transactions) = resolveBrokerTransactions(brokerId, user, tradeDate)
         log.trace("Found ${transactions.size} transactions for broker: $brokerName")
 
         val holdings = BrokerHoldingAggregation.holdings(transactions)
@@ -118,7 +124,7 @@ class TrnBrokerService(
      * [brokerId]: what [getBrokerHoldings] nets, for a caller that replays them.
      */
     fun settledTrns(brokerId: String): Collection<Trn> =
-        resolveBrokerTransactions(brokerId, systemUserService.getOrThrow()).third
+        resolveBrokerTransactions(brokerId, systemUserService.getOrThrow(), DateUtils().date).third
 
     /**
      * Reverse lookup: which broker(s) hold [assetId] for the calling user, shaped
@@ -134,12 +140,13 @@ class TrnBrokerService(
     fun getAssetBrokerHoldings(assetId: String): AssetBrokerHoldingsResponse {
         val user = systemUserService.getOrThrow()
 
-        val brokerTrades = trnRepository.findByAssetAndOwner(assetId, user, TrnStatus.SETTLED)
-        val noBrokerTrades = trnRepository.findWithNoBrokerByAssetAndOwner(assetId, user, TrnStatus.SETTLED)
+        val today = DateUtils().date
+        val brokerTrades = trnRepository.findByAssetAndOwner(assetId, user, today, TrnStatus.SETTLED)
+        val noBrokerTrades = trnRepository.findWithNoBrokerByAssetAndOwner(assetId, user, today, TrnStatus.SETTLED)
         if (brokerTrades.isEmpty() && noBrokerTrades.isEmpty()) {
             return AssetBrokerHoldingsResponse()
         }
-        val splits = trnRepository.findSplitsByAssetAndOwner(assetId, user, DateUtils().date, TrnStatus.SETTLED)
+        val splits = trnRepository.findSplitsByAssetAndOwner(assetId, user, today, TrnStatus.SETTLED)
 
         val groups = linkedMapOf<String, MutableList<Trn>>()
         val brokerNames = mutableMapOf<String, String>()
@@ -172,16 +179,17 @@ class TrnBrokerService(
 
     private fun resolveBrokerTransactions(
         brokerId: String,
-        user: SystemUser
+        user: SystemUser,
+        tradeDate: LocalDate
     ): Triple<String, String, Collection<Trn>> {
         val (name, trades) =
             if (brokerId == NO_BROKER) {
-                "No Broker" to trnRepository.findWithNoBroker(user, TrnStatus.SETTLED)
+                "No Broker" to trnRepository.findWithNoBroker(user, tradeDate, TrnStatus.SETTLED)
             } else {
                 val broker = brokerOf(brokerId, user)
-                broker.name to trnRepository.findByBrokerIdAndOwner(broker.id, user, TrnStatus.SETTLED)
+                broker.name to trnRepository.findByBrokerIdAndOwner(broker.id, user, tradeDate, TrnStatus.SETTLED)
             }
-        val splits = trnRepository.findBrokerSplits(brokerId, user, DateUtils().date, TrnStatus.SETTLED)
+        val splits = trnRepository.findBrokerSplits(brokerId, user, tradeDate, TrnStatus.SETTLED)
         return Triple(brokerId, name, trades + splits)
     }
 

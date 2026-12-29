@@ -262,6 +262,48 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should go on with the rest from the day a holding is stated at nothing`() {
+        val home = house.copy(includeInPerformance = true)
+        closes = { asset, day ->
+            when {
+                asset.id == house.id -> "1"
+                day < later -> "100"
+                day < later.plusMonths(2) -> "105"
+                else -> "110"
+            }
+        }
+        val trns =
+            arrayOf(
+                trn(TrnType.BUY, share, "100", "10000"),
+                trn(TrnType.BALANCE, home, "500000", "500000"),
+                trn(TrnType.DIVI, share, "0", "20"),
+                trn(TrnType.BALANCE, home, "0", "0", later)
+            )
+
+        val alone = alone(*trns).data
+        val together = together(*trns, view = NZD).data
+
+        val told =
+            listOf(
+                alone.series.associate { it.date to listOf(it.growthOf1000, it.netContributions, it.cumulativeIncome) },
+                together.series.associate {
+                    it.date to listOf(it.growthOf1000, it.lifetimeContributions, it.cumulativeIncome)
+                }
+            )
+
+        told.forEach { days ->
+            val eve = days.filterKeys { it >= opened && it < later }.values
+            assertThat(eve.map { it[0]?.toInt() to it[1]?.toInt() }).isNotEmpty.containsOnly(1000 to 764970)
+            // The dividend of 30 was paid out.
+            val (growth, paidIn, income) = days.getValue(later)
+            assertThat(growth).isEqualByComparingTo("1050")
+            assertThat(paidIn).isEqualByComparingTo("14970")
+            assertThat(income).isEqualByComparingTo("30")
+            assertThat(days.getValue(today)[0]).isEqualByComparingTo("1100")
+        }
+    }
+
+    @Test
     fun `should grow by nothing when all there is was taken back the same day`() {
         val taken = trn(TrnType.DEDUCTION, kiwis, "435.80", "435.80").copy(tradeCurrency = NZD)
         val back = taken.copy(quantity = BigDecimal("-435.80"), tradeAmount = BigDecimal("-435.80"))

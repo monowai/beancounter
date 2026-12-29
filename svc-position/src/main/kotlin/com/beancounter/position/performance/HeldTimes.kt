@@ -102,7 +102,12 @@ internal class HeldTimes(
         if (current == null && !isHeld && times.isNotEmpty()) return times
         val time = current ?: HeldTime(from = trn.tradeDate)
         val wasHeld = time.hadUnits || isHeld
-        val isUnknown = isHeld && position.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).costBasis == null
+        val isUnknown =
+            if (isHeld) {
+                position.getMoneyValues(Position.In.PORTFOLIO, portfolio.currency).costBasis == null
+            } else {
+                position.endedUnsaid
+            }
         val now =
             time.copy(
                 to = trn.tradeDate.takeIf { wasHeld && !isHeld },
@@ -111,6 +116,9 @@ internal class HeldTimes(
             )
         return if (current == null) times + now else times.dropLast(1) + now
     }
+
+    /** Whether a balance of nothing ended it, and nothing says what of it was paid out and what was lost. */
+    private val Position.endedUnsaid get() = deals.lastOrNull()?.run { isRestated && paid == null } == true
 
     /** This, found anew on [day], with the days on which it was told otherwise [before] as they were. */
     private fun ChartedAsset.after(

@@ -22,6 +22,7 @@ import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.CostAdjustBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
@@ -80,7 +81,15 @@ class PortfolioConsolidationReturnsTest {
         }
     private val accumulator =
         Accumulator(
-            TrnBehaviourFactory(listOf(BuyBehaviour(), SellBehaviour(), ExpenseBehaviour(), DividendBehaviour()))
+            TrnBehaviourFactory(
+                listOf(
+                    BuyBehaviour(),
+                    SellBehaviour(),
+                    ExpenseBehaviour(),
+                    DividendBehaviour(),
+                    CostAdjustBehaviour()
+                )
+            )
         )
 
     private fun consolidated(
@@ -194,6 +203,32 @@ class PortfolioConsolidationReturnsTest {
 
         assertThat(listOf(flows, sameDay).map { it.cashFlows.size }).containsOnly(3)
         assertThat(flows.closedCycles + sameDay.closedCycles).isEmpty()
+    }
+
+    @Test
+    fun `should count a cost set after its portfolio sold out with the holding another has by then`() {
+        val soldOut = listOf(buy, sell(bought.plusDays(5)))
+        val reopened = bought.plusDays(9)
+        val adjusted = { date: LocalDate, amount: String ->
+            buy.copy(
+                trnType = TrnType.COST_ADJUST,
+                tradeDate = date,
+                quantity = BigDecimal.ZERO,
+                tradeAmount = BigDecimal(amount)
+            )
+        }
+        val flowsWith = { adjustment: Trn ->
+            consolidated(USD, soldOut + adjustment, listOf(buy.copy(tradeDate = reopened)))
+                .cashFlowsIn(Position.In.TRADE)
+                .cashFlows
+        }
+
+        // A cost is adjusted after the purchases of its day, whichever way it goes.
+        listOf(reopened to "40", reopened to "-40", reopened.plusDays(1) to "40").forEach { (date, amount) ->
+            assertThat(flowsWith(adjusted(date, amount)))
+                .containsExactlyInAnyOrder(CashFlow(-1000.0, reopened), CashFlow(-amount.toDouble(), date))
+        }
+        assertThat(flowsWith(adjusted(reopened.minusDays(1), "40"))).containsExactly(CashFlow(-1000.0, reopened))
     }
 
     @Test

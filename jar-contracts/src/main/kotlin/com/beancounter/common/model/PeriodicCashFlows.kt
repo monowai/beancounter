@@ -34,12 +34,16 @@ class PeriodicCashFlows {
     private val unknown = mutableListOf<Entry>()
     private val unknownBefore = mutableListOf<List<Entry>>()
 
-    /** What was earned or paid while no units were held: a dividend after a sale, a cost before a purchase. */
-    private val unheld = mutableListOf<CashFlow>()
+    /**
+     * What was earned, paid or adjusted while no units were held, and whether it is income: a dividend after a
+     * sale, a cost before a purchase.
+     */
+    private val unheld = mutableMapOf<CashFlow, Boolean>()
 
     /** A flow as [add] places it in a cycle of a holding that several have together. */
     data class Entry(
         val date: LocalDate,
+        /** Whether it is of what was held before the purchases of its day; see [TrnType.sameDayOrder]. */
         val isIncome: Boolean,
         /** Which cycle of its own holding it is in, from 0. */
         val cycle: Int,
@@ -74,11 +78,10 @@ class PeriodicCashFlows {
             // Dated when the cost was paid: an ADD's cost date can precede its trade date.
             val amount = it.returned convertedAt rate
             if (amount == null) {
-                val isIncome = (it.returned?.signum() ?: 0) > 0
-                unknown.add(Entry(it.costPaidOn, isIncome, cycleEnds.size, isUnheld))
+                unknown.add(Entry(it.costPaidOn, it.trnType.isIncome, cycleEnds.size, isUnheld))
             } else if (amount.signum() != 0) {
                 val flow = CashFlow(amount.toDouble(), it.costPaidOn)
-                if (isUnheld) unheld.add(flow)
+                if (isUnheld) unheld[flow] = it.trnType.isIncome
                 record(Recorded(it.trnType, it.isReversal, flow))
             }
         }
@@ -123,7 +126,7 @@ class PeriodicCashFlows {
     private fun entries(): List<Pair<CashFlow, Entry>> =
         (closedCycles + cashFlows).mapIndexed { index, flow ->
             val cycle = cycleEnds.count { it <= index }
-            flow to Entry(flow.date, isIncome = flow.amount > 0, cycle, isUnheld = flow in unheld)
+            flow to Entry(flow.date, isIncome = unheld[flow] == true, cycle, isUnheld = flow in unheld)
         }
 
     /**

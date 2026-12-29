@@ -78,7 +78,7 @@ class Position(
 
     /** Records what [trn] paid into or returned from the holding, in every currency it is tracked in. */
     fun recordCashFlow(trn: Trn) {
-        val isUnheld = trn.trnType.earnsOrCosts && !quantityValues.hasPosition()
+        val isUnheld = trn.trnType.leavesUnitsAlone && !quantityValues.hasPosition()
         distinctCurrencies().forEach { cashFlowsIn(it).add(trn, trn.rateInto(it, getMoneyValues(it)), isUnheld) }
     }
 

@@ -44,6 +44,14 @@ enum class TrnType {
     val earnsOrCosts: Boolean
         get() = this in returns
 
+    /** What a holding earned. */
+    val isIncome: Boolean
+        get() = this in income
+
+    /** What says something of a holding's money and moves no unit of it. */
+    val leavesUnitsAlone: Boolean
+        get() = earnsOrCosts || this == COST_ADJUST
+
     /** What the type does to cash: 1 brings it in, -1 takes it out, 0 leaves it alone. */
     val cashSign: Int
         get() =
@@ -56,11 +64,13 @@ enum class TrnType {
     companion object {
         private val moneyAlone = setOf(DEPOSIT, WITHDRAWAL, INCOME, DEDUCTION, EXPENSE)
 
-        private val returns = setOf(DIVI, INCOME, DEDUCTION, EXPENSE)
+        private val income = setOf(DIVI, INCOME)
+
+        private val returns = income + setOf(DEDUCTION, EXPENSE)
 
         /** The types with a place of their own before the rest of a day, in order. */
         private val sameDayGroups =
-            listOf(setOf(SPLIT), setOf(DIVI, INCOME), setOf(BUY, ADD), setOf(COST_ADJUST), setOf(SELL, REDUCE))
+            listOf(setOf(SPLIT), income, setOf(BUY, ADD), setOf(COST_ADJUST), setOf(SELL, REDUCE))
 
         /** Trade date order, and [sameDayOrder] within a trade date. The sort is stable. */
         val inTradeOrder: Comparator<Trn> = compareBy({ it.tradeDate }, { it.trnType.sameDayOrder })

@@ -22,7 +22,10 @@ data class PerformanceDataPoint(
     /** Null when the price or rate of something held that day is not known. */
     @get:Money
     val marketValue: BigDecimal? = BigDecimal.ZERO,
-    /** Null from the first day money moved at a rate that is not known. */
+    /**
+     * Null from the first day money moved at a rate that is not known. Null on every day, as [cumulativeDividends]
+     * and [cumulativeIncome] are, when [PerformanceData.leftOut] names all that was ever held.
+     */
     @get:Money
     val netContributions: BigDecimal? = BigDecimal.ZERO,
     val cumulativeReturn: BigDecimal? = null,

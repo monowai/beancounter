@@ -56,9 +56,20 @@ class AggregatePerformanceComposer(
         }
         val allTotals = dates.indices.map { i -> totalOf(perPortfolioDays.map { it[i] }) }
         val leftOut = perPortfolio.flatMap { it.second.leftOut }.merged()
-        // With all that is held left out, there is nothing to have grown, nor is what was paid in known.
+        // With all that is held left out, there is nothing to have grown, nor is what was paid in or earned known.
         val isMeasured = leftOut.isEmpty() || allTotals.any { it.holdsUnits }
-        val totals = if (isMeasured) allTotals else allTotals.map { it.copy(contrib = null) }
+        val totals =
+            if (isMeasured) {
+                allTotals
+            } else {
+                allTotals.map {
+                    it.copy(
+                        contrib = null,
+                        divs = null,
+                        income = null
+                    )
+                }
+            }
         val cumFactor = if (isMeasured) chainedFactors(perPortfolioDays, totals) else totals.map { null }
 
         val firstKnown = totals.firstOrNull { it.mv != null && isMeasured }

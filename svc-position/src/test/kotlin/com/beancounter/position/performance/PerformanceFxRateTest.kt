@@ -190,6 +190,9 @@ class PerformanceFxRateTest {
         assertThat(data.series.map { it.netContributions }).isNotEmpty().containsOnlyNulls()
         val together = performanceService.aggregate(listOf(portfolio), 12, USD).data.series
         assertThat(together.flatMap { listOf(it.netContributions, it.lifetimeContributions) }).containsOnlyNulls()
+        // Nor what it earned.
+        assertThat(data.series.flatMap { listOf(it.cumulativeIncome, it.cumulativeDividends) }).containsOnlyNulls()
+        assertThat(together.flatMap { listOf(it.cumulativeIncome, it.cumulativeDividends) }).containsOnlyNulls()
         assertThat(data.series.last().growthOf1000).isNull()
     }
 

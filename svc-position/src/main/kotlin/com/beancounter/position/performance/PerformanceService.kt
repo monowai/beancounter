@@ -32,8 +32,16 @@ import java.util.concurrent.ConcurrentHashMap
 /** Whether there ever was anything beside what growth leaves out. */
 private fun List<CachedSnapshot>.isMeasured() = lastOrNull()?.leftOut.isNullOrEmpty() || any { it.holdsUnits }
 
-private fun PerformanceResponse.withoutContributions() =
-    copy(data = data.copy(series = data.series.map { it.copy(netContributions = null) }))
+private fun PerformanceResponse.withoutSums() =
+    copy(
+        data =
+            data.copy(
+                series =
+                    data.series.map {
+                        it.copy(netContributions = null, cumulativeDividends = null, cumulativeIncome = null)
+                    }
+            )
+    )
 
 /**
  * Calculates portfolio performance using Time-Weighted Return (TWR).
@@ -66,8 +74,8 @@ class PerformanceService(
         val chart = chart(portfolio, startDate, endDate)
         val (valued, shown) = valued(listOf(chart), startDate)
         val response = response(chart, valued.single()) { it in shown }
-        // Nothing beside what is left out: what was paid in for that is not known, so neither is anything here.
-        return if (valued.single().isMeasured()) response else response.withoutContributions()
+        // Nothing beside what is left out: what was paid in for that, or earned by it, is not known here.
+        return if (valued.single().isMeasured()) response else response.withoutSums()
     }
 
     /**

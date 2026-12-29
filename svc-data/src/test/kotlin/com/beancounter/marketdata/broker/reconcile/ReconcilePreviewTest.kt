@@ -911,6 +911,23 @@ class ReconcilePreviewTest {
     }
 
     @Test
+    fun `should estimate a listing new to Beancounter in its market's currency, whatever the search says`() {
+        val nameless = listing("RCNV7", NASDAQ.code).copy(currency = null)
+        searchFinds("RCNV7", "FIGI", nameless)
+        // The search answers in USD for a listing on ASX.
+        searchFinds("RCNV8", "FIGI", listing("RCNV8", ASX.code))
+        val valued = shown("RCNV7", "4", market = null).copy(marketValue = BigDecimal("1000"), currency = "USD")
+
+        val rows =
+            previewOf("RCN-WORTH5", RECORD_DATE, valued, valued.copy(currency = "$"), valued.copy(code = "RCNV8"))
+
+        assertThat(rows.map { it.assetId }).containsOnlyNulls()
+        assertThat(rows.map { it.status })
+            .containsExactly(RowStatus.READY, RowStatus.READY, RowStatus.NEEDS_COST)
+        assertThat(rows.first().cost).isEqualByComparingTo("1000")
+    }
+
+    @Test
     fun `should add the shortfall at its share of what the shown holding is worth`() {
         val user = login("worth-share")
         val portfolio = portfolio("RCN-WORTH3")

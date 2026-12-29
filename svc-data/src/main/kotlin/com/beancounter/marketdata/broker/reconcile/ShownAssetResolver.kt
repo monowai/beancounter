@@ -6,6 +6,7 @@ import com.beancounter.common.model.Asset
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.search.AssetSearchService
 import com.beancounter.marketdata.broker.GlobalBroker
+import com.beancounter.marketdata.markets.MarketService
 import com.beancounter.marketdata.trn.BrokerHoldingPosition
 import org.springframework.stereotype.Component
 import java.util.Locale
@@ -17,7 +18,8 @@ import java.util.Locale
 @Component
 class ShownAssetResolver(
     private val assetFinder: AssetFinder,
-    private val assetSearchService: AssetSearchService
+    private val assetSearchService: AssetSearchService,
+    private val marketService: MarketService
 ) {
     /**
      * A market the row names is used as it is. Otherwise, in order: the asset the broker
@@ -124,11 +126,21 @@ class ShownAssetResolver(
 
     private fun known(asset: Asset) = FoundAsset(asset.id, asset.code, asset.name, asset.tradeCurrency(), asset)
 
-    /** A search result may already be Beancounter's; otherwise it is created under [code] on record. */
+    /**
+     * A search result may already be Beancounter's; otherwise it is created under [code] on
+     * record, trading in its market's currency whatever the search says, which is often nothing.
+     */
     private fun listing(
         code: String,
         result: AssetSearchResult
-    ) = FoundAsset(result.assetId, code, result.name, result.currency)
+    ): FoundAsset =
+        result.assetId?.let { assetFinder.findOrNull(it) }?.let { known(it) }
+            ?: FoundAsset(
+                result.assetId,
+                code,
+                result.name,
+                marketService.getMarketOrNull(result.market)?.currency?.code
+            )
 
     companion object {
         /** A row's code is whole however short, as F (Ford) is: search from one letter. */

@@ -2,6 +2,7 @@ package com.beancounter.position.valuation
 
 import com.beancounter.client.services.StaticService
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
@@ -55,7 +56,7 @@ class PortfolioConsolidation(
                 it.averageCost = averageCost.value(it.costBasis, target.quantityValues.getTotal())
             }
         }
-        sources.flatMap { it.crossings }.forEach(aggregated::recordCrossing)
+        sources.crossingsTogether().forEach(aggregated::recordCrossing)
         applyPortfolioBreakdown(aggregated, perPortfolio)
         return aggregated
     }
@@ -94,6 +95,18 @@ class PortfolioConsolidation(
             breakdownByAsset[position.asset.id]?.let { position.portfolioBreakdown = it.toList() }
         }
     }
+}
+
+/** What crossed the edge of them all: cash that one moved to settle a trade of another stayed inside. */
+private fun List<Positions>.crossingsTogether(): List<Crossing> {
+    val funded = flatMap { positions -> positions.crossings.mapNotNull { it.funds }.distinct() }
+    val inside =
+        funded
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+    return flatMap { it.crossings }.filterNot { it.funds in inside }
 }
 
 private fun Position.addHolding(source: Position) {

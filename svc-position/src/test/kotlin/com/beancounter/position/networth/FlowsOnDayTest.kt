@@ -2,6 +2,7 @@ package com.beancounter.position.networth
 
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.Trn
@@ -87,6 +88,20 @@ class FlowsOnDayTest {
     @Test
     fun `should count currency bought with no account to pay for it as money in`() {
         assertFlows("500", "0", onCash(TrnType.FX_BUY, "500"))
+    }
+
+    @Test
+    fun `should know which trade of another portfolio cash was moved for`() {
+        val leg =
+            onCash(
+                TrnType.WITHDRAWAL,
+                "30"
+            ).copy(callerRef = CallerRef(CallerRef.AUTO_SETTLE, "trade-1", "leg-1"))
+        val imported = onCash(TrnType.WITHDRAWAL, "30").copy(callerRef = CallerRef("BANK", "batch-1", "line-1"))
+
+        val moved = valued(portfolio, listOf(leg, imported), mapOf(dollars to "1")).crossings
+
+        assertThat(moved.map { it.funds }).containsExactly("trade-1", null)
     }
 
     @Test

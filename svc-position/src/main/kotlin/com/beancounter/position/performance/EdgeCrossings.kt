@@ -1,5 +1,6 @@
 package com.beancounter.position.performance
 
+import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -52,7 +53,9 @@ class EdgeCrossings(
         accumulator.accumulate(trn, positions)
         return when {
             boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> {
-                Crossing(trn.asset, trn.tradeDate, trn.moneyMovedIn(positions.portfolio), trn.isMoneyIn)
+                val funds = trn.callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch
+                val money = trn.moneyMovedIn(positions.portfolio)
+                Crossing(trn.asset, trn.tradeDate, money, trn.isMoneyIn, funds = funds)
             }
             boundary.isExcludedCashLeg(trn) -> {
                 val money = trn.cashLegIn(positions.portfolio)

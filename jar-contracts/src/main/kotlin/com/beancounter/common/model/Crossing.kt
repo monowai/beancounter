@@ -14,5 +14,7 @@ data class Crossing(
     /** Units that moved without money, negative when they left: what they are worth that day is [money]. */
     val units: BigDecimal? = null,
     /** Whether a balance changed by an amount of which nobody said what was paid in or out. */
-    val isUnsaid: Boolean = false
+    val isUnsaid: Boolean = false,
+    /** The trade that a funding portfolio paid for or was paid by: its other half is where the trade is. */
+    val funds: String? = null
 )

@@ -7,6 +7,7 @@ import com.beancounter.common.contracts.FxPairResults
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CashFlow
+import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
@@ -205,6 +206,30 @@ class PortfolioConsolidationReturnsTest {
 
         assertThat(flows.isKnown).isTrue()
         assertThat(flows.lifetime().isKnown).isFalse()
+    }
+
+    @Test
+    fun `should not count cash one portfolio moved to settle a trade of another as money in or out`() {
+        val paid = moved("-900", "trade-1")
+        val received = moved("900", "trade-1")
+        val alone = moved("-50", "trade-2")
+        val deposit = moved("900")
+
+        val together = consolidatedCrossings(listOf(paid, alone, moved("-900")), listOf(received, deposit))
+
+        assertThat(together.flowsOnDay.inflow).isEqualByComparingTo("900")
+        assertThat(together.flowsOnDay.outflow).isEqualByComparingTo("-950")
+    }
+
+    /** Settles the trade [funds] names, when it names one. */
+    private fun moved(
+        amount: String,
+        funds: String? = null
+    ) = Crossing(asset, bought, BigDecimal(amount), isIn = !amount.startsWith("-"), funds = funds)
+
+    private fun consolidatedCrossings(vararg perPortfolio: List<Crossing>): Positions {
+        val each = perPortfolio.map { moved -> source to Positions(source).apply { crossings = moved } }
+        return PortfolioConsolidation(mock()).consolidate(source, each)
     }
 
     @Test

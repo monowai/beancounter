@@ -342,7 +342,8 @@ class WriteAccessTest {
                     "POST /assets/config/{assetId}",
                     "DELETE /assets/config/{assetId}",
                     "POST /assets/valuations/confirm",
-                    "PUT /assets/valuations/order"
+                    "PUT /assets/valuations/order",
+                    "PUT /assets/{assetId}/account-number"
                 ),
             "changes the caller's own account, portfolios, brokers and lists" to
                 setOf(

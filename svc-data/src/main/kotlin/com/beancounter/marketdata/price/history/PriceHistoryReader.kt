@@ -9,7 +9,6 @@ import com.beancounter.common.model.MarketData
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.price.MarketDataRepo
 import com.beancounter.marketdata.providers.MarketDataPriceProvider
-import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -54,7 +53,8 @@ class PriceHistoryReader(
      * the caller has trns for; stored rows that never recorded one are rebased by them.
      *
      * Implementation note: a single window query loads every row for the requested assets
-     * between [min(dates) - FALLBACK_LOOKBACK_DAYS] and [max(dates)]. Exact + nearest-prior
+     * between [min(dates) - FALLBACK_LOOKBACK_DAYS] and [max(dates)]; assets without one by
+     * the first date add the last row they had before, in one more query. Exact + nearest-prior
      * resolution then runs in memory. The prior implementation issued a per-(asset, date)
      * `findTop1...` fallback query for every weekend/holiday slot, which timed out under
      * the wealth-performance "ALL" chart load (assets × ~50 monthly dates → hundreds of DB
@@ -82,7 +82,7 @@ class PriceHistoryReader(
         // charts don't span split dates with raw pre-split closes (the DB stores raw
         // closes for any provider that doesn't carry split coefficients on each row,
         // e.g. Alpha TIME_SERIES_DAILY).
-        val stored = window.groupBy { it.asset.id }
+        val stored = (rowsBefore(window, assets, minDate) + window).groupBy { it.asset.id }
         val splits =
             stored
                 .mapValues { (id, series) ->
@@ -91,9 +91,6 @@ class PriceHistoryReader(
         val byAsset =
             stored
                 .mapValues { (id, series) -> adjustSeriesForSplits(series, splits[id]) }
-                .toMutableMap()
-
-        topUpMissingPrivateAssets(assets, byAsset, maxDate)
 
         val result = mutableMapOf<String, List<MarketData>>()
         for (date in dates) {
@@ -139,29 +136,22 @@ class PriceHistoryReader(
     }
 
     /**
-     * PRIVATE-market assets (user-entered prices for real estate, art, etc.) can go
-     * months between updates — the FALLBACK_LOOKBACK_DAYS window that suits listed
-     * markets is far too narrow to reach their single price row. Top up any PRIVATE
-     * asset that came back empty from the windowed load with its single latest
-     * on-or-before-maxDate row, so the existing [nearestOnOrBefore] resolution below
-     * picks it up for every requested date instead of silently omitting the asset
-     * (which pushed svc-position back onto its purchase-cost fallback, see #1045).
-     * One extra query per missing PRIVATE asset — they are rare (typically 1-2 per
-     * user) so this doesn't reintroduce the N+1 pattern the window query replaced.
+     * The last row before the window of each asset that has none in it by [minDate]: a share that has not
+     * traded for long, or a PRIVATE asset, whose owner can go months between updates (#1045). A close stands
+     * until there is a later one, however old, as it does where holdings are valued for a single day.
      */
-    private fun topUpMissingPrivateAssets(
+    private fun rowsBefore(
+        window: List<MarketData>,
         assets: Collection<Asset>,
-        byAsset: MutableMap<String, List<MarketData>>,
-        maxDate: LocalDate
-    ) {
-        assets
-            .asSequence()
-            .filter { it.market.code == PrivateMarketDataProvider.ID && byAsset[it.id].isNullOrEmpty() }
-            .forEach { asset ->
-                marketDataRepo
-                    .findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(asset, maxDate)
-                    .ifPresent { latest -> byAsset[asset.id] = listOf(latest) }
-            }
+        minDate: LocalDate
+    ): List<MarketData> {
+        val covered = window.filterNot { it.priceDate.isAfter(minDate) }.map { it.asset.id }.toSet()
+        val missing = assets.filterNot { it.id in covered }
+        return if (missing.isEmpty()) {
+            emptyList()
+        } else {
+            marketDataRepo.findLatestByAssetInAndPriceDateLessThanEqual(missing, minDate)
+        }
     }
 
     /**

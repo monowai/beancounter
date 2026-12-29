@@ -42,7 +42,7 @@ class SnapshotReplayer(
         val unknown = withoutCost(portfolio, transactions)
         if (transactions.any(boundary.leavingOut(unknown)::measures)) return unknown
         val outside = transactions.map { it.asset }.filter(boundary::isExcluded).distinctBy { it.id }
-        return unknown + outside.map { LeftOut.of(it, LeftOut.Reason.NO_COST) }
+        return unknown + outside.map { LeftOut.of(it, LeftOut.Reason.NOT_MEASURED) }
     }
 
     /**

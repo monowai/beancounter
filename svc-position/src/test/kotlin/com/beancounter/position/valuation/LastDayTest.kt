@@ -135,6 +135,20 @@ class LastDayTest {
         if (days == 0L) assertThat(beside).isEqualTo(alone) else assertThat(beside).isNull()
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["1", "0", ""])
+    fun `should name no holding in a total for being kept out of performance`(close: String) {
+        val closes = if (close.isEmpty()) emptyMap() else mapOf(house to close)
+        val stated = trn(TrnType.BALANCE, house, "110000", "110000", before)
+        val restated = trn(TrnType.BALANCE, house, "120000", "120000")
+        val broughtIn = trn(TrnType.ADD, house, "110000", "110000", before)
+
+        listOf(listOf(stated), listOf(stated, restated), listOf(broughtIn)).forEach { trns ->
+            assertThat(valued(portfolio, trns, closes).totals.values.flatMap { it.leftOut })
+                .noneMatch { it.reason == LeftOut.Reason.NOT_MEASURED }
+        }
+    }
+
     /** Of all that has no sector, in the currency it trades in. */
     private val Positions.tradeReturn
         get() =

@@ -72,11 +72,11 @@ class MoneyOfItsDayTest {
             assertThat(alone(it).data.series).isNotEmpty.allSatisfy { point ->
                 assertThat(listOf(point.growthOf1000, point.netContributions)).containsOnlyNulls()
             }
-            assertThat(alone(it).data.leftOut.map(LeftOut::assetId)).containsExactly(house.id)
+            assertThat(alone(it).data.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NOT_MEASURED))
             assertThat(together(it).data.series).isNotEmpty.allSatisfy { point ->
                 assertThat(listOf(point.growthOf1000, point.lifetimeContributions)).containsOnlyNulls()
             }
-            assertThat(together(it).data.leftOut.map(LeftOut::assetId)).containsExactly(house.id)
+            assertThat(together(it).data.leftOut).containsExactly(LeftOut.of(house, LeftOut.Reason.NOT_MEASURED))
         }
     }
 

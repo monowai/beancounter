@@ -40,7 +40,13 @@ data class LeftOut(
          * know it from its first version that reads `leftOut`: a reader that takes any reason but [NO_COST] for a
          * missing value would hide one that is there.
          */
-        NO_CHANGE(hidesValue = false)
+        NO_CHANGE(hidesValue = false),
+
+        /**
+         * Its owner keeps it out of performance ([Asset.includeInPerformance]), and a chart has nothing else to
+         * measure. Only a chart gives it: every value, total and stored figure of a portfolio counts such a holding.
+         */
+        NOT_MEASURED(hidesValue = false)
     }
 
     /** This, for a change and return that were stored without it, beside a value that counts it now. */

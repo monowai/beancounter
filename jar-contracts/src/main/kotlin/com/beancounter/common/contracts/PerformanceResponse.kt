@@ -80,7 +80,8 @@ data class PerformanceData(
     val firstTradeDate: LocalDate? = null,
     /**
      * Holdings that growth and contributions leave out on every day, as what they cost is not known. Their
-     * value is in [PerformanceDataPoint.marketValue].
+     * value is in [PerformanceDataPoint.marketValue]. When nothing is left to measure, those their owner keeps
+     * out of performance are named too, as [LeftOut.Reason.NOT_MEASURED].
      */
     val leftOut: List<LeftOut> = emptyList(),
     /**

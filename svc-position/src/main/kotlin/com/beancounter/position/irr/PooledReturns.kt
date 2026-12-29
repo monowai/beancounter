@@ -11,7 +11,8 @@ import java.math.BigDecimal
  * The IRR of several holdings taken together. It is worked out from all their cash flows at once: an
  * average of their own IRRs is no rate that anyone earned.
  *
- * Flows cover every time a holding was held, as the total gain does. Cash is not a holding.
+ * Flows cover every time a holding was held, as the total gain does. Cash is not a holding, and one
+ * without a price is left out: its flows without its value would count it as lost.
  */
 class PooledReturns(
     private val positionIrr: PositionIrr
@@ -59,7 +60,8 @@ class PooledReturns(
         view: Position.In
     ): String? = group.map { it.getMoneyValues(view).currency.code }.distinct().singleOrNull()
 
-    private fun holdings(positions: Positions) = positions.positions.values.filterNot { cashUtils.isCash(it.asset) }
+    private fun holdings(positions: Positions) =
+        positions.positions.values.filterNot { cashUtils.isCash(it.asset) || positions.isUnpriced(it) }
 
     private fun pool(
         holdings: List<Position>,

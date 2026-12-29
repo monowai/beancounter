@@ -91,6 +91,8 @@ class Positions(
     @JsonIgnore
     var unpriced: List<Asset> = emptyList()
 
+    fun isUnpriced(position: Position): Boolean = unpriced.any { it.id == position.asset.id }
+
     var isMixedCurrencies = false
 
     @JsonIgnore

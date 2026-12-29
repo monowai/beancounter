@@ -272,6 +272,14 @@ class RestatedBalanceTest {
     }
 
     @Test
+    fun `should correct a balance by a later one of the same day`() {
+        val corrected = valuedWith(stated("1000", 0), stated("1500", 0)).pension
+
+        assertThat(corrected.costBasis).isEqualByComparingTo("1500")
+        assertThat(corrected).usingRecursiveComparison().isEqualTo(valuedWith(stated("1500", 0)).pension)
+    }
+
+    @Test
     fun `should take the units of a balance whose amount was not stated`() {
         val values = valuedWith(trn(TrnType.BALANCE, "0", 0, units = "100000")).pension
 

@@ -27,11 +27,16 @@ object AccumulationOrder {
     }
 
     /**
-     * [stored] in trade order, without the entries to ignore: they change nothing.
+     * [stored] in trade order, without what changes nothing: an entry to ignore, and a balance that a later one
+     * of the same day corrects.
      */
     fun counted(stored: List<Trn>): List<Trn> {
-        return stored.filter { it.trnType != TrnType.IGNORE }.sortedWith(TrnType.inTradeOrder)
+        val trns = stored.filter { it.trnType != TrnType.IGNORE }.sortedWith(TrnType.inTradeOrder)
+        val lastStated = trns.filter { it.trnType == TrnType.BALANCE }.associateBy(::accountAndDay)
+        return trns.filter { it.trnType != TrnType.BALANCE || lastStated[accountAndDay(it)] === it }
     }
+
+    private fun accountAndDay(trn: Trn) = Triple(trn.portfolio.id, trn.asset.id, trn.tradeDate)
 
     // The index of the ADD each moved dividend follows, by the dividend's index.
     private fun moved(trns: List<Trn>): Map<Int, Int> {

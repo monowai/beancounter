@@ -12,6 +12,8 @@ import com.beancounter.common.contracts.ManualClassificationRequest
 import com.beancounter.common.contracts.ManualClassificationResponse
 import com.beancounter.common.contracts.SectorInfo
 import com.beancounter.common.contracts.SectorsResponse
+import com.beancounter.marketdata.assets.AssetAccessControl
+import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.classification.refresh.ClassificationRefreshController
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -39,7 +41,9 @@ import org.springframework.web.bind.annotation.RestController
 class ClassificationController(
     private val classificationService: ClassificationService,
     private val taxonomy: ClassificationTaxonomy,
-    private val fundLookThrough: FundLookThrough
+    private val fundLookThrough: FundLookThrough,
+    private val assetFinder: AssetFinder,
+    private val assetAccessControl: AssetAccessControl
 ) {
     private val log = LoggerFactory.getLogger(ClassificationController::class.java)
 
@@ -122,6 +126,7 @@ class ClassificationController(
         @PathVariable assetId: String,
         @RequestBody request: ManualClassificationRequest
     ): ManualClassificationResponse {
+        assetAccessControl.verifyPublicOrOwn(assetFinder.find(assetId))
         log.info("Setting manual classification for $assetId: sector=${request.sector}")
         val summary = classificationService.setManualClassification(assetId, request.sector, request.industry)
         return ManualClassificationResponse(data = summary)

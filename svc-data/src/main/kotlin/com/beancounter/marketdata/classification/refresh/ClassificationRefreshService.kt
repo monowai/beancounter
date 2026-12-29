@@ -4,6 +4,7 @@ import com.beancounter.common.contracts.BackfillResult
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.Asset
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.classification.enricher.ClassificationEnricher
 import com.beancounter.marketdata.classification.enricher.EnrichmentResult
@@ -39,6 +40,7 @@ import org.springframework.stereotype.Service
 class ClassificationRefreshService(
     private val assetRepository: AssetRepository,
     private val classificationEnricher: ClassificationEnricher,
+    private val assetAccessControl: AssetAccessControl,
     @Value($$"${beancounter.classification.stale-after-days:7}")
     private val staleAfterDays: Long = 7,
     @Value($$"${beancounter.classification.batch-limit:20}")
@@ -74,7 +76,7 @@ class ClassificationRefreshService(
      * staleness window / batch limit - this is an explicit, on-demand call.
      */
     fun refreshAsset(assetId: String): EnrichmentResult {
-        val asset = assetRepository.findById(assetId)
+        val asset = assetRepository.findById(assetId).filter(assetAccessControl::isPublicOrOwn)
         if (asset.isEmpty) {
             log.warn("Asset not found: $assetId")
             return EnrichmentResult.FAILED
@@ -90,7 +92,10 @@ class ClassificationRefreshService(
         marketCode: String,
         assetCode: String
     ): EnrichmentResult {
-        val asset = assetRepository.findByMarketCodeAndCode(marketCode, assetCode)
+        val asset =
+            assetRepository
+                .findByMarketCodeAndCode(marketCode, assetCode)
+                .filter(assetAccessControl::isPublicOrOwn)
         if (asset.isEmpty) {
             log.warn("Asset not found: $marketCode:$assetCode")
             return EnrichmentResult.FAILED

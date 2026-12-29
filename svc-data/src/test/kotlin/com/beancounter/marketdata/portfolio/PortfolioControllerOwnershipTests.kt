@@ -104,6 +104,7 @@ internal class PortfolioControllerOwnershipTests {
         ).hasNoNullFieldsOrPropertiesExcept(
             "irr",
             "gainOnDay",
+            "gainOnDayValue",
             "assetClassification",
             "valuedAt",
             "lastUpdated",

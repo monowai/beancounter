@@ -149,7 +149,8 @@ class MarketValue(
         positions.valueMovedUnits(marketData, rate(tradeCurrency, positions.portfolio.currency, rates))
         if (!isCash) {
             val gainOnDay = marketData.gainOnDay(position, asAt)
-            position.isPriceOld = gainOnDay == null && marketData.isTooOldFor(asAt)
+            position.isChangeUnpriced =
+                gainOnDay == null && (marketData.isTooOldFor(asAt) || !position.quantityValues.hasPosition())
             keepGainOnDay(positions, position, gainOnDay, rates)
         }
 
@@ -164,7 +165,9 @@ class MarketValue(
         asAt: LocalDate
     ) {
         if (cashUtils.isCash(position.asset)) return
-        keepGainOnDay(positions, position, position.gainOnLastDay(asAt), rates)
+        val gainOnDay = position.gainOnLastDay(asAt)
+        position.isChangeUnpriced = gainOnDay == null
+        keepGainOnDay(positions, position, gainOnDay, rates)
     }
 
     private fun contexts(

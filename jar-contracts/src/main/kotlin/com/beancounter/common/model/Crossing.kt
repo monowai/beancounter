@@ -17,7 +17,10 @@ data class Crossing(
     val isUnsaid: Boolean = false,
     /** The trade that a funding portfolio paid for or was paid by: its other half is where the trade is. */
     val funds: String? = null
-)
+) {
+    /** Whether units moved that no price says the worth of. */
+    val isUnpriced: Boolean get() = units != null && money == null
+}
 
 /** Keeps [crossing] when it is of the last day there is one. */
 fun Positions.recordCrossing(crossing: Crossing) {

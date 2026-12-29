@@ -131,13 +131,16 @@ class Position(
     @JsonIgnore
     var hasUnstatedPast: Boolean = false
 
-    /** Whether its price is too old to say what it gained on the day valued; see [DateUtils.MAX_CARRIED_DAYS]. */
+    /**
+     * Whether what it gained on the day valued is not known: its price is too old to say, see
+     * [DateUtils.MAX_CARRIED_DAYS], or it was sold out that day and no price says what it was worth before.
+     */
     @JsonIgnore
-    var isPriceOld: Boolean = false
+    var isChangeUnpriced: Boolean = false
 
     /** Whether totals leave it out of the change on the day, and name it. */
     @get:JsonIgnore
-    val isChangeLeftOut: Boolean get() = restatedOnDay || isPriceOld
+    val isChangeLeftOut: Boolean get() = restatedOnDay || isChangeUnpriced
 
     /** The last day money was paid in or out since a balance was last stated, or since the holding was opened. */
     @JsonIgnore

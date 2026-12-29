@@ -51,6 +51,36 @@ class LastDayTest {
     }
 
     @Test
+    fun `should know the money of a day beside units of no known worth, and name them`() {
+        val day =
+            valued(
+                portfolio,
+                listOf(
+                    trn(TrnType.BUY, share, "300", "30000", before),
+                    trn(TrnType.BUY, share, "200", "40000"),
+                    trn(TrnType.REDUCE, share, "500", "0")
+                ),
+                emptyMap()
+            )
+
+        assertThat(day.flowsOnDay).isEqualTo(DayFlows(BigDecimal("40000"), BigDecimal.ZERO))
+        assertThat(day.getOrThrow(share).isChangeLeftOut).isTrue()
+        assertThat(day.total.leftOut).containsExactly(LeftOut.of(share, LeftOut.Reason.NO_CHANGE))
+    }
+
+    @Test
+    fun `should name what left on a day without a price, and nothing that left before`() {
+        val held = trn(TrnType.BUY, share, "200", "20000", before)
+
+        val left = valued(portfolio, listOf(held, trn(TrnType.REDUCE, share, "200", "20000")), emptyMap())
+        assertThat(left.flowsOnDay).isEqualTo(DayFlows(null, null))
+        assertThat(left.total.leftOut).containsExactly(LeftOut.of(share, LeftOut.Reason.NO_CHANGE))
+
+        val gone = trn(TrnType.REDUCE, share, "200", "20000", before.plusDays(3))
+        assertThat(valued(portfolio, listOf(held, gone), emptyMap()).total.leftOut).isEmpty()
+    }
+
+    @Test
     fun `should realise nothing by a cost that is added to one not known`() {
         val sold =
             listOf(

@@ -37,7 +37,7 @@ class MergePositionsCompletenessTest {
         setOf(
             "moneyMovedOn", // read while a portfolio's own trns accumulate, done by then
             "hasUnstatedPast", // likewise
-            "isPriceOld", // derived by the valuation that follows
+            "isChangeUnpriced", // derived by the valuation that follows
             "isChangeLeftOut", // likewise
             "restatedOnDay", // derived by the valuation that follows, from deals
             "soldOutSpans", // read by adoptDates to find when the holdings together opened

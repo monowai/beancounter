@@ -23,7 +23,8 @@ data class DayFlows(
 
         /**
          * What [crossings] of one day come to. One nobody said the amount of is left out, and nothing is known
-         * when neither another is there nor anything else is held, see [holdsOthers]. A reversal counts against
+         * when neither another is there nor anything else is held, see [holdsOthers]. Nor is money known by units that
+         * moved without a price: they are left out beside money that is. A reversal counts against
          * what it takes back: one that takes back more than the day's own entries of its kind leaves money moved
          * the other way.
          */
@@ -33,9 +34,11 @@ data class DayFlows(
         ): DayFlows {
             if (crossings.isEmpty()) return NONE
             val said = crossings.filterNot { it.isUnsaid }
-            if (said.any { it.money == null } || (said.isEmpty() && !holdsOthers())) return UNKNOWN
+            val counted = said.filterNot { it.isUnpriced }
+            val isNothingCounted = counted.isEmpty() && (said.isNotEmpty() || !holdsOthers())
+            if (isNothingCounted || counted.any { it.money == null }) return UNKNOWN
             val (paidIn, paidOut) =
-                said.partition { it.isIn }.toList().map { side -> side.mapNotNull { it.money }.sumOf { it } }
+                counted.partition { it.isIn }.toList().map { side -> side.mapNotNull { it.money }.sumOf { it } }
             return DayFlows(
                 inflow = paidIn.max(BigDecimal.ZERO) + paidOut.max(BigDecimal.ZERO),
                 outflow = paidOut.min(BigDecimal.ZERO) + paidIn.min(BigDecimal.ZERO)

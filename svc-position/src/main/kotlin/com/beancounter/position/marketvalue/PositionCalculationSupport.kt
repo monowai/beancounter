@@ -95,7 +95,7 @@ class PositionCalculationSupport {
         this
             ?.leftOut
             .orEmpty()
-            .filter { it.reason.hidesValue }
+            .filter { it.hidesValue }
             .map { it.assetId }
             .toSet()
 

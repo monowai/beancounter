@@ -351,6 +351,8 @@ class UnknownRateTest {
         assertThat(total.income).isEqualByComparingTo("20")
         assertThat(total.gain).isEqualByComparingTo("220")
         assertThat(total.leftOut.map { it.code to it.reason }).containsExactly("SHARES" to LeftOut.Reason.NO_COST)
+        assertThat(total.leftOut.single().figures)
+            .containsExactlyInAnyOrder(LeftOut.Figure.GAIN, LeftOut.Figure.INCOME)
     }
 
     @Test
@@ -367,6 +369,7 @@ class UnknownRateTest {
 
         assertThat(total.marketValue).isEqualByComparingTo("190.5")
         assertThat(total.leftOut.map { it.code to it.reason }).containsExactly("GBP" to LeftOut.Reason.NO_COST)
+        assertThat(total.leftOut.single().figures).containsExactly(LeftOut.Figure.INCOME)
     }
 
     @Test

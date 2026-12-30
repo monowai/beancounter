@@ -88,7 +88,7 @@ class NetWorthService(
             KnownPart(composite.standalone, { it.balance convertedAt rates[it.currency] }, ::withoutRate)
         val standaloneCompositeValue = standalone.total?.let(::money)
         val healthcareReserve = convert(composite.reserve, rates)?.let(::money)
-        val withoutValue = holdingsTotals.leftOut.filter { it.reason.hidesValue } + standalone.leftOut
+        val withoutValue = holdingsTotals.leftOut.filter { it.hidesValue } + standalone.leftOut
         // Sum the rounded components so totalValue always reconciles with what is returned.
         val known =
             listOf(
@@ -310,7 +310,7 @@ class NetWorthService(
         val stored = portfolio.leftOut.orEmpty()
         // Before the first valuation there is no change to report; without one after it, it is not known. One that
         // counts what is left out now is of another whole.
-        val isSameWhole = part.leftOut.all { now -> stored.any { it.reason.hidesValue && it.assetId == now.assetId } }
+        val isSameWhole = part.leftOut.all { now -> stored.any { it.hidesValue && it.assetId == now.assetId } }
         val change = portfolio.gainOnDay ?: BigDecimal.ZERO.takeIf { portfolio.valuedAt == null }
         val gainOnDay = (change.takeIf { isSameWhole } convertedAt rate)?.let(::money)
         val isWhole = !part.leftOut.leavesOutDebt()

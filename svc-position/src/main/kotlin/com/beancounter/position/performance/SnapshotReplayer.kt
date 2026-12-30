@@ -43,7 +43,7 @@ class SnapshotReplayer(
         transactions
             .withSameDayReversalsRated()
             .filter { boundary.isEarned(it) && it.signedAmountIn(portfolio) == null }
-            .map { LeftOut.of(it.asset, LeftOut.Reason.NO_COST) }
+            .map { LeftOut.ofIncome(it.asset) }
             .merged()
 
     /**

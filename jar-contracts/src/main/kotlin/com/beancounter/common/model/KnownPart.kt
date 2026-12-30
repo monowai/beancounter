@@ -44,10 +44,14 @@ class KnownPart<T>(
     fun sumOfHeld(figure: (T) -> BigDecimal?): BigDecimal? = if (hasValue) sum(figure) else null
 }
 
-/** One entry an asset, the one that leaves out the most: a total of several portfolios names it once. */
+/**
+ * One entry an asset, out of every figure that any of them is out of: a total of several portfolios names it once.
+ * The reason is the one that leaves out the most.
+ */
 fun Iterable<LeftOut>.merged(): List<LeftOut> =
     groupBy { it.assetId }.values.map { entries ->
-        entries.firstOrNull { it.reason.hidesValue } ?: entries.minBy { it.reason }
+        val most = entries.firstOrNull { it.hidesValue } ?: entries.minBy { it.reason }
+        most.copy(figures = entries.flatMap { it.figures }.toSortedSet())
     }
 
 /** What these holdings come to in [view]. */

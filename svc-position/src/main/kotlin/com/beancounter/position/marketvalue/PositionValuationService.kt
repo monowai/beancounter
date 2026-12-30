@@ -9,7 +9,6 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.KnownPart
 import com.beancounter.common.model.LeftOut
-import com.beancounter.common.model.LeftOut.Reason.NO_COST
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -276,7 +275,7 @@ class PositionValuationService(
             leftOut =
                 (
                     all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut +
-                        cash.counted.filter { dividends(it) == null }.map { LeftOut.of(it.asset, NO_COST) }
+                        holdings.filter { dividends(it) == null }.map { LeftOut.ofIncome(it.asset) }
                 ).merged()
         )
     }

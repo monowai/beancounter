@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.utils.CashUtils
@@ -104,6 +105,6 @@ class PrivateMarketDataProvider(
     override fun isApiSupported(): Boolean = false
 
     companion object {
-        const val ID = "PRIVATE"
+        const val ID = AssetTraits.PRIVATE_MARKET
     }
 }

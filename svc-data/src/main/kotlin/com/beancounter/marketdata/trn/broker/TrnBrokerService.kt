@@ -106,14 +106,14 @@ class TrnBrokerService(
     ): BrokerHoldingsResponse {
         val user = systemUserService.getOrThrow()
 
-        val (brokerIdResult, brokerName, transactions) = resolveBrokerTransactions(brokerId, user, tradeDate)
+        val (brokerName, transactions) = resolveBrokerTransactions(brokerId, user, tradeDate)
         log.trace("Found ${transactions.size} transactions for broker: $brokerName")
 
         val holdings = BrokerHoldingAggregation.holdings(transactions)
 
         log.debug("Broker holdings for $brokerName: ${holdings.size} positions")
         return BrokerHoldingsResponse(
-            brokerId = brokerIdResult,
+            brokerId = brokerId,
             brokerName = brokerName,
             holdings = holdings
         )
@@ -124,7 +124,7 @@ class TrnBrokerService(
      * [brokerId]: what [getBrokerHoldings] nets, for a caller that replays them.
      */
     fun settledTrns(brokerId: String): Collection<Trn> =
-        resolveBrokerTransactions(brokerId, systemUserService.getOrThrow(), DateUtils().date).third
+        resolveBrokerTransactions(brokerId, systemUserService.getOrThrow(), DateUtils().date).second
 
     /**
      * Reverse lookup: which broker(s) hold [assetId] for the calling user, shaped
@@ -181,7 +181,7 @@ class TrnBrokerService(
         brokerId: String,
         user: SystemUser,
         tradeDate: LocalDate
-    ): Triple<String, String, Collection<Trn>> {
+    ): Pair<String, Collection<Trn>> {
         val (name, trades) =
             if (brokerId == NO_BROKER) {
                 "No Broker" to trnRepository.findWithNoBroker(user, tradeDate, TrnStatus.SETTLED)
@@ -190,7 +190,7 @@ class TrnBrokerService(
                 broker.name to trnRepository.findByBrokerIdAndOwner(broker.id, user, tradeDate, TrnStatus.SETTLED)
             }
         val splits = trnRepository.findBrokerSplits(brokerId, user, tradeDate, TrnStatus.SETTLED)
-        return Triple(brokerId, name, trades + splits)
+        return name to trades + splits
     }
 
     private fun brokerOf(

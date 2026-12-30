@@ -3,6 +3,7 @@ package com.beancounter.position.valuation
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.marketValueIn
 import com.beancounter.common.model.setMarketValue
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.toMoney
@@ -40,11 +41,13 @@ class MarketValueUpdateProducer(
      */
     fun publish(valued: Positions) {
         if (!dateUtils.isToday(valued.asAt)) return
-        val base = valued.totals[Position.In.BASE]
-        // Without totals nothing is held, which is worth nothing.
-        val marketValue = if (base == null) BigDecimal.ZERO else base.marketValue
+        val marketValue = valued.marketValueIn(Position.In.BASE)
         if (marketValue == null) {
-            log.warn("Market value of portfolio {} not updated, not known: {}", valued.portfolio.code, base?.leftOut)
+            log.warn(
+                "Market value of portfolio {} not updated, not known: {}",
+                valued.portfolio.code,
+                valued.totals[Position.In.BASE]?.leftOut
+            )
             return
         }
         // Best effort, like the send: a payload that cannot be built never fails the valuation.

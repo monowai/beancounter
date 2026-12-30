@@ -93,7 +93,7 @@ private val Trn.moved: BigDecimal?
 private val Trn.cashInTradeCurrency: BigDecimal?
     get() =
         when {
-            cashAmount.signum() == 0 || (cashCurrency ?: tradeCurrency).code == tradeCurrency.code -> cashAmount
+            cashAmount.signum() == 0 || settledIn.code == tradeCurrency.code -> cashAmount
             tradeCashRate.signum() != 0 -> cashAmount.divide(tradeCashRate, MathContext.DECIMAL64)
             else -> null
         }

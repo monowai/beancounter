@@ -1,5 +1,6 @@
 package com.beancounter.position.marketvalue
 
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.DayDeal
 import com.beancounter.common.model.FxRate
@@ -14,7 +15,6 @@ import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.minusKnown
 import com.beancounter.common.utils.sumKnown
-import com.beancounter.position.performance.TwrBoundary
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -26,12 +26,12 @@ import java.time.LocalDate
 private fun MarketData.changeOnDay(): BigDecimal? =
     when {
         previousClose.signum() != 0 -> close.subtract(previousClose)
-        asset.market.code == TwrBoundary.PRIVATE_MARKET -> BigDecimal.ZERO
+        isPrivate -> BigDecimal.ZERO
         else -> null
     }
 
 /** The price of a private asset is of the day its owner last valued it, however long ago. */
-private val MarketData.isPrivate get() = asset.market.code == TwrBoundary.PRIVATE_MARKET
+private val MarketData.isPrivate get() = asset.market.code == AssetTraits.PRIVATE_MARKET
 
 /** Whether the price is from too long before [asAt] to be the price of that day. */
 private fun MarketData.isTooOldFor(asAt: LocalDate) =

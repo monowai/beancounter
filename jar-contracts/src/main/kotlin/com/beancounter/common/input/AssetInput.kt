@@ -2,6 +2,7 @@ package com.beancounter.common.input
 
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Status
 import com.fasterxml.jackson.annotation.JsonIgnore
@@ -59,7 +60,7 @@ data class AssetInput(
             owner: String
         ): AssetInput =
             AssetInput(
-                "PRIVATE",
+                AssetTraits.PRIVATE_MARKET,
                 code = code,
                 name = name,
                 currency = currency.code,
@@ -78,7 +79,7 @@ data class AssetInput(
             owner: String
         ): AssetInput =
             AssetInput(
-                "PRIVATE",
+                AssetTraits.PRIVATE_MARKET,
                 code = code,
                 name = name,
                 currency = currency.code,
@@ -98,7 +99,7 @@ data class AssetInput(
             expectedReturnRate: Double? = null
         ): AssetInput =
             AssetInput(
-                "PRIVATE",
+                AssetTraits.PRIVATE_MARKET,
                 code = code,
                 name = name,
                 currency = currency.code,

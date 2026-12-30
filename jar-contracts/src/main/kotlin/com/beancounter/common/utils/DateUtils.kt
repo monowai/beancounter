@@ -3,6 +3,7 @@ package com.beancounter.common.utils
 import com.beancounter.common.accrual.DayCountConvention
 import com.beancounter.common.accrual.InterestAccrual
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Market
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
@@ -90,7 +91,7 @@ class DateUtils(
             }
 
         /** Markets with no exchange clock of their own. */
-        private val CLIENT_DATED_MARKETS = setOf("CASH", "PRIVATE")
+        private val CLIENT_DATED_MARKETS = setOf("CASH", AssetTraits.PRIVATE_MARKET)
 
         private val log = LoggerFactory.getLogger(DateUtils::class.java)
     }

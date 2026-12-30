@@ -1,7 +1,7 @@
 package com.beancounter.marketdata.trn.settlement
 
 import com.beancounter.common.model.Trn
-import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.isCashAmountMissing
 import com.beancounter.marketdata.trn.CashTrnServices
 
 /**
@@ -9,8 +9,7 @@ import com.beancounter.marketdata.trn.CashTrnServices
  * Returns whether there was one to work out.
  */
 internal fun Trn.deriveCashAmount(): Boolean {
-    val isMissing =
-        TrnType.isCashImpacted(trnType) && cashAsset != null && cashAmount.signum() == 0 && tradeAmount.signum() != 0
+    val isMissing = isCashAmountMissing
     if (isMissing) cashAmount = CashTrnServices.cashImpact(trnType, tradeAmount, tradeCashRate)
     return isMissing
 }

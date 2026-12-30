@@ -352,8 +352,7 @@ class NetWorthService(
         const val GROUP_OTHER = "Other"
 
         /**
-         * Liquidity group for a report category. Mirrors bc-view's
-         * mapToLiquidityGroup. Keyed only on the [AssetCategory.REPORT_*]
+         * Liquidity group for a report category. Keyed only on the [AssetCategory.REPORT_*]
          * constants: svc-data never writes `Asset.reportCategory`, so
          * `effectiveReportCategory` always comes through
          * [AssetCategory.toReportCategory], which normalises every configured

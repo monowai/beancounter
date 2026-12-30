@@ -4,7 +4,9 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.isCashAmountMissing
 import com.beancounter.common.model.movesItsOwnAsset
+import com.beancounter.common.model.settledIn
 import com.beancounter.common.model.signed
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
@@ -74,14 +76,11 @@ private fun Trn.atStatedRate(
 
 /** What the trade moves in the account that settles it. */
 internal val Trn.cashLeg: Moved
-    get() = Moved(if (isCashUnknown) null else signed(cashAmount), cashCurrency ?: tradeCurrency)
+    get() = Moved(if (isCashUnknown) null else signed(cashAmount), settledIn)
 
 /** Whether it settled in another currency at a rate that is not known: its cash amount is then stored as zero. */
 private val Trn.isCashUnknown: Boolean
-    get() =
-        TrnType.isCashImpacted(trnType) && cashAsset != null && cashAmount.signum() == 0 &&
-            tradeAmount.signum() != 0 && tradeCashRate.signum() == 0 &&
-            (cashCurrency ?: tradeCurrency).code != tradeCurrency.code
+    get() = isCashAmountMissing && tradeCashRate.signum() == 0 && settledIn.code != tradeCurrency.code
 
 /** An external cash flow, money in positive and money out negative. */
 private val Trn.externalFlow: Moved

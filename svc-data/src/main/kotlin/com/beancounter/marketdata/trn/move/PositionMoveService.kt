@@ -11,6 +11,7 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnStatus
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.settledIn
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.cash.payerIn
 import com.beancounter.marketdata.portfolio.WritablePortfolios
@@ -160,7 +161,7 @@ class PositionMoveService(
                 val (netAmount, trn, cashAssetCode) = net
                 val comment =
                     "Position move: ${trn.asset.code} from ${sourcePortfolio.code} to ${targetPortfolio.code}"
-                val tradeCurrency = trn.cashCurrency?.code ?: trn.tradeCurrency.code
+                val tradeCurrency = trn.settledIn.code
 
                 // Moving a transaction removes its cash impact from source and adds it to target.
                 // Net < 0 means debits moved out → source cash rises → WITHDRAW to compensate.

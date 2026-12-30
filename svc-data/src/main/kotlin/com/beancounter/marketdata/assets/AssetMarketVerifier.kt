@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.assets
 
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Market
 import com.beancounter.marketdata.assets.search.AssetSearchService
 import com.beancounter.marketdata.markets.MarketService
@@ -80,6 +81,6 @@ class AssetMarketVerifier(
 
     private companion object {
         // Internal/synthetic markets with no external exchange listing to verify.
-        val EXEMPT_MARKETS = setOf("CASH", "PRIVATE", "RE", "INDEX", "MUTF")
+        val EXEMPT_MARKETS = setOf("CASH", AssetTraits.PRIVATE_MARKET, "RE", "INDEX", "MUTF")
     }
 }

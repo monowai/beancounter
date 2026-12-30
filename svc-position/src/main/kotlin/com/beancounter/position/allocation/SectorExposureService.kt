@@ -10,6 +10,7 @@ import com.beancounter.common.model.ClassificationLevel
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.known
+import com.beancounter.common.model.marketValueIn
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
 import com.beancounter.common.utils.bothKnown
 import com.beancounter.common.utils.shareOf
@@ -49,7 +50,7 @@ class SectorExposureService(
         }
 
         val totals = positions.totals[valueIn]
-        val totalValue = if (totals == null) BigDecimal.ZERO else totals.marketValue
+        val totalValue = positions.marketValueIn(valueIn)
         val currency = totals?.currency?.code ?: positions.portfolio.currency.code
 
         val held = positions.valuesIn(valueIn)

@@ -41,3 +41,9 @@ data class Totals(
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     fun getGainOnDayPercent(): BigDecimal? = bothKnown(gainOnDay, gainOnDayValue, ::changePercent)
 }
+
+/** What these positions are worth in [view]. Null when that is not known; without totals nothing is held. */
+fun Positions.marketValueIn(view: Position.In): BigDecimal? {
+    val totals = totals[view]
+    return if (totals == null) BigDecimal.ZERO else totals.marketValue
+}

@@ -8,6 +8,7 @@ import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.cashMoved
 import com.beancounter.common.model.cashRateFor
 import com.beancounter.common.model.isReversal
+import com.beancounter.common.model.settledIn
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.convertedAt
 import com.beancounter.common.utils.minusKnown
@@ -45,7 +46,7 @@ class CashAccumulator(
 
         // For cash transactions (DEPOSIT, WITHDRAWAL), the currency comes from the trade itself
         // since the asset IS the cash. For other transactions, use cashCurrency.
-        val effectiveCashCurrency = trn.cashCurrency ?: trn.tradeCurrency
+        val effectiveCashCurrency = trn.settledIn
 
         // Snapshot cost is only relevant when this CashAccumulator call IS
         // the side that mutates the asset position — i.e. DEPOSIT /

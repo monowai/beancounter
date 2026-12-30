@@ -163,6 +163,15 @@ data class Trn(
 val Trn.costPaidOn: LocalDate
     get() = costDate?.takeIf { trnType == TrnType.ADD } ?: tradeDate
 
+/** The currency its cash moves in: that of the account that settles it, else the trade's own. */
+val Trn.settledIn: Currency
+    get() = cashCurrency ?: tradeCurrency
+
+/** Whether its cash amount was never worked out: a trade recorded without a rate stores it as zero. */
+val Trn.isCashAmountMissing: Boolean
+    get() =
+        TrnType.isCashImpacted(trnType) && cashAsset != null && cashAmount.signum() == 0 && tradeAmount.signum() != 0
+
 /**
  * The rate that takes this trn's trade-currency amounts into [pool]'s currency: one for TRADE, the
  * stored trade-to-base rate for BASE, the stored trade-to-portfolio rate for PORTFOLIO. Null when none
@@ -187,7 +196,7 @@ private fun Trn.stored(
 fun Trn.cashRateFor(
     pool: Position.In,
     values: MoneyValues
-): BigDecimal? = rateFor(pool) ?: BigDecimal.ONE.takeIf { (cashCurrency ?: tradeCurrency).code == values.currency.code }
+): BigDecimal? = rateFor(pool) ?: BigDecimal.ONE.takeIf { settledIn.code == values.currency.code }
 
 /**
  * The rate that takes this trn's trade-currency amounts into [values], the holding's [pool], on the

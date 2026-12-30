@@ -3,6 +3,7 @@ package com.beancounter.position.holdings
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.contracts.PositionResponse
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.valuation.PortfolioConsolidation
@@ -28,7 +29,7 @@ class BrokerPositionService(
     private val log = LoggerFactory.getLogger(BrokerPositionService::class.java)
 
     // Markets to exclude from broker reconciliation
-    private val excludedMarkets = setOf("CASH", "PRIVATE")
+    private val excludedMarkets = setOf("CASH", AssetTraits.PRIVATE_MARKET)
 
     // Asset categories to exclude from broker reconciliation
     private val excludedCategories = setOf("CASH", "ACCOUNT", "TRADE", "BANK ACCOUNT")

@@ -27,9 +27,7 @@ import com.beancounter.position.accumulation.ExpenseBehaviour
 import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
-import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.irr.VALUED_ON
-import com.beancounter.position.irr.calculateSeries
 import com.beancounter.position.irr.valued
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.assertj.core.api.Assertions.assertThat
@@ -145,7 +143,7 @@ class ReversedEntryTest {
 
     private fun growth(trns: List<Trn>): List<String> {
         val snapshots = snapshots(trns)
-        return TwrCalculator().calculateSeries(snapshots.map { it.toGrowthDay() }).map { "${it?.plain()}" } +
+        return growthOf1000(snapshots).map { "${it?.plain()}" } +
             snapshots.map { "${it.marketValue!!.plain()} ${it.netContributions!!.plain()}" }
     }
 

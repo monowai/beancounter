@@ -3,6 +3,9 @@ package com.beancounter.position.irr
 import java.math.BigDecimal
 import java.math.MathContext
 
+/** What every growth-of-1000 series starts at: the value of 1000 invested on the first date. */
+internal val GROWTH_BASE: BigDecimal = BigDecimal("1000")
+
 /**
  * One valued day as [GrowthChain] links it.
  *
@@ -61,7 +64,16 @@ internal fun List<GrowthRun<GrowthDay>>.linked(): List<BigDecimal?> {
 }
 
 /**
- * Links the growth of one valued day to the next, starting at 1 at the close of the first day whose value is known.
+ * Time-weighted return, by chain-linking: what the holdings did, whatever money came or went, as GIPS asks for to
+ * compare managers.
+ *
+ * A day with a cash flow is two steps, and any other day only the first:
+ *   1. what was held, from the previous value to its value at this day's prices, before the flow;
+ *   2. the rest of the day. Money in is there from the start: V_end / (V_before + CF).
+ *      Money out leaves at the end: (V_end + |CF|) / V_before.
+ * So the cost of a purchase is charged to all the money in it, not only to what was already held.
+ *
+ * It links the growth of one valued day to the next, starting at 1 at the close of the first day whose value is known.
  * What money met earlier on that day has nothing known before it to be measured from.
  *
  * A day whose value is not known has no growth to show, and growth runs from the known day before it to

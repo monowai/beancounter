@@ -1,8 +1,6 @@
 package com.beancounter.position.performance.cache
 
 import com.beancounter.common.contracts.IncomeApart
-import com.beancounter.position.irr.Funding
-import com.beancounter.position.irr.GrowthDay
 import com.beancounter.position.performance.ChartedAsset
 import com.beancounter.position.performance.DaysBetween
 import java.math.BigDecimal
@@ -57,18 +55,7 @@ data class CachedSnapshot(
     val leftOutHeld: Set<String> = emptySet(),
     /** What holdings with an entry of no known rate earned so far; the sums above are without it. */
     val incomeApart: List<IncomeApart> = emptyList()
-) {
-    /** What growth is worked out from. */
-    internal fun toGrowthDay() =
-        GrowthDay(
-            value = measuredValue,
-            flow = externalCashFlow,
-            valueBeforeFlow = valueBeforeFlow,
-            holdsUnits = holdsUnits,
-            growthValue = growthValue,
-            funding = Funding(isUnpaid, isPaidInto)
-        )
-}
+)
 
 /**
  * A portfolio's snapshots in one currency: a combined chart takes them in its own. [alsoLeftOut] tells a

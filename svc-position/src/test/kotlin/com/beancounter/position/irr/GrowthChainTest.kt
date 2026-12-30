@@ -5,12 +5,10 @@ import org.assertj.core.data.Offset
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 
-class TwrCalculatorTest {
-    private val calculator = TwrCalculator()
-
+class GrowthChainTest {
     @Test
     fun `empty snapshots returns zero`() {
-        val result = calculator.calculate(emptyList())
+        val result = returnOver(emptyList())
         assertThat(result).isEqualByComparingTo(BigDecimal.ZERO)
     }
 
@@ -22,7 +20,7 @@ class TwrCalculatorTest {
                     marketValue = BigDecimal("10000")
                 )
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         assertThat(result).isEqualByComparingTo(BigDecimal.ZERO)
     }
 
@@ -38,7 +36,7 @@ class TwrCalculatorTest {
                     marketValue = BigDecimal("11000")
                 )
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         assertThat(result?.toDouble()).isCloseTo(0.10, Offset.offset(0.0001))
     }
 
@@ -65,7 +63,7 @@ class TwrCalculatorTest {
                     marketValue = BigDecimal("17050")
                 )
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         assertThat(result?.toDouble()).isCloseTo(0.155, Offset.offset(0.0001))
     }
 
@@ -92,7 +90,7 @@ class TwrCalculatorTest {
                     marketValue = BigDecimal("17600")
                 )
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         assertThat(result?.toDouble()).isCloseTo(0.155, Offset.offset(0.0001))
     }
 
@@ -112,8 +110,8 @@ class TwrCalculatorTest {
                 valued(BigDecimal("17600"))
             )
 
-        val depositTwr = calculator.calculate(depositSnapshots)
-        val withdrawalTwr = calculator.calculate(withdrawalSnapshots)
+        val depositTwr = returnOver(depositSnapshots)
+        val withdrawalTwr = returnOver(withdrawalSnapshots)
         assertThat(depositTwr?.toDouble()).isCloseTo(withdrawalTwr!!.toDouble(), Offset.offset(0.0001))
     }
 
@@ -133,7 +131,7 @@ class TwrCalculatorTest {
                 valued(BigDecimal("11230"), BigDecimal("-2000")),
                 valued(BigDecimal("12128.40"))
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         val expected = 1.05 * 0.98 * 1.08 - 1.0 // = 0.11132
         assertThat(result?.toDouble()).isCloseTo(expected, Offset.offset(0.001))
     }
@@ -146,7 +144,7 @@ class TwrCalculatorTest {
                 valued(BigDecimal("10000")),
                 valued(BigDecimal("8000"))
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         assertThat(result?.toDouble()).isCloseTo(-0.20, Offset.offset(0.0001))
     }
 
@@ -165,7 +163,7 @@ class TwrCalculatorTest {
                 valued(BigDecimal("10000"), BigDecimal("10000")),
                 valued(BigDecimal("10500"))
             )
-        val result = calculator.calculate(snapshots)
+        val result = returnOver(snapshots)
         assertThat(result?.toDouble()).isCloseTo(0.05, Offset.offset(0.0001))
     }
 
@@ -179,7 +177,7 @@ class TwrCalculatorTest {
                 valued(BigDecimal("11000")),
                 valued(BigDecimal("11550"))
             )
-        val series = calculator.calculateSeries(snapshots)
+        val series = growthOf1000(snapshots)
         assertThat(series).hasSize(3)
         assertThat(series[0]?.toDouble()).isCloseTo(1000.0, Offset.offset(0.01))
         assertThat(series[1]?.toDouble()).isCloseTo(1100.0, Offset.offset(0.01))
@@ -196,7 +194,7 @@ class TwrCalculatorTest {
                 valued(BigDecimal("15500"), BigDecimal("5000")),
                 valued(BigDecimal("17050"))
             )
-        val series = calculator.calculateSeries(snapshots)
+        val series = growthOf1000(snapshots)
         assertThat(series).hasSize(3)
         assertThat(series[0]?.toDouble()).isCloseTo(1000.0, Offset.offset(0.01))
         assertThat(series[1]?.toDouble()).isCloseTo(1050.0, Offset.offset(0.01))
@@ -206,7 +204,7 @@ class TwrCalculatorTest {
     /** The growth series of one snapshot a day, each given as its market value and external flow. */
     private fun growth(vararg days: Pair<String, String>): List<Double?> = growth(snapshots(*days))
 
-    private fun growth(days: List<GrowthDay>): List<Double?> = calculator.calculateSeries(days).map { it?.toDouble() }
+    private fun growth(days: List<GrowthDay>): List<Double?> = growthOf1000(days).map { it?.toDouble() }
 
     private fun snapshots(vararg days: Pair<String, String>) =
         days.map { (value, flow) ->
@@ -226,7 +224,7 @@ class TwrCalculatorTest {
             )
 
         assertThat(growth(*days)).containsExactly(1000.0, 1500.0, 1500.0, 1500.0, 1650.0)
-        assertThat(calculator.calculate(snapshots(*days))).isEqualByComparingTo("0.65")
+        assertThat(returnOver(snapshots(*days))).isEqualByComparingTo("0.65")
     }
 
     @Test
@@ -291,7 +289,7 @@ class TwrCalculatorTest {
             snapshots("0" to "0", "3" to "0", "103" to "100", "106.09" to "0").map { it.copy(holdsUnits = true) }
 
         assertThat(growth(unpaid)).containsExactly(null, null, 1000.0, 1030.0)
-        assertThat(calculator.calculate(unpaid)).isEqualByComparingTo("0.03")
+        assertThat(returnOver(unpaid)).isEqualByComparingTo("0.03")
     }
 
     @Test
@@ -327,7 +325,7 @@ class TwrCalculatorTest {
         val never = snapshots("0" to "0", "3" to "0", "6" to "0").map { it.copy(holdsUnits = true) }
 
         assertThat(growth(never)).containsExactly(null, null, null)
-        assertThat(calculator.calculate(never)).isNull()
+        assertThat(returnOver(never)).isNull()
     }
 
     @Test
@@ -389,7 +387,7 @@ class TwrCalculatorTest {
         assertThat(growth(*overdrawn)).containsExactly(1000.0, 1200.0, null, null, null)
         assertThat(growth(*lostMore)).containsExactly(1000.0, 1200.0, null, null, null)
         assertThat(growth("-100" to "0", "500" to "0")).containsExactly(null, null)
-        assertThat(calculator.calculate(snapshots(*overdrawn))).isNull()
+        assertThat(returnOver(snapshots(*overdrawn))).isNull()
     }
 
     @Test
@@ -431,7 +429,7 @@ class TwrCalculatorTest {
         val days = arrayOf("1000" to "0", "0" to "0", "500" to "500", "600" to "0")
 
         assertThat(growth(*days)).containsExactly(1000.0, 0.0, 0.0, 0.0)
-        assertThat(calculator.calculate(snapshots(*days))).isEqualByComparingTo("-1")
+        assertThat(returnOver(snapshots(*days))).isEqualByComparingTo("-1")
     }
 
     /** One snapshot a day; a null value is not known. */

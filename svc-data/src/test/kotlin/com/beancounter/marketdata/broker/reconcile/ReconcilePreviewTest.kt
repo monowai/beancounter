@@ -770,6 +770,204 @@ class ReconcilePreviewTest {
         assertThat(row.cost).isNull()
     }
 
+    /** Previews [rows] for a caller who holds none of them. */
+    private fun previewOf(
+        code: String,
+        recordDate: LocalDate?,
+        vararg rows: ShownHolding
+    ): List<PreviewRow> {
+        login(code.lowercase())
+        val request =
+            ShownHoldings(
+                portfolioId = portfolio(code).id,
+                rows = rows.toList(),
+                recordDate = recordDate
+            )
+        return reconcileService.preview(request).rows
+    }
+
+    @Test
+    fun `should ask for the cost of a short holding shown as closed`() {
+        val user = login("short-closed")
+        val portfolio = portfolio("RCN-SHORT")
+        val asset = asset("RCNS1")
+        val broker = brokerRepository.save(Broker(name = "RCN-SHORT-B", owner = user))
+        trade(TrnType.SELL, portfolio, broker, asset, "5")
+
+        val row = shown(asset.code, "0").copy(costBasis = BigDecimal.ZERO)
+        val preview =
+            reconcileService.preview(
+                ShownHoldings(portfolioId = portfolio.id, brokerId = broker.id, rows = listOf(row))
+            )
+
+        assertThat(preview.rows.single().status).isEqualTo(RowStatus.NEEDS_COST)
+        assertThat(preview.rows.single().quantity).isEqualByComparingTo("5")
+    }
+
+    @Test
+    fun `should refuse any figure out of range before working with it`() {
+        val huge = BigDecimal("1E+999999999")
+        val row = shown("RCNH1", "4")
+        val outOfRange =
+            mapOf(
+                "quantity" to row.copy(quantity = huge),
+                "cost" to row.copy(costBasis = huge),
+                "cost per share" to row.copy(costPerShare = huge),
+                "price" to row.copy(price = huge),
+                "market value" to row.copy(marketValue = huge),
+                "gain or loss" to row.copy(gainLoss = huge)
+            )
+        login("out-of-range")
+
+        outOfRange.forEach { (name, each) ->
+            assertThatThrownBy { reconcileService.preview(ShownHoldings(rows = listOf(each))) }
+                .isInstanceOf(BusinessException::class.java)
+                .hasMessage("A holding's $name is out of range")
+        }
+    }
+
+    @Test
+    fun `should cost an add at its value less its gain when both are shown and no cost is`() {
+        asset("RCNG1")
+        val shown = shown("RCNG1", "4").copy(marketValue = BigDecimal("1000"), gainLoss = BigDecimal("200"))
+
+        val rows =
+            previewOf(
+                "RCN-GAIN",
+                null,
+                shown,
+                shown.copy(gainLoss = BigDecimal("-50")),
+                // A gain above the value is a misread: no cost is negative.
+                shown.copy(gainLoss = BigDecimal("1001")),
+                // The asset trades in USD, so this money is not its cost.
+                shown.copy(currency = "SGD")
+            )
+
+        assertThat(rows.map { it.cost?.toPlainString() }).containsExactly("800.00", "1050.00", null, null)
+        assertThat(rows.map { it.status })
+            .containsExactly(RowStatus.READY, RowStatus.READY, RowStatus.NEEDS_COST, RowStatus.NEEDS_COST)
+        assertThat(rows.map { it.costEstimated }).containsOnly(false)
+    }
+
+    @Test
+    fun `should cost an add at what it is worth only when the request carries a record date`() {
+        asset("RCNV1")
+        val valued = shown("RCNV1", "4").copy(marketValue = BigDecimal("1000"), price = BigDecimal("249"))
+        val shown =
+            arrayOf(
+                valued,
+                valued.copy(marketValue = null),
+                valued.copy(currency = "USD"),
+                valued.copy(currency = "$"),
+                valued.copy(costBasis = BigDecimal("700"))
+            )
+
+        val undated = previewOf("RCN-WORTH0", null, *shown)
+        val dated = previewOf("RCN-WORTH1", RECORD_DATE, *shown)
+
+        assertThat(undated.map { it.status }.take(4)).containsOnly(RowStatus.NEEDS_COST)
+        assertThat(dated.map { it.cost?.toPlainString() })
+            .containsExactly("1000.00", "996.00", "1000.00", "1000.00", "700.00")
+        assertThat(dated.map { it.status }).containsOnly(RowStatus.READY)
+        assertThat(dated.map { it.costEstimated }).containsExactly(true, true, true, true, false)
+    }
+
+    @Test
+    fun `should estimate from the record date's close when no value is shown in the asset's currency`() {
+        val recent = asset("RCNV2")
+        val stale = asset("RCNV3")
+        listOf(
+            Triple(recent, "2026-03-06", "20"),
+            // After the record date.
+            Triple(recent, "2026-03-10", "99"),
+            Triple(stale, "2026-01-05", "30")
+        ).forEach { (asset, date, close) ->
+            marketDataRepo.save(
+                MarketData(asset = asset, priceDate = LocalDate.parse(date), close = BigDecimal(close))
+            )
+        }
+        val foreign = shown("RCNV2", "5").copy(marketValue = BigDecimal("135"), currency = "SGD")
+
+        val rows = previewOf("RCN-WORTH2", RECORD_DATE, shown("RCNV2", "5"), foreign, shown("RCNV3", "5"))
+
+        assertThat(rows.map { it.cost?.toPlainString() }).containsExactly("100.00", "100.00", null)
+        assertThat(rows.map { it.status })
+            .containsExactly(RowStatus.READY, RowStatus.READY, RowStatus.NEEDS_COST)
+        assertThat(rows.map { it.costEstimated }).containsExactly(true, true, false)
+    }
+
+    @Test
+    fun `should take no value printed in another currency, however it is written`() {
+        val aud = asxListing("RCNV5")
+        asset("RCNV6")
+        val valued = shown("RCNV6", "4").copy(marketValue = BigDecimal("1000"), price = BigDecimal("250"))
+        val onAsx = valued.copy(code = aud.code, market = ASX.code)
+
+        val foreign = listOf("€", "£", "S$", "GBp", "SGD", "usd").map { valued.copy(currency = it) }
+        val rows = previewOf("RCN-WORTH4", RECORD_DATE, *foreign.toTypedArray(), onAsx.copy(currency = "$"))
+
+        assertThat(rows.dropLast(1).map { it.status }).containsOnly(RowStatus.NEEDS_COST)
+        assertThat(rows.last().cost).isEqualByComparingTo("1000")
+    }
+
+    @Test
+    fun `should estimate a listing new to Beancounter in its market's currency, whatever the search says`() {
+        val nameless = listing("RCNV7", NASDAQ.code).copy(currency = null)
+        searchFinds("RCNV7", "FIGI", nameless)
+        // The search answers in USD for a listing on ASX.
+        searchFinds("RCNV8", "FIGI", listing("RCNV8", ASX.code))
+        val valued = shown("RCNV7", "4", market = null).copy(marketValue = BigDecimal("1000"), currency = "USD")
+
+        val rows =
+            previewOf("RCN-WORTH5", RECORD_DATE, valued, valued.copy(currency = "$"), valued.copy(code = "RCNV8"))
+
+        assertThat(rows.map { it.assetId }).containsOnlyNulls()
+        assertThat(rows.map { it.status })
+            .containsExactly(RowStatus.READY, RowStatus.READY, RowStatus.NEEDS_COST)
+        assertThat(rows.first().cost).isEqualByComparingTo("1000")
+    }
+
+    @Test
+    fun `should take no price from a market quoted in pence, nor money for an unknown currency`() {
+        // London is accounted for in pounds and quoted in pence; NOWHERE is no market Beancounter has.
+        searchFinds("RCNV9", "FIGI", listing("RCNV9", "LON"))
+        searchFinds("RCNVA", "FIGI", listing("RCNVA", "NOWHERE"))
+        val priced = shown("RCNV9", "4", market = null).copy(price = BigDecimal("523.5"))
+        val valued = priced.copy(price = null, marketValue = BigDecimal("20.94"))
+
+        val rows =
+            previewOf(
+                "RCN-WORTH6",
+                RECORD_DATE,
+                priced,
+                priced.copy(currency = "GBP"),
+                valued.copy(code = "RCNVA"),
+                valued
+            )
+
+        assertThat(rows.dropLast(1).map { it.status }).containsOnly(RowStatus.NEEDS_COST)
+        assertThat(rows.last().cost).isEqualByComparingTo("20.94")
+    }
+
+    @Test
+    fun `should add the shortfall at its share of what the shown holding is worth`() {
+        val user = login("worth-share")
+        val portfolio = portfolio("RCN-WORTH3")
+        val asset = asset("RCNV4")
+        val broker = brokerRepository.save(Broker(name = "RCN-WORTH3-B", owner = user))
+        trade(TrnType.BUY, portfolio, broker, asset, "1")
+        val shown = shown("RCNV4", "4").copy(marketValue = BigDecimal("1000"))
+
+        val row =
+            reconcileService
+                .preview(ShownHoldings(portfolio.id, broker.id, rows = listOf(shown), recordDate = RECORD_DATE))
+                .rows
+                .single()
+
+        assertThat(row.quantity).isEqualByComparingTo("3")
+        assertThat(row.cost).isEqualByComparingTo("750")
+    }
+
     @Test
     fun `should reduce the excess without a cost`() {
         val user = login("reduce")
@@ -958,5 +1156,9 @@ class ReconcilePreviewTest {
 
         assertThatThrownBy { reconcileService.preview(ShownHoldings(portfolioId = portfolio.id, rows = rows)) }
             .isInstanceOf(BusinessException::class.java)
+    }
+
+    companion object {
+        private val RECORD_DATE = LocalDate.of(2026, 3, 9)
     }
 }

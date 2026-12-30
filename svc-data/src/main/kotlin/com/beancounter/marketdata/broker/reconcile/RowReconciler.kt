@@ -25,7 +25,8 @@ internal object RowReconciler {
         val status: RowStatus,
         val trnType: TrnType? = null,
         val quantity: BigDecimal? = null,
-        val cost: BigDecimal? = null
+        val cost: BigDecimal? = null,
+        val costEstimated: Boolean = false
     )
 
     /**
@@ -33,14 +34,16 @@ internal object RowReconciler {
      * @param asset the asset [row] names on [market], null when neither Beancounter nor the
      * asset search knows it
      * @param held the quantity of [asset] held at the caller's broker
+     * @param closes by asset id, for a cost the statement does not show; null when no estimate is asked for
      */
     fun reconcile(
         row: ShownHolding,
         market: String?,
         asset: FoundAsset?,
-        held: BigDecimal
+        held: BigDecimal,
+        closes: Map<String, BigDecimal>?
     ): PreviewRow {
-        val proposal = proposal(row, market, asset, held)
+        val proposal = proposal(row, market, asset, held, closes)
         return PreviewRow(
             code = row.code,
             market = market,
@@ -52,6 +55,7 @@ internal object RowReconciler {
             trnType = proposal.trnType,
             quantity = proposal.quantity,
             cost = proposal.cost,
+            costEstimated = proposal.costEstimated,
             status = proposal.status,
             warnings = warnings(row)
         )
@@ -61,7 +65,8 @@ internal object RowReconciler {
         row: ShownHolding,
         market: String?,
         asset: FoundAsset?,
-        held: BigDecimal
+        held: BigDecimal,
+        closes: Map<String, BigDecimal>?
     ): Proposal {
         val shown = row.quantity
         return when {
@@ -69,14 +74,14 @@ internal object RowReconciler {
             shown == null || shown.signum() < 0 -> Proposal(RowStatus.NEEDS_QUANTITY)
             market == null -> Proposal(RowStatus.NEEDS_MARKET)
             asset == null -> Proposal(RowStatus.UNRESOLVED)
-            else -> change(row, shown, held)
+            else -> change(shown, held, ShownCost.of(row, shown, asset, closes))
         }
     }
 
     private fun change(
-        row: ShownHolding,
         shown: BigDecimal,
-        held: BigDecimal
+        held: BigDecimal,
+        cost: ShownCost?
     ): Proposal {
         val difference = shown.subtract(held)
         return when (difference.signum()) {
@@ -84,29 +89,20 @@ internal object RowReconciler {
                 Proposal(RowStatus.UNCHANGED)
             }
             1 -> {
-                val cost = costOf(difference, row, shown)
-                Proposal(if (cost == null) RowStatus.NEEDS_COST else RowStatus.READY, TrnType.ADD, difference, cost)
+                // None shown but a short held: no cost per share to take the added part's cost from.
+                if (cost == null || shown.signum() == 0) {
+                    Proposal(RowStatus.NEEDS_COST, TrnType.ADD, difference)
+                } else {
+                    // The share of the whole holding's cost that the added part carries.
+                    val share = cost.total.multiply(difference).divide(shown, COST_SCALE, RoundingMode.HALF_UP)
+                    Proposal(RowStatus.READY, TrnType.ADD, difference, share, cost.estimated)
+                }
             }
             else -> {
                 Proposal(RowStatus.READY, TrnType.REDUCE, difference.negate())
             }
         }
     }
-
-    /** The shown holding's total cost: its cost basis, else cost per share x quantity. */
-    private fun totalCost(row: ShownHolding): BigDecimal? =
-        row.costBasis ?: row.quantity?.let { row.costPerShare?.multiply(it) }
-
-    /** The share of the shown holding's total cost that [quantity] of it carries. */
-    private fun costOf(
-        quantity: BigDecimal,
-        row: ShownHolding,
-        shown: BigDecimal
-    ): BigDecimal? =
-        totalCost(row)
-            ?.takeIf { shown.signum() != 0 }
-            ?.multiply(quantity)
-            ?.divide(shown, COST_SCALE, RoundingMode.HALF_UP)
 
     private fun warnings(row: ShownHolding): List<RowWarning> =
         listOfNotNull(
@@ -126,7 +122,7 @@ internal object RowReconciler {
 
     private fun gainLossMismatch(row: ShownHolding): Boolean {
         val marketValue = row.marketValue
-        val cost = totalCost(row)
+        val cost = ShownCost.printed(row)
         val gainLoss = row.gainLoss
         if (marketValue == null || cost == null || gainLoss == null) return false
         return marketValue.subtract(cost).subtract(gainLoss).abs() > CENT.add(perShareRounding(row))

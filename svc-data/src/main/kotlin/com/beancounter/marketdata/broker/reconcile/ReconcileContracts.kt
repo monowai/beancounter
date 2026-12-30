@@ -18,6 +18,9 @@ import java.time.LocalDate
  * recording: with no [brokerId], the preview uses this firm and matches no account
  * @property brokerName the firm's name as printed on the statement
  * @property accountNumber the visible digits of the account number, e.g. "482"
+ * @property recordDate the date the holdings would be recorded on. A holding with no cost is
+ * then costed at what it is worth: its value on the statement, else its price on this date.
+ * Null from a client that cannot tell its user a cost is an estimate: the cost is asked for.
  */
 data class ShownHoldings(
     val portfolioId: String? = null,
@@ -25,13 +28,15 @@ data class ShownHoldings(
     val globalBrokerId: String? = null,
     val brokerName: String? = null,
     val accountNumber: String? = null,
-    val rows: List<ShownHolding> = emptyList()
+    val rows: List<ShownHolding> = emptyList(),
+    val recordDate: LocalDate? = null
 )
 
 /**
  * One holding on the statement. Only [code] is certain to be legible.
  *
  * @property costBasis the total cost of the holding
+ * @property currency the ISO code of the money printed for it, when legible
  */
 data class ShownHolding(
     val code: String,
@@ -41,7 +46,8 @@ data class ShownHolding(
     val costPerShare: BigDecimal? = null,
     val price: BigDecimal? = null,
     val marketValue: BigDecimal? = null,
-    val gainLoss: BigDecimal? = null
+    val gainLoss: BigDecimal? = null,
+    val currency: String? = null
 )
 
 /**
@@ -71,6 +77,7 @@ data class MatchedBroker(
  * @property trnType ADD or REDUCE; null unless [status] is READY or NEEDS_COST
  * @property quantity the absolute difference between [shown] and [held]
  * @property cost the cost of [quantity], for an ADD
+ * @property costEstimated [cost] is what the holding is worth, not what was paid for it
  * @property assetId Beancounter's asset; null for a listing it does not have yet, which
  * recording creates under [assetCode]
  * @property assetCode the code Beancounter knows the asset by, e.g. BRK.B for a shown BRK/B
@@ -91,7 +98,8 @@ data class PreviewRow(
     val status: RowStatus,
     val warnings: List<RowWarning>,
     val marketSource: MarketSource? = null,
-    val listedOn: List<String> = emptyList()
+    val listedOn: List<String> = emptyList(),
+    val costEstimated: Boolean = false
 )
 
 /** Where a preview row's market came from, strongest first. */
@@ -170,6 +178,8 @@ data class ConfirmedCash(
  * @property cost the total cost of [quantity] in the asset's trade currency; an ADD needs one
  * @property tradeDate this row's date, e.g. when the holding was opened; the submission's
  * date when absent
+ * @property costEstimated the previewed cost was what the holding is worth: noted on the
+ * transaction, and [tradeDate] is not kept, as that cost was not paid then
  */
 data class ConfirmedRow(
     val assetId: String?,
@@ -178,7 +188,8 @@ data class ConfirmedRow(
     val cost: BigDecimal? = null,
     val market: String? = null,
     val code: String? = null,
-    val tradeDate: LocalDate? = null
+    val tradeDate: LocalDate? = null,
+    val costEstimated: Boolean = false
 ) {
     /** How the row's asset is named in a message. */
     val label: String
@@ -218,9 +229,9 @@ data class HeldSinceQuery(
     fun perShare(): BigDecimal? {
         val total = cost
         val units = quantity
-        checkRange("cost per share", costPerShare)
-        checkRange("cost", total)
-        checkRange("quantity", units)
+        AmountRange.check("cost per share", costPerShare)
+        AmountRange.check("cost", total)
+        AmountRange.check("quantity", units)
         if (units != null && units.signum() < 0) throw BusinessException("A holding's quantity cannot be negative")
         return when {
             costPerShare != null && total == null && units == null -> {
@@ -238,22 +249,6 @@ data class HeldSinceQuery(
     companion object {
         /** Finer than any stored price, so the 10% tolerance is not moved by rounding. */
         private const val PER_SHARE_SCALE = 10
-
-        /** No amount is finer or coarser than this many decimal places. */
-        private const val MAX_SCALE = 20
-
-        /** No amount has more digits than this. */
-        private const val MAX_PRECISION = 30
-
-        private fun checkRange(
-            name: String,
-            amount: BigDecimal?
-        ) {
-            if (amount == null) return
-            if (amount.scale() !in -MAX_SCALE..MAX_SCALE || amount.precision() > MAX_PRECISION) {
-                throw BusinessException("A holding's $name is out of range")
-            }
-        }
     }
 }
 

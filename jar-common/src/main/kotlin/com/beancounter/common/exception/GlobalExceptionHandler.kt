@@ -1,6 +1,8 @@
 package com.beancounter.common.exception
 
 import io.sentry.Sentry
+import org.hibernate.JDBCException
+import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.annotation.AnnotatedElementUtils
@@ -20,6 +22,9 @@ import java.net.ConnectException
 
 /**
  * When an exception is thrown, it is intercepted by this class and a JSON friendly response is returned.
+ *
+ * The message of a server fault or a database constraint is never returned: it can carry hosts, SQL and
+ * class names. The caller gets fixed text. The log gets the server fault, or the constraint's name.
  */
 @ControllerAdvice
 class GlobalExceptionHandler(
@@ -68,7 +73,7 @@ class GlobalExceptionHandler(
         ProblemDetail
             .forStatusAndDetail(
                 HttpStatus.INTERNAL_SERVER_ERROR,
-                e.message ?: "Unexpected issue"
+                UNEXPECTED
             ).also {
                 log.error(
                     e.message,
@@ -102,14 +107,27 @@ class GlobalExceptionHandler(
             errorMessage
         )
 
+    @ExceptionHandler(ConflictException::class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ResponseBody
+    fun handleConflict(e: ConflictException): ProblemDetail =
+        ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message)
+
     @ExceptionHandler(DataIntegrityViolationException::class)
     @ResponseStatus(HttpStatus.CONFLICT)
     @ResponseBody
-    fun handleIntegrity(e: Throwable): ProblemDetail =
-        ProblemDetail.forStatusAndDetail(
-            HttpStatus.CONFLICT,
-            e.message ?: "Data integrity violation"
+    fun handleIntegrity(e: DataIntegrityViolationException): ProblemDetail {
+        // Neither the exception nor its message: PostgreSQL puts the values of the refused row in it.
+        val causes = generateSequence<Throwable>(e) { it.cause }
+        val refusal = causes.filterIsInstance<JDBCException>().firstOrNull()
+        log.warn(
+            "The database refused a change: constraint={}, sqlState={}, cause={}",
+            (refusal as? ConstraintViolationException)?.constraintName,
+            refusal?.sqlState,
+            causes.last().javaClass.name
         )
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, CONFLICTS)
+    }
 
     /**
      * Last resort for anything no handler above maps, so an unexpected 500 is still logged and
@@ -131,15 +149,18 @@ class GlobalExceptionHandler(
     private fun isMappedElsewhere(e: Throwable): Boolean =
         e is ErrorResponse ||
             AnnotatedElementUtils.hasAnnotation(e.javaClass, ResponseStatus::class.java) ||
-            isSecurityException(e) ||
-            DisconnectedClientHelper.isClientDisconnectedException(e)
-
-    // Matched by name: jar-common does not depend on Spring Security.
-    private fun isSecurityException(e: Throwable): Boolean =
-        generateSequence<Class<*>>(e.javaClass) { it.superclass }
-            .any { it.name.startsWith("org.springframework.security.") }
+            DisconnectedClientHelper.isClientDisconnectedException(e) ||
+            // Matched by name: jar-common does not depend on Spring Security.
+            generateSequence<Class<*>>(e.javaClass) { it.superclass }
+                .any { it.name.startsWith("org.springframework.security.") }
 
     companion object {
+        /** What a caller is told of a server fault; the cause goes to the log. */
+        const val UNEXPECTED = "Something went wrong on our side. Please try again."
+
+        /** What a caller is told when the database refused a change; the constraint goes to the log. */
+        const val CONFLICTS = "This could not be saved. It conflicts with existing data or is not valid."
+
         private val log = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
     }
 }

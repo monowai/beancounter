@@ -371,7 +371,9 @@ class WatchlistControllerTest {
         val stock = asset("WLITEMDUP")
         addItem(mapOf("assetId" to stock.id, "addedPrice" to 1))
 
-        addItem(mapOf("assetId" to stock.id, "addedPrice" to 2), expect = status().isConflict)
+        val refused = addItem(mapOf("assetId" to stock.id, "addedPrice" to 2), expect = status().isConflict)
+
+        assertThat(refused.path("detail").asString()).contains("already on the watchlist")
     }
 
     @Test

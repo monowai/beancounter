@@ -1,6 +1,7 @@
 package com.beancounter.marketdata.classification
 
 import com.beancounter.auth.model.AuthConstants
+import com.beancounter.auth.model.AuthConstants.isAdmin
 import com.beancounter.common.contracts.AssetClassificationsResponse
 import com.beancounter.common.contracts.AssetExposuresResponse
 import com.beancounter.common.contracts.AssetHoldingsResponse
@@ -12,6 +13,7 @@ import com.beancounter.common.contracts.ManualClassificationRequest
 import com.beancounter.common.contracts.ManualClassificationResponse
 import com.beancounter.common.contracts.SectorInfo
 import com.beancounter.common.contracts.SectorsResponse
+import com.beancounter.common.exception.ForbiddenException
 import com.beancounter.marketdata.assets.AssetAccessControl
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.classification.refresh.ClassificationRefreshController
@@ -20,6 +22,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.CrossOrigin
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -120,13 +123,21 @@ class ClassificationController(
     )
     @Operation(
         summary = "Manually set sector for an asset",
-        description = "Sets a custom sector (e.g., 'Income', 'Diversified', 'Index') for an asset"
+        description =
+            "Sets a custom sector (e.g., 'Income', 'Diversified', 'Index') for the caller's own asset, " +
+                "or for a public one when the caller is an admin"
     )
     fun setManualClassification(
         @PathVariable assetId: String,
-        @RequestBody request: ManualClassificationRequest
+        @RequestBody request: ManualClassificationRequest,
+        authentication: Authentication
     ): ManualClassificationResponse {
-        assetAccessControl.verifyPublicOrOwn(assetFinder.find(assetId))
+        val asset = assetFinder.find(assetId)
+        assetAccessControl.verifyPublicOrOwn(asset)
+        // Every user sees the sector of a public asset.
+        if (asset.systemUser == null && !isAdmin(authentication)) {
+            throw ForbiddenException("Only an admin can set the sector of a public asset")
+        }
         log.info("Setting manual classification for $assetId: sector=${request.sector}")
         val summary = classificationService.setManualClassification(assetId, request.sector, request.industry)
         return ManualClassificationResponse(data = summary)
@@ -159,9 +170,7 @@ class ClassificationController(
         value = ["/sectors/{sectorCode}"],
         produces = [MediaType.APPLICATION_JSON_VALUE]
     )
-    @PreAuthorize(
-        "hasAnyAuthority('${AuthConstants.SCOPE_USER}', '${AuthConstants.SCOPE_ADMIN}')"
-    )
+    @PreAuthorize("hasAuthority('${AuthConstants.SCOPE_ADMIN}')")
     @Operation(
         summary = "Delete a custom sector",
         description = "Deletes a user-defined sector and removes classifications from all assets using it"

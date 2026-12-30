@@ -45,7 +45,8 @@ class TokenUtils(
 
     fun getUserToken(
         systemUser: SystemUser,
-        subject: String
+        subject: String,
+        scope: String = "${AuthConstants.APP_NAME} ${AuthConstants.USER} ${AuthConstants.ADMIN}"
     ): Jwt =
         Jwt
             .withTokenValue(systemUser.id)
@@ -58,9 +59,17 @@ class TokenUtils(
                 systemUser.email
             ).claim(
                 SCOPE,
-                "${AuthConstants.APP_NAME} ${AuthConstants.USER} ${AuthConstants.ADMIN}"
+                scope
             ).expiresAt(Date(System.currentTimeMillis() + 60000).toInstant())
             .build()
+
+    /** A signed-in user without the admin scope, which the other user tokens here carry. */
+    fun getUserOnlyToken(systemUser: SystemUser): Jwt =
+        getUserToken(
+            systemUser,
+            systemUser.id,
+            "${AuthConstants.APP_NAME} ${AuthConstants.USER}"
+        )
 
     /**
      * M2M (client-credentials) token matching real Auth0 structure.

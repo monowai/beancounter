@@ -86,8 +86,9 @@ class ClassificationTaxonomy(
 
         return if (existing.isPresent) {
             val item = existing.get()
-            // Update name if it differs
-            if (item.name != displayName) {
+            // A provider may rename its own items. A user-defined one is shared by every user, so whoever
+            // writes its name in another case does not rename it.
+            if (item.name != displayName && standard.key != ClassificationService.STANDARD_USER) {
                 item.name = displayName
                 itemRepository.save(item)
             } else {

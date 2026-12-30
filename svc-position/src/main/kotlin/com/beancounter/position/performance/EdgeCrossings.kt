@@ -60,9 +60,8 @@ class EdgeCrossings(
         by(trn, positions)
         return when {
             boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> {
-                val funds = trn.callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch
                 val money = trn.convert(trn.moneyMoved, positions.portfolio, rates)
-                Crossing(trn.asset, trn.tradeDate, money, trn.isMoneyIn, funds = funds)
+                Crossing(trn.asset, trn.tradeDate, money, trn.isMoneyIn, funds = trn.funds)
             }
             boundary.isExcludedCashLeg(trn) -> {
                 val money = trn.convert(trn.cashLeg, positions.portfolio, rates)
@@ -100,3 +99,6 @@ class EdgeCrossings(
         )
     }
 }
+
+/** The trade in another portfolio that this entry pays or is paid for. Null on any other entry. */
+internal val Trn.funds: String? get() = callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch

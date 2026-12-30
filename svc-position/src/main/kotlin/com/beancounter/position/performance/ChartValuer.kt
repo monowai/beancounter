@@ -325,13 +325,16 @@ class Valued(
 
     /**
      * For each portfolio the trades that it paid or was paid for in another of these. None where that makes no
-     * difference: it does where one of them does not know what moved, or paid with money that it never got. What it
-     * paid is then not money that came in for the other.
+     * difference: it does where one of them does not know what moved, or paid with money that it never got, or where
+     * all the money they have came from each other. What one paid is then not money that came in for the other.
      */
     fun movedInside(): List<Set<String>> {
         val portfolios = runs.first().second.indices
-        val isPlain = { day: CachedSnapshot -> day.netContributions != null && !day.isUnpaid }
-        if (runs.all { (_, series) -> series.flatten().all(isPlain) }) return portfolios.map { emptySet() }
+        val isPlain = { series: List<List<CachedSnapshot>> ->
+            val days = series.flatten()
+            days.all { it.netContributions != null && !it.isUnpaid } && !days.liveOffEachOther()
+        }
+        if (runs.all { (_, series) -> isPlain(series) }) return portfolios.map { emptySet() }
         val moved =
             portfolios.map { portfolio ->
                 runs.flatMap { (_, series) -> series[portfolio].lastOrNull()?.transfers.orEmpty() }.toSet()
@@ -339,4 +342,10 @@ class Valued(
         val timesMoved = moved.flatten().groupingBy { it }.eachCount()
         return moved.map { own -> own.filter { timesMoved.getValue(it) > 1 }.toSet() }
     }
+
+    /** Whether on some day money came into these portfolios, but into none of them from outside. */
+    private fun List<CachedSnapshot>.liveOffEachOther(): Boolean =
+        groupBy { it.valuationDate }
+            .values
+            .any { day -> day.any { it.isPaidInto } && day.none { it.isPaidFromOutside } }
 }

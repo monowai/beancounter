@@ -133,6 +133,8 @@ class JpaPerformanceCacheServiceTest {
                 netContributions = BigDecimal.ZERO,
                 cumulativeDividends = BigDecimal.ZERO,
                 assets = assets,
+                isPaidInto = true,
+                isPaidFromOutside = true,
                 transfers = setOf("trade-1", "trade-2")
             )
         val combined = usd(portfolioId).copy(alsoLeftOut = "of-the-other")
@@ -143,6 +145,7 @@ class JpaPerformanceCacheServiceTest {
         val kept = cacheService.findAllSnapshots(usd(portfolioId)).single()
         assertThat(kept.measuredValue).isEqualByComparingTo("1200")
         assertThat(kept.assets).isEqualTo(assets)
+        assertThat(listOf(kept.isPaidInto, kept.isPaidFromOutside)).containsOnly(true)
         assertThat(kept.transfers).containsExactlyInAnyOrder("trade-1", "trade-2")
         assertThat(cacheService.findAllSnapshots(combined).single().measuredValue).isEqualByComparingTo("200")
     }

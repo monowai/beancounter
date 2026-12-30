@@ -317,6 +317,65 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should not start the growth of portfolios together that only got money from each other`() {
+        val payer = portfolio.copy(id = "payer", code = "PAYER")
+        rates = { pair, _ -> if (pair.startsWith("USD")) "1" else "0.60" }
+        closes = { _, day -> if (day < later) "99" else "110" }
+        // Each entry in a portfolio that keeps no cash, settled through the other.
+        val settled = { trn: Trn, own: Portfolio, other: Portfolio ->
+            val paid = trn.cashAmount.signum() < 0
+            val leg = { type: TrnType, of: Portfolio ->
+                inNzd(type, trn.cashAmount.abs().toPlainString())
+                    .copy(portfolio = of, callerRef = CallerRef(CallerRef.AUTO_SETTLE, trn.id, "${trn.id}-$type"))
+            }
+            listOf(
+                trn.copy(portfolio = own),
+                leg(TrnType.DEPOSIT, if (paid) own else other),
+                leg(TrnType.WITHDRAWAL, if (paid) other else own)
+            )
+        }
+        val buy = trn(TrnType.BUY, share, "100", "10000").paidFrom(kiwis, "10010")
+        val sell = trn(TrnType.SELL, share, "20", "2000").paidFrom(kiwis, "-1990")
+        val cases =
+            mapOf(
+                "each pays for the other" to
+                    settled(buy.copy(id = "one"), portfolio, payer) + settled(buy.copy(id = "two"), payer, portfolio),
+                "proceeds go to the one that paid" to
+                    settled(buy.copy(id = "one"), portfolio, payer) + settled(sell.copy(id = "two"), portfolio, payer)
+            )
+
+        cases.forEach { (case, trns) ->
+            val growth = { paidIn: List<Trn> ->
+                val service = service(trns + paidIn)
+                // The second time from what was kept of the first.
+                List(2) {
+                    service
+                        .aggregate(listOf(portfolio, payer), 12, NZD)
+                        .data.series
+                        .filter { it.date >= opened }
+                        .associate { it.date to it.growthOf1000 }
+                }
+            }
+
+            // Money from outside that was all taken out again before is none of what they live off.
+            val gone =
+                listOf(
+                    inNzd(TrnType.DEPOSIT, "500", opened.minusMonths(3)),
+                    inNzd(TrnType.WITHDRAWAL, "500", opened.minusMonths(2))
+                ).map { it.copy(portfolio = payer) }
+            listOf(emptyList(), gone).forEach { before ->
+                growth(before).forEach {
+                    assertThat(it.values).describedAs(case).isNotEmpty.containsOnlyNulls()
+                }
+            }
+            growth(listOf(inNzd(TrnType.DEPOSIT, "20020", later).copy(portfolio = payer))).forEach { days ->
+                assertThat(days.filterKeys { it < later }.values).describedAs(case).isNotEmpty.containsOnlyNulls()
+                assertThat(days[later]).describedAs(case).isEqualByComparingTo("1000")
+            }
+        }
+    }
+
+    @Test
     fun `should go on with the rest from the day a holding is stated at nothing`() {
         val home = house.copy(includeInPerformance = true)
         closes = { asset, day ->

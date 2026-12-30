@@ -32,7 +32,6 @@ import com.beancounter.position.allocation.SectorExposureService
 import com.beancounter.position.holdings.PositionService
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
-import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.marketvalue.FxUtils
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
@@ -126,7 +125,6 @@ class PortfoliosEngine {
                 SnapshotReplayer(accumulator, boundary),
                 PerformanceSnapshotCache(NoOpPerformanceCacheService())
             ),
-            TwrCalculator(),
             AggregatePerformanceComposer(irrCalculator),
             today
         )

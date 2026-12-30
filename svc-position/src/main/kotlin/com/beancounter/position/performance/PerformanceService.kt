@@ -9,11 +9,11 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.merged
 import com.beancounter.common.utils.DateUtils
-import com.beancounter.position.irr.GrowthRun
-import com.beancounter.position.irr.TwrCalculator
+import com.beancounter.position.irr.GROWTH_BASE
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 
@@ -30,7 +30,6 @@ import java.time.LocalDate
 @Service
 class PerformanceService(
     private val valuer: ChartValuer,
-    private val twrCalculator: TwrCalculator,
     private val aggregateComposer: AggregatePerformanceComposer,
     private val dateUtils: DateUtils
 ) {
@@ -42,68 +41,36 @@ class PerformanceService(
         val startDate = endDate.minusMonths(months.toLong())
         val own = valuer.own(portfolio, endDate)
         val valued = valuer.valued(own, startDate, endDate)
-        val dates = valued.dates
-        if (dates.isEmpty()) return PerformanceResponse(PerformanceData(portfolio.currency))
-        val runs = valued.runs.map { (from, series) -> GrowthRun(dates.indexOfFirst { it >= from }, series.single()) }
-        val growth =
-            twrCalculator.calculateRuns(runs.map { GrowthRun(it.from, it.days.map(CachedSnapshot::toGrowthDay)) })
-        val told =
-            valued.runs.mapIndexed { index, (_, series) ->
-                val last = runs.getOrNull(index + 1)?.from ?: dates.size
-                told(own, valued.charts[index].single(), series.single(), growth) { day ->
-                    day in runs[index].from..<last && dates[day] in valued.shown
-                }
-            }
+        val chart = ComposedChart(runsOf(valued), isSinceStart = false) { it in valued.shown }
         return PerformanceResponse(
-            told.last().copy(
-                series = told.flatMap { it.series },
-                leftOut = told.flatMap { it.leftOut }.merged()
+            PerformanceData(
+                currency = portfolio.currency,
+                series = chart.days.map(::toPoint),
+                firstTradeDate =
+                    own.readTransactions
+                        ?.firstOrNull()
+                        ?.tradeDate
+                        .takeIf { chart.days.isNotEmpty() },
+                leftOut = chart.leftOut,
+                incomeLeftOut = chart.incomeLeftOut
             )
         )
     }
 
-    /** What the days [isShown] of one run of a chart of [own] tell, given the [growth] of every day of the chart. */
-    private fun told(
-        own: ChartedPortfolio,
-        chart: Chart,
-        snapshots: List<CachedSnapshot>,
-        growth: List<BigDecimal?>,
-        isShown: (Int) -> Boolean
-    ): PerformanceData {
-        val tells = ChartDays(snapshots.map { ChartDay(it.holdsUnits, it.leftOutHeld, it.netContributions) })
-        val part = part(chart, snapshots)
-        val lines = IncomeLines(listOf(part), tells, isSinceStart = false)
-        val shown = snapshots.indices.filter(isShown)
-        return PerformanceData(
-            currency = own.portfolio.currency,
-            series = shown.map { day -> pointOf(snapshots[day], growth[day], tells, lines, day) },
-            firstTradeDate = own.readTransactions?.firstOrNull()?.tradeDate,
-            leftOut = if (shown.isEmpty()) emptyList() else tells.naming(part.leftOut, shown),
-            incomeLeftOut = if (shown.isEmpty()) emptyList() else lines.leftOutOn(snapshots.lastIndex)
-        )
-    }
-
-    private fun pointOf(
-        snapshot: CachedSnapshot,
-        growth: BigDecimal?,
-        tells: ChartDays,
-        lines: IncomeLines,
-        day: Int
-    ): PerformanceDataPoint {
-        val growthOf1000 = growth.takeIf { tells.tellGrowth(day) }
-        return PerformanceDataPoint(
-            date = snapshot.valuationDate,
-            growthOf1000 = growthOf1000,
-            marketValue = snapshot.marketValue,
-            netContributions = snapshot.netContributions.takeIf { tells.tellMoney(day) },
+    private fun toPoint(day: ComposedDay) =
+        PerformanceDataPoint(
+            date = day.date,
+            growthOf1000 = day.growth?.multiply(GROWTH_BASE, MathContext.DECIMAL128),
+            marketValue = day.marketValue,
+            netContributions = day.paidIn,
             cumulativeReturn =
-                growthOf1000
-                    ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
-                    ?.subtract(BigDecimal.ONE),
-            cumulativeDividends = lines.dividends(day),
-            cumulativeIncome = lines.income(day)
+                day.growth?.setScale(CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)?.subtract(BigDecimal.ONE),
+            cumulativeDividends = day.dividends,
+            cumulativeIncome = day.income
         )
-    }
+
+    private fun runsOf(valued: Valued): List<ChartRun> =
+        valued.runs.zip(valued.charts) { (from, series), charts -> ChartRun(from, charts.zip(series, ::part)) }
 
     /** [snapshots] of [chart] with what it measures. */
     private fun part(
@@ -155,9 +122,7 @@ class PerformanceService(
         val endDate = dateUtils.date
         val startDate = endDate.minusMonths(months.toLong())
         val valued = valuer.valuedTogether(portfolios.map { it.copy(currency = displayCurrency) }, startDate, endDate)
-        val runs =
-            valued.runs.zip(valued.charts) { (from, series), charts -> ChartRun(from, charts.zip(series, ::part)) }
-        return aggregateComposer.compose(runs, displayCurrency) { it in valued.shown }
+        return aggregateComposer.compose(runsOf(valued), displayCurrency) { it in valued.shown }
     }
 
     companion object {

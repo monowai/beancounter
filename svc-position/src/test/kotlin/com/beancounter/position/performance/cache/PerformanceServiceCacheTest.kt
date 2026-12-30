@@ -17,7 +17,6 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.accumulation.Accumulator
-import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.performance.PerformanceService
 import com.beancounter.position.performance.performanceService
 import org.assertj.core.api.Assertions.assertThat
@@ -58,7 +57,6 @@ class PerformanceServiceCacheTest {
     @Mock
     private lateinit var cacheService: PerformanceCacheService
 
-    private val twrCalculator = TwrCalculator()
     private lateinit var performanceService: PerformanceService
 
     private val usd = Currency("USD")
@@ -97,8 +95,7 @@ class PerformanceServiceCacheTest {
                 priceService = priceService,
                 fxRateService = fxRateService,
                 tokenService = tokenService,
-                cacheService = cacheService,
-                twrCalculator = twrCalculator
+                cacheService = cacheService
             )
     }
 

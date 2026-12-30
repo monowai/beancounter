@@ -5,17 +5,10 @@ import com.beancounter.common.contracts.AggregatedPerformanceDataPoint
 import com.beancounter.common.contracts.AggregatedPerformanceResponse
 import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.Currency
-import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.PeriodicCashFlows
-import com.beancounter.common.model.merged
 import com.beancounter.common.utils.minusKnown
-import com.beancounter.common.utils.sumKnown
-import com.beancounter.position.irr.Funding
-import com.beancounter.position.irr.GrowthDay
-import com.beancounter.position.irr.GrowthRun
+import com.beancounter.position.irr.GROWTH_BASE
 import com.beancounter.position.irr.IrrCalculator
-import com.beancounter.position.irr.TwrCalculator
-import com.beancounter.position.irr.linked
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -23,15 +16,7 @@ import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
- * Pure composition step behind [PerformanceService.aggregate]. Combines per-portfolio TWR
- * series, all in the display currency, into a single composite series. No IO.
- *
- * Algorithm (chained sub-period composite, GIPS):
- *   1. Take every portfolio valued on the same dates.
- *   2. For each sub-period [t_{i-1}, t_i]: add up what the portfolios were worth, before and
- *      after the day's flows, and take the growth of that total as [TwrCalculator] does for one
- *      portfolio. Money moved from one of them to another is then no flow at all.
- *   3. cumulative_factor[i] = cumulative_factor[i-1] * sub-period growth.
+ * The answer of a chart of several portfolios, all in the display currency; see [ComposedChart]. No IO.
  *
  * Period-relative metrics (`netContributions`, `cumulativeDividends`,
  * `cumulativeIncome`, `investmentGain`) are baselined against the first point, so
@@ -41,150 +26,38 @@ import java.time.LocalDate
 class AggregatePerformanceComposer(
     private val irrCalculator: IrrCalculator
 ) {
-    /**
-     * Portfolios need not leave out the same holdings on every day; see [ChartRun]. Growth runs over every date they
-     * are valued on; a point is given for those [isShown].
-     */
+    /** See [ComposedChart]. */
     fun compose(
         perRun: List<ChartRun>,
         displayCurrency: Currency,
         isShown: (LocalDate) -> Boolean
     ): AggregatedPerformanceResponse {
-        val runs = perRun.map { Together(it.from, it.parts) }
-        val dates = runs.first().dates
-        if (dates.isEmpty()) return AggregatedPerformanceResponse(AggregatedPerformanceData(displayCurrency))
-        val factors = runs.map { GrowthRun(it.first, it.growthDays()) }.linked()
-        val lastDays = runs.drop(1).map { it.first - 1 } + dates.lastIndex
-        val shown =
-            runs.zip(lastDays) { run, last -> run to (run.first..last).filter { isShown(dates[it]) } }
+        val chart = ComposedChart(perRun, isSinceStart = true, isShown)
         return AggregatedPerformanceResponse(
             AggregatedPerformanceData(
                 currency = displayCurrency,
-                series = shown.flatMap { (run, days) -> days.map { run.pointOn(it, factors[it]) } },
-                xirr = runs.last().run { if (tells.isMeasured) xirr(perPortfolio) else null },
-                leftOut = shown.flatMap { (run, days) -> run.leftOutOn(days) }.merged(),
-                incomeLeftOut = runs.last().income.leftOutOn(dates.lastIndex)
+                series = chart.days.map(::toPoint),
+                xirr = xirr(chart.measuredAtEnd),
+                leftOut = chart.leftOut,
+                incomeLeftOut = chart.incomeLeftOut
             )
         )
     }
 
-    /** What portfolios come to together on every day of a chart, of which the days since [from] count. */
-    private inner class Together(
-        from: LocalDate,
-        private val parts: List<ChartPart>
-    ) {
-        val perPortfolio = parts.map { it.days }.filter { it.isNotEmpty() }
-        val dates = perPortfolio.firstOrNull().orEmpty().map { it.valuationDate }
-
-        init {
-            require(perPortfolio.all { snaps -> snaps.map { it.valuationDate } == dates }) {
-                "Portfolios can only be added up on days that each of them is valued"
-            }
-        }
-
-        val first = dates.indexOfFirst { it >= from }
-        private val totals = dates.indices.map { i -> totalOf(perPortfolio.map { it[i] }) }
-        private val firstKnown = totals.firstOrNull { it.mv != null }
-        val tells = ChartDays(totals.map { ChartDay(it.holdsUnits, it.leftOutHeld, it.contrib) })
-        val income = IncomeLines(parts, tells, isSinceStart = true)
-
-        fun growthDays(): List<GrowthDay> = growthDays(perPortfolio, totals)
-
-        fun pointOn(
-            day: Int,
-            factor: BigDecimal?
-        ): AggregatedPerformanceDataPoint {
-            val growth = factor.takeIf { tells.tellGrowth(day) }
-            val point =
-                toPoint(dates[day], totals[day], totals[0], firstKnown, growth).copy(
-                    cumulativeDividends = income.dividends(day)?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-                    cumulativeIncome = income.income(day)?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
-                )
-            return if (tells.tellMoney(day)) point else point.withoutMoney()
-        }
-
-        fun leftOutOn(days: List<Int>): List<LeftOut> =
-            if (days.isEmpty()) emptyList() else tells.naming(parts.flatMap { it.leftOut }.merged(), days)
-    }
-
-    /** All the portfolios' money on one day. */
-    private fun totalOf(onDay: List<CachedSnapshot>) =
-        AggregateRow(
-            mv = onDay.map { it.measuredValue }.sumKnown(),
-            marketValue = onDay.map { it.marketValue }.sumKnown(),
-            contrib = onDay.map { it.netContributions }.sumKnown(),
-            holdsUnits = onDay.any { it.holdsUnits },
-            growthValue = onDay.map { it.growthValue }.sumKnown(),
-            isUnpaid = onDay.any { it.isUnpaid } && onDay.none { !it.isUnpaid && (it.holdsUnits || it.isPaidInto) },
-            isPaidInto = onDay.any { it.isPaidInto },
-            leftOutHeld = onDay.flatMap { it.leftOutHeld }.toSet()
+    private fun toPoint(day: ComposedDay) =
+        AggregatedPerformanceDataPoint(
+            date = day.date,
+            growthOf1000 = day.growth?.multiply(GROWTH_BASE)?.setScale(GROWTH_OF_1000_SCALE, RoundingMode.HALF_UP),
+            cumulativeReturn = day.growth?.subtract(BigDecimal.ONE)?.setScale(RETURN_SCALE, RoundingMode.HALF_UP),
+            marketValue = day.marketValue.inCents(),
+            netContributions = day.paidInSinceStart.inCents(),
+            lifetimeContributions = day.paidIn.inCents(),
+            cumulativeDividends = day.dividends.inCents(),
+            cumulativeIncome = day.income.inCents(),
+            investmentGain = day.gain.inCents()
         )
 
-    /** What growth is linked from on each date; see [GrowthDay]. */
-    private fun growthDays(
-        perPortfolio: List<List<CachedSnapshot>>,
-        totals: List<AggregateRow>
-    ): List<GrowthDay> =
-        totals.mapIndexed { i, total ->
-            val steps = perPortfolio.map { Step(it.getOrNull(i - 1), it[i]) }
-            GrowthDay(
-                value = total.mv,
-                flow = steps.map { it.flow }.sumKnown(),
-                valueBeforeFlow = steps.map { it.beforeFlow }.sumKnown(),
-                holdsUnits = total.holdsUnits,
-                growthValue = total.growthValue,
-                funding = Funding(total.isUnpaid, total.isPaidInto)
-            )
-        }
-
-    /** One portfolio's move from one day to the next. */
-    private class Step(
-        prev: CachedSnapshot?,
-        curr: CachedSnapshot
-    ) {
-        /** The sums are not known from the first flow that is not, and the flows after it are. */
-        val flow: BigDecimal? =
-            (if (prev == null) null else curr.netContributions minusKnown prev.netContributions)
-                ?: curr.externalCashFlow
-
-        /** What it held before the flow. */
-        val beforeFlow: BigDecimal? =
-            when {
-                curr.valueBeforeFlow != null || flow?.signum() == 0 -> curr.valueBeforeFlow ?: curr.growthValue
-                prev?.measuredValue?.signum() == 0 -> BigDecimal.ZERO
-                else -> curr.growthValue minusKnown flow
-            }
-    }
-
-    private fun toPoint(
-        date: LocalDate,
-        row: AggregateRow,
-        baseline: AggregateRow,
-        firstKnown: AggregateRow?,
-        cumFactor: BigDecimal?
-    ): AggregatedPerformanceDataPoint {
-        val periodContrib = row.contrib minusKnown baseline.contrib
-        val investmentGain =
-            row.mv minusKnown firstKnown?.mv minusKnown (row.contrib minusKnown firstKnown?.contrib)
-        return AggregatedPerformanceDataPoint(
-            date = date,
-            growthOf1000 =
-                cumFactor
-                    ?.multiply(TwrCalculator.GROWTH_BASE)
-                    ?.setScale(GROWTH_OF_1000_SCALE, RoundingMode.HALF_UP),
-            cumulativeReturn =
-                cumFactor
-                    ?.subtract(BigDecimal.ONE)
-                    ?.setScale(AGGREGATE_RETURN_SCALE, RoundingMode.HALF_UP),
-            marketValue = row.marketValue?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-            netContributions = periodContrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-            lifetimeContributions = row.contrib?.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-            investmentGain = investmentGain?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
-        )
-    }
-
-    private fun AggregatedPerformanceDataPoint.withoutMoney() =
-        copy(netContributions = null, lifetimeContributions = null, investmentGain = null)
+    private fun BigDecimal?.inCents() = this?.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
 
     /**
      * Pool per-portfolio investor cash flows over the window into a single
@@ -228,21 +101,9 @@ class AggregatePerformanceComposer(
             (closing.valuationDate to closing.measuredValue?.max(BigDecimal.ZERO))
     }
 
-    private data class AggregateRow(
-        /** What growth measures: [marketValue] without the holdings it leaves out. */
-        val mv: BigDecimal?,
-        val marketValue: BigDecimal?,
-        val contrib: BigDecimal?,
-        val holdsUnits: Boolean,
-        val growthValue: BigDecimal?,
-        val isUnpaid: Boolean,
-        val isPaidInto: Boolean,
-        val leftOutHeld: Set<String>
-    )
-
     private companion object {
         const val GROWTH_OF_1000_SCALE = 4
-        const val AGGREGATE_RETURN_SCALE = 8
+        const val RETURN_SCALE = 8
         const val XIRR_SCALE = 6
         const val MONEY_SCALE = 2
     }

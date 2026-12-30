@@ -43,8 +43,6 @@ import com.beancounter.position.accumulation.WithdrawalBehaviour
 import com.beancounter.position.holdings.PositionService
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
-import com.beancounter.position.irr.TwrCalculator
-import com.beancounter.position.irr.calculateSeries
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
 import com.beancounter.position.marketvalue.PositionCalculationSupport
@@ -54,6 +52,7 @@ import com.beancounter.position.marketvalue.ValuationDataSource
 import com.beancounter.position.performance.HistoricalPrices
 import com.beancounter.position.performance.SnapshotReplayer
 import com.beancounter.position.performance.TwrBoundary
+import com.beancounter.position.performance.growthOf1000
 import org.mockito.kotlin.mock
 import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
@@ -90,7 +89,6 @@ class FirstEngine {
     private val positionService = PositionService(accumulator, HoldingRates(mock(), mock()))
     private val boundary = TwrBoundary()
     private val replayer = SnapshotReplayer(accumulator, boundary)
-    private val twrCalculator = TwrCalculator()
     private val source = HistorySource()
     private val gains = Gains()
     private val valuationService =
@@ -175,12 +173,8 @@ class FirstEngine {
                 dates,
                 HistoricalPrices(BulkPriceResponse(terms.pricesOn(dates)), terms.ratesByDate, boundary)
             )
-        val series =
-            twrCalculator.calculateSeries(
-                snapshots.map { it.toGrowthDay() }
-            )
         return snapshots
-            .zip(series)
+            .zip(growthOf1000(snapshots))
             .filter { (snapshot, _) ->
                 snapshot.valuationDate in asked
             }.map { (snapshot, growth) ->

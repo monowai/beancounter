@@ -22,7 +22,6 @@ import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.Constants.Companion.owner
 import com.beancounter.position.Constants.Companion.usdCashBalance
 import com.beancounter.position.accumulation.Accumulator
-import com.beancounter.position.irr.TwrCalculator
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.data.Offset
 import org.junit.jupiter.api.BeforeEach
@@ -57,7 +56,6 @@ class PerformanceServiceTest {
     @Mock
     private lateinit var tokenService: TokenService
 
-    private val twrCalculator = TwrCalculator()
     private lateinit var performanceService: PerformanceService
 
     private val usMarket = Market("US")
@@ -88,8 +86,7 @@ class PerformanceServiceTest {
                 accumulator = accumulator,
                 priceService = priceService,
                 fxRateService = fxRateService,
-                tokenService = tokenService,
-                twrCalculator = twrCalculator
+                tokenService = tokenService
             )
     }
 

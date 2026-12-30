@@ -58,8 +58,8 @@ class SnapshotReplayer(
     ): List<LocalDate> {
         val cashFlowDates =
             transactions
-                .filter { trn -> leftOut.linesOn(trn.tradeDate).any { it.isFlowEvent(trn) } }
                 .filter { !it.tradeDate.isBefore(startDate) && !it.tradeDate.isAfter(endDate) }
+                .filter { trn -> leftOut.linesOn(trn.tradeDate).any { it.isFlowEvent(trn) } }
                 .map { it.tradeDate }
 
         return (cashFlowDates + monthlyDates(startDate, endDate) + listOf(startDate, endDate))
@@ -264,11 +264,8 @@ private class SnapshotReplay(
 /** A balance of nothing deals in nothing: whatever it ends was dealt in before it. */
 private val Trn.statesNothing get() = trnType == TrnType.BALANCE && statedBalance.signum() == 0
 
-private val earnings = setOf(TrnType.DIVI, TrnType.INCOME)
-
 /** Whether [trn] is income of what growth counts. What an asset it leaves out pays is money in from outside. */
-private fun TwrBoundary.isEarned(trn: Trn) =
-    trn.trnType in earnings && !isExcluded(trn.asset) && !isExternalCashFlow(trn)
+private fun TwrBoundary.isEarned(trn: Trn) = trn.trnType.isIncome && !isExcluded(trn.asset) && !isExternalCashFlow(trn)
 
 /** The running sums of what a portfolio earned, with that of the assets [keptApart] names on its own. */
 private class IncomeReplay(

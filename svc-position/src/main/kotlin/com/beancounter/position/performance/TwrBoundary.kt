@@ -1,6 +1,7 @@
 package com.beancounter.position.performance
 
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
@@ -9,6 +10,7 @@ import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import java.math.BigDecimal
 
 /**
  * The line time-weighted return draws around a portfolio: which assets it measures,
@@ -36,7 +38,7 @@ class TwrBoundary internal constructor(
     fun isExcluded(asset: Asset): Boolean =
         leavesOut(asset) || (
             !includesAll &&
-                asset.market.code == PRIVATE_MARKET &&
+                asset.market.code == AssetTraits.PRIVATE_MARKET &&
                 !cashUtils.isCash(asset) &&
                 !asset.includeInPerformance
         )
@@ -52,13 +54,7 @@ class TwrBoundary internal constructor(
     fun owes(
         positions: Positions,
         asset: Asset
-    ): Boolean =
-        !isExcluded(asset) && (
-            positions.positions[toKey(asset)]
-                ?.quantityValues
-                ?.getTotal()
-                ?.signum() ?: 0
-        ) < 0
+    ): Boolean = !isExcluded(asset) && positions.unitsOf(asset).signum() < 0
 
     /**
      * Money entering or leaving the portfolio from outside, which breaks a TWR sub-period. BUY and
@@ -116,14 +112,14 @@ class TwrBoundary internal constructor(
     fun restatesBalance(trn: Trn): Boolean = trn.trnType == TrnType.BALANCE && !isExcluded(trn.asset)
 
     companion object {
-        // Matches PrivateMarketDataProvider.ID in svc-data: single latest-price
-        // row, no daily history.
-        const val PRIVATE_MARKET = "PRIVATE"
-
         /** The edge of a whole portfolio, whatever it holds. */
         internal val EVERYTHING = TwrBoundary({ false }, includesAll = true)
     }
 }
+
+/** How many units of [asset] these hold. */
+internal fun Positions.unitsOf(asset: Asset): BigDecimal =
+    positions[toKey(asset)]?.quantityValues?.getTotal() ?: BigDecimal.ZERO
 
 /** The assets held that this line leaves out. */
 internal fun TwrBoundary.leftOutHeld(positions: Positions): Set<String> =

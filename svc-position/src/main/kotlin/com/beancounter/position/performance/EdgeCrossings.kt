@@ -8,7 +8,6 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.model.rateFor
 import com.beancounter.common.model.recordCrossing
-import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
@@ -57,7 +56,7 @@ class EdgeCrossings(
         positions: Positions,
         by: (Trn, Positions) -> Position = accumulator::accumulate
     ): Crossing? {
-        val held = positions.unitsOf(trn)
+        val held = positions.unitsOf(trn.asset)
         by(trn, positions)
         return when {
             boundary.isExternalCashFlow(trn) || boundary.isSettledOutside(trn) -> {
@@ -70,13 +69,13 @@ class EdgeCrossings(
                 Crossing(trn.asset, trn.tradeDate, money, TrnType.isCashCredited(trn.trnType))
             }
             boundary.isInKindTransfer(trn) -> {
-                val units = positions.unitsOf(trn) - held
+                val units = positions.unitsOf(trn.asset) - held
                 val isInItsCurrency = trn.tradeCurrency.code == Positions.holdingCurrency(trn).code
                 val stated = if (isInItsCurrency) trn.rateFor(Position.In.PORTFOLIO) else null
                 Crossing(trn.asset, trn.tradeDate, null, units.signum() > 0, units = units, statedRate = stated)
             }
             boundary.restatesBalance(trn) -> {
-                stated(trn, positions, positions.unitsOf(trn) - held)
+                stated(trn, positions, positions.unitsOf(trn.asset) - held)
             }
             else -> {
                 null
@@ -100,7 +99,4 @@ class EdgeCrossings(
             isUnsaid = paidIn == null
         )
     }
-
-    private fun Positions.unitsOf(trn: Trn): BigDecimal =
-        positions[toKey(trn.asset)]?.quantityValues?.getTotal() ?: BigDecimal.ZERO
 }

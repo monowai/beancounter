@@ -311,4 +311,9 @@ class JpaPerformanceCacheServiceTest {
         netContributions = BigDecimal.ZERO,
         cumulativeDividends = BigDecimal.ZERO
     )
+
+    private fun PerformanceCacheService.findSnapshots(
+        key: SeriesKey,
+        dates: List<LocalDate>
+    ) = findAllSnapshots(key).filter { it.valuationDate in dates }
 }

@@ -11,11 +11,6 @@ internal class MemoryCache : PerformanceCacheService {
 
     override fun findAllSnapshots(key: SeriesKey) = series[key].orEmpty()
 
-    override fun findSnapshots(
-        key: SeriesKey,
-        dates: List<LocalDate>
-    ) = findAllSnapshots(key).filter { it.valuationDate in dates }
-
     override fun storeSnapshots(
         key: SeriesKey,
         snapshots: List<CachedSnapshot>

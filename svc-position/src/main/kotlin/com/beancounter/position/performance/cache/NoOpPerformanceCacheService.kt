@@ -9,11 +9,6 @@ import java.time.LocalDate
 class NoOpPerformanceCacheService : PerformanceCacheService {
     override fun findAllSnapshots(key: SeriesKey): List<CachedSnapshot> = emptyList()
 
-    override fun findSnapshots(
-        key: SeriesKey,
-        dates: List<LocalDate>
-    ): List<CachedSnapshot> = emptyList()
-
     override fun storeSnapshots(
         key: SeriesKey,
         snapshots: List<CachedSnapshot>

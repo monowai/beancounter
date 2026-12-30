@@ -3,6 +3,7 @@ package com.beancounter.position.performance
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
@@ -28,6 +29,7 @@ import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
 import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.irr.VALUED_ON
+import com.beancounter.position.irr.calculateSeries
 import com.beancounter.position.irr.valued
 import com.beancounter.position.performance.cache.CachedSnapshot
 import org.assertj.core.api.Assertions.assertThat
@@ -193,7 +195,7 @@ class ReversedEntryTest {
     companion object {
         private val cash = asset("USD", Market("CASH", USD.code), AssetCategory.CASH)
         private val listed = asset("LISTED", Market("US", USD.code), "EQUITY")
-        private val house = asset("HOUSE", Market(TwrBoundary.PRIVATE_MARKET, USD.code), "RE")
+        private val house = asset("HOUSE", Market(AssetTraits.PRIVATE_MARKET, USD.code), "RE")
 
         private fun asset(
             code: String,

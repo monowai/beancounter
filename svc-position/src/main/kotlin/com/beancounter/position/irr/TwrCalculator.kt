@@ -3,7 +3,6 @@ package com.beancounter.position.irr
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.MathContext
-import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -43,36 +42,15 @@ data class ValuationSnapshot(
 @Service
 class TwrCalculator {
     /**
-     * Calculate the cumulative TWR from a series of valuation snapshots.
-     *
-     * @param snapshots ordered by date, each with market value and optional external cash flow
-     * @return cumulative TWR as a decimal (0.15 = 15% return), or null when it cannot be measured
+     * The growth of 1000 on each day of [runs], ordered by date: the holdings that count need not be the same
+     * throughout, see [GrowthRun]. Null on a day whose value is not known, and from the first that growth cannot
+     * be measured at: whatever follows would have no start to compare with.
      */
-    fun calculate(snapshots: List<ValuationSnapshot>): BigDecimal? {
-        if (snapshots.size < 2) return BigDecimal.ZERO
-        return factors(
-            listOf(GrowthRun(0, snapshots))
-        ).last()?.subtract(BigDecimal.ONE)?.setScale(RESULT_SCALE, RoundingMode.HALF_UP)
-    }
-
-    /**
-     * Calculate a Growth of $1,000 series from valuation snapshots.
-     *
-     * @param snapshots ordered by date
-     * @return list of growth values, one per snapshot (starts at 1000). Null on a day
-     *   whose value is not known, and from the first snapshot growth cannot be measured at: whatever
-     *   follows would have no start to compare with.
-     */
-    fun calculateSeries(snapshots: List<ValuationSnapshot>): List<BigDecimal?> =
-        calculateRuns(listOf(GrowthRun(0, snapshots)))
-
-    /** [calculateSeries] of days whose holdings are not measured alike throughout; see [GrowthRun]. */
     fun calculateRuns(runs: List<GrowthRun<ValuationSnapshot>>): List<BigDecimal?> =
-        factors(runs).map { it?.multiply(GROWTH_BASE, MC) }
-
-    /** The chain-linked growth factor at each snapshot, starting at 1. */
-    private fun factors(runs: List<GrowthRun<ValuationSnapshot>>): List<BigDecimal?> =
-        runs.map { run -> GrowthRun(run.from, run.days.map { it.toGrowthDay() }) }.linked()
+        runs
+            .map { run -> GrowthRun(run.from, run.days.map { it.toGrowthDay() }) }
+            .linked()
+            .map { it?.multiply(GROWTH_BASE, MC) }
 
     private fun ValuationSnapshot.toGrowthDay() =
         GrowthDay(
@@ -85,7 +63,6 @@ class TwrCalculator {
         )
 
     companion object {
-        private const val RESULT_SCALE = 6
         private val MC = MathContext.DECIMAL128
 
         /** What every growth-of-1000 series starts at: the value of 1000 invested on the first date. */

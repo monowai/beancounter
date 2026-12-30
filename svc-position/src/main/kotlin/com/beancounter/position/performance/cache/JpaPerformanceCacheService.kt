@@ -29,21 +29,6 @@ class JpaPerformanceCacheService(
         return entities.map { it.toCachedSnapshot() }
     }
 
-    override fun findSnapshots(
-        key: SeriesKey,
-        dates: List<LocalDate>
-    ): List<CachedSnapshot> {
-        val entities =
-            repository.findByPortfolioIdAndCurrencyAndAlsoLeftOutAndValuationDateIn(
-                key.portfolioId,
-                key.currency,
-                key.alsoLeftOut,
-                dates
-            )
-        log.trace("Cache lookup: {}, requested={}, found={}", key, dates.size, entities.size)
-        return entities.map { it.toCachedSnapshot() }
-    }
-
     @Transactional
     override fun storeSnapshots(
         key: SeriesKey,

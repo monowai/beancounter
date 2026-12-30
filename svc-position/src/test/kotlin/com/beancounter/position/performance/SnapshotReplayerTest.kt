@@ -3,6 +3,7 @@ package com.beancounter.position.performance
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
@@ -46,7 +47,7 @@ class SnapshotReplayerTest {
     private val portfolio = Portfolio(id = "sr-pf", code = "SR", currency = USD, base = USD, owner = owner)
     private val cash = asset("USD", Market("CASH", USD.code), AssetCategory.CASH)
     private val listed = asset("LISTED", Market("US", USD.code), "EQUITY")
-    private val excluded = asset("HOUSE", Market(TwrBoundary.PRIVATE_MARKET, USD.code), "EQUITY")
+    private val excluded = asset("HOUSE", Market(AssetTraits.PRIVATE_MARKET, USD.code), "EQUITY")
     private val boundary = TwrBoundary()
     private val replayer = SnapshotReplayer(accumulator(), boundary)
 

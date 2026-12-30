@@ -74,11 +74,6 @@ data class SeriesKey(
 interface PerformanceCacheService {
     fun findAllSnapshots(key: SeriesKey): List<CachedSnapshot>
 
-    fun findSnapshots(
-        key: SeriesKey,
-        dates: List<LocalDate>
-    ): List<CachedSnapshot>
-
     fun storeSnapshots(
         key: SeriesKey,
         snapshots: List<CachedSnapshot>

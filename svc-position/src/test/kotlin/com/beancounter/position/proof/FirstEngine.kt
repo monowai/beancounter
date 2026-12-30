@@ -45,6 +45,7 @@ import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
 import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.irr.ValuationSnapshot
+import com.beancounter.position.irr.calculateSeries
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
 import com.beancounter.position.marketvalue.PositionCalculationSupport

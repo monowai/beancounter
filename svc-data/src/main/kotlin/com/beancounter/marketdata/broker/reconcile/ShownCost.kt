@@ -26,7 +26,8 @@ internal data class ShownCost(
          * The cost of [quantity] of [asset] as printed, else its value less its gain, else, when
          * [closes] are given, what it is worth: its printed value, else its printed price, else
          * its close, by asset id. A value or price printed in another currency than the asset
-         * trades in is never used: it would be recorded at the wrong size.
+         * trades in is never used, nor is a price from a market quoted in pence, as statements
+         * print those both ways: it would be recorded at the wrong size.
          */
         fun of(
             row: ShownHolding,
@@ -45,7 +46,8 @@ internal data class ShownCost(
                     null
                 }
                 else -> {
-                    val worth = value ?: (row.price.takeIf { usable } ?: closes[asset.id])?.multiply(quantity)
+                    val price = row.price.takeIf { usable && !asset.quotedInPence } ?: closes[asset.id]
+                    val worth = value ?: price?.multiply(quantity)
                     worth?.takeIf { it.signum() >= 0 }?.let { ShownCost(it, estimated = true) }
                 }
             }
@@ -72,9 +74,12 @@ internal data class ShownCost(
             asset: FoundAsset
         ): Boolean {
             val printed = row.currency?.trim().orEmpty()
-            return printed.isEmpty() ||
-                printed == asset.currency ||
-                (printed == DOLLAR_SIGN && asset.currency in DOLLARS)
+            return asset.currency != null &&
+                (
+                    printed.isEmpty() ||
+                        printed == asset.currency ||
+                        (printed == DOLLAR_SIGN && asset.currency in DOLLARS)
+                )
         }
     }
 }

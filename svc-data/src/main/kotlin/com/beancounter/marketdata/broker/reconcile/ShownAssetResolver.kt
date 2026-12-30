@@ -3,12 +3,14 @@ package com.beancounter.marketdata.broker.reconcile
 import com.beancounter.common.contracts.AssetSearchResult
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Market
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.search.AssetSearchService
 import com.beancounter.marketdata.broker.GlobalBroker
 import com.beancounter.marketdata.markets.MarketService
 import com.beancounter.marketdata.trn.BrokerHoldingPosition
 import org.springframework.stereotype.Component
+import java.math.BigDecimal
 import java.util.Locale
 
 /**
@@ -124,7 +126,19 @@ class ShownAssetResolver(
             .firstOrNull { sameSymbol(it.symbol, code) && it.market.equals(market, ignoreCase = true) }
             ?.let { listing(code, it) }
 
-    private fun known(asset: Asset) = FoundAsset(asset.id, asset.code, asset.name, asset.tradeCurrency(), asset)
+    private fun known(asset: Asset) =
+        FoundAsset(
+            asset.id,
+            asset.code,
+            asset.name,
+            asset.tradeCurrency(),
+            quotedInPence(marketService.getMarketOrNull(asset.marketCode)),
+            asset
+        )
+
+    /** Its quotes are scaled to the currency it is accounted for in, as pence are to pounds. */
+    private fun quotedInPence(market: Market?): Boolean =
+        market != null && market.multiplier.compareTo(BigDecimal.ONE) != 0
 
     /**
      * A search result may already be Beancounter's; otherwise it is created under [code] on
@@ -133,15 +147,12 @@ class ShownAssetResolver(
     private fun listing(
         code: String,
         result: AssetSearchResult
-    ): FoundAsset =
-        result.assetId?.let { assetFinder.findOrNull(it) }?.let { known(it) }
-            ?: FoundAsset(
-                result.assetId,
-                code,
-                result.name,
-                marketService.getMarketOrNull(result.market)?.currency?.code,
-                null
-            )
+    ): FoundAsset {
+        val existing = result.assetId?.let { assetFinder.findOrNull(it) }
+        if (existing != null) return known(existing)
+        val market = marketService.getMarketOrNull(result.market)
+        return FoundAsset(result.assetId, code, result.name, market?.currency?.code, quotedInPence(market), null)
+    }
 
     companion object {
         /** A row's code is whole however short, as F (Ford) is: search from one letter. */
@@ -168,6 +179,7 @@ class ShownAssetResolver(
  * @property id Beancounter's id, or null for a listing Beancounter does not have yet
  * @property code the code Beancounter knows it by, or will create it under
  * @property currency the ISO code it trades in, when known
+ * @property quotedInPence its market quotes a fraction of [currency], so a printed price may be either
  * @property asset Beancounter's own asset, or null for a search result
  */
 data class FoundAsset(
@@ -175,6 +187,7 @@ data class FoundAsset(
     val code: String,
     val name: String?,
     val currency: String?,
+    val quotedInPence: Boolean,
     val asset: Asset?
 )
 

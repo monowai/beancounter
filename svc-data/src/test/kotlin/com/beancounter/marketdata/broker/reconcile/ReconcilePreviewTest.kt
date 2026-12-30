@@ -928,6 +928,28 @@ class ReconcilePreviewTest {
     }
 
     @Test
+    fun `should take no price from a market quoted in pence, nor money for an unknown currency`() {
+        // London is accounted for in pounds and quoted in pence; NOWHERE is no market Beancounter has.
+        searchFinds("RCNV9", "FIGI", listing("RCNV9", "LON"))
+        searchFinds("RCNVA", "FIGI", listing("RCNVA", "NOWHERE"))
+        val priced = shown("RCNV9", "4", market = null).copy(price = BigDecimal("523.5"))
+        val valued = priced.copy(price = null, marketValue = BigDecimal("20.94"))
+
+        val rows =
+            previewOf(
+                "RCN-WORTH6",
+                RECORD_DATE,
+                priced,
+                priced.copy(currency = "GBP"),
+                valued.copy(code = "RCNVA"),
+                valued
+            )
+
+        assertThat(rows.dropLast(1).map { it.status }).containsOnly(RowStatus.NEEDS_COST)
+        assertThat(rows.last().cost).isEqualByComparingTo("20.94")
+    }
+
+    @Test
     fun `should add the shortfall at its share of what the shown holding is worth`() {
         val user = login("worth-share")
         val portfolio = portfolio("RCN-WORTH3")

@@ -695,6 +695,23 @@ class ReconcileCommitTest {
     }
 
     @Test
+    fun `should refuse any amount out of range before working with it`() {
+        val user = login("out-of-range")
+        val portfolio = portfolio("RCC-RANGE")
+        val asset = asset("RCCR9")
+        val broker = broker("RCC-RANGE-B", user)
+        val huge = "1E+999999999"
+        val valid = confirmed(portfolio, broker, "rcc-range-upload", add(asset, "1"))
+
+        assertRefused(valid.copy(rows = listOf(add(asset, huge))), "A holding's quantity is out of range")
+        assertRefused(valid.copy(rows = listOf(add(asset, "1", huge))), "A holding's cost is out of range")
+        // Refused by its size, not by its sign: the sign's message would write out every digit.
+        assertRefused(valid.copy(cash = cash("-$huge")), "A holding's cash balance is out of range")
+
+        assertThat(trnsOf(portfolio)).isEmpty()
+    }
+
+    @Test
     fun `should refuse a row dated after today`() {
         val user = login("row-future")
         val portfolio = portfolio("RCC-ROWFUTURE")

@@ -24,6 +24,15 @@ internal object AmountRange {
         check("gain or loss", row.gainLoss)
     }
 
+    /** @throws BusinessException naming the first figure of [confirmed] that is out of range */
+    fun check(confirmed: ConfirmedHoldings) {
+        check("cash balance", confirmed.cash?.amount)
+        confirmed.rows.forEach { row ->
+            check("quantity", row.quantity)
+            check("cost", row.cost)
+        }
+    }
+
     /** @throws BusinessException when [amount], a holding's [name], is out of range */
     fun check(
         name: String,

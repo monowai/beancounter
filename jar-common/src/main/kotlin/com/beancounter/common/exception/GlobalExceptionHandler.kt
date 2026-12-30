@@ -1,6 +1,8 @@
 package com.beancounter.common.exception
 
 import io.sentry.Sentry
+import org.hibernate.JDBCException
+import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.annotation.AnnotatedElementUtils
@@ -21,8 +23,8 @@ import java.net.ConnectException
 /**
  * When an exception is thrown, it is intercepted by this class and a JSON friendly response is returned.
  *
- * The message of a server fault or a database constraint is logged and never returned: it can carry
- * hosts, SQL and class names. The caller gets fixed text.
+ * The message of a server fault or a database constraint is never returned: it can carry hosts, SQL and
+ * class names. The caller gets fixed text. The log gets the server fault, or the constraint's name.
  */
 @ControllerAdvice
 class GlobalExceptionHandler(
@@ -115,7 +117,13 @@ class GlobalExceptionHandler(
         if (e is ConflictException) {
             return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message)
         }
-        log.warn("The database refused a change", e)
+        // Neither the exception nor its message: PostgreSQL puts the values of the refused row in it.
+        val refusal = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<JDBCException>().firstOrNull()
+        log.warn(
+            "The database refused a change: constraint={}, sqlState={}",
+            (refusal as? ConstraintViolationException)?.constraintName,
+            refusal?.sqlState
+        )
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, CONFLICTS)
     }
 
@@ -151,7 +159,7 @@ class GlobalExceptionHandler(
         /** What a caller is told of a server fault; the cause goes to the log. */
         const val UNEXPECTED = "Something went wrong on our side. Please try again."
 
-        /** What a caller is told when the database refused a change; the cause goes to the log. */
+        /** What a caller is told when the database refused a change; the constraint goes to the log. */
         const val CONFLICTS = "This could not be saved. It conflicts with existing data or is not valid."
 
         private val log = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)

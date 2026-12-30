@@ -46,7 +46,7 @@ class PerformanceService(
         if (dates.isEmpty()) return PerformanceResponse(PerformanceData(portfolio.currency))
         val runs = valued.runs.map { (from, series) -> GrowthRun(dates.indexOfFirst { it >= from }, series.single()) }
         val growth =
-            twrCalculator.calculateRuns(runs.map { GrowthRun(it.from, it.days.map(CachedSnapshot::toValuation)) })
+            twrCalculator.calculateRuns(runs.map { GrowthRun(it.from, it.days.map(CachedSnapshot::toGrowthDay)) })
         val told =
             valued.runs.mapIndexed { index, (_, series) ->
                 val last = runs.getOrNull(index + 1)?.from ?: dates.size
@@ -74,29 +74,38 @@ class PerformanceService(
         val part = part(chart, snapshots)
         val lines = IncomeLines(listOf(part), tells, isSinceStart = false)
         val shown = snapshots.indices.filter(isShown)
-        return part.data.copy(
+        return PerformanceData(
+            currency = own.portfolio.currency,
+            series = shown.map { day -> pointOf(snapshots[day], growth[day], tells, lines, day) },
             firstTradeDate = own.readTransactions?.firstOrNull()?.tradeDate,
-            series =
-                shown.map { day ->
-                    val growthOf1000 = growth[day].takeIf { tells.tellGrowth(day) }
-                    val point = part.data.series[day]
-                    point.copy(
-                        growthOf1000 = growthOf1000,
-                        cumulativeReturn =
-                            growthOf1000
-                                ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
-                                ?.subtract(BigDecimal.ONE),
-                        netContributions = point.netContributions.takeIf { tells.tellMoney(day) },
-                        cumulativeDividends = lines.dividends(day),
-                        cumulativeIncome = lines.income(day)
-                    )
-                },
-            leftOut = if (shown.isEmpty()) emptyList() else tells.naming(part.data.leftOut, shown),
+            leftOut = if (shown.isEmpty()) emptyList() else tells.naming(part.leftOut, shown),
             incomeLeftOut = if (shown.isEmpty()) emptyList() else lines.leftOutOn(snapshots.lastIndex)
         )
     }
 
-    /** [snapshots] of [chart] as the points of a series, without growth. */
+    private fun pointOf(
+        snapshot: CachedSnapshot,
+        growth: BigDecimal?,
+        tells: ChartDays,
+        lines: IncomeLines,
+        day: Int
+    ): PerformanceDataPoint {
+        val growthOf1000 = growth.takeIf { tells.tellGrowth(day) }
+        return PerformanceDataPoint(
+            date = snapshot.valuationDate,
+            growthOf1000 = growthOf1000,
+            marketValue = snapshot.marketValue,
+            netContributions = snapshot.netContributions.takeIf { tells.tellMoney(day) },
+            cumulativeReturn =
+                growthOf1000
+                    ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
+                    ?.subtract(BigDecimal.ONE),
+            cumulativeDividends = lines.dividends(day),
+            cumulativeIncome = lines.income(day)
+        )
+    }
+
+    /** [snapshots] of [chart] with what it measures. */
     private fun part(
         chart: Chart,
         snapshots: List<CachedSnapshot>
@@ -105,11 +114,8 @@ class PerformanceService(
         val assets = chart.own.assets
         val measured = assets.filterNot { it.isOutside }
         return ChartPart(
-            PerformanceData(
-                chart.own.portfolio.currency,
-                snapshots.map { it.toPoint() },
-                leftOut = (leftOut.map { it.asset } + assets.filter { it.isOutside }.map { it.asset }).merged()
-            ),
+            snapshots,
+            (leftOut.map { it.asset } + assets.filter { it.isOutside }.map { it.asset }).merged(),
             measured.filterNot { it.isCash }.mapNotNull { it.measuredFrom(leftOut) }.toMap(),
             measured.filter { it.isCash }.associate { it.id to it.first },
             leftOut.minOfOrNull { it.from }
@@ -129,26 +135,6 @@ class PerformanceService(
             }
         return from?.let { id to it }
     }
-
-    private fun CachedSnapshot.toPoint() =
-        PerformanceDataPoint(
-            date = valuationDate,
-            growthOf1000 = null,
-            marketValue = marketValue,
-            netContributions = netContributions,
-            cumulativeReturn = null,
-            cumulativeDividends = cumulativeDividends,
-            cumulativeIncome = cumulativeIncome,
-            valueBeforeFlow = valueBeforeFlow,
-            flowOnDay = externalCashFlow,
-            holdsUnits = holdsUnits,
-            growthValue = growthValue,
-            measuredValue = measuredValue,
-            isUnpaid = isUnpaid,
-            isPaidInto = isPaidInto,
-            leftOutHeld = leftOutHeld,
-            incomeApart = incomeApart
-        )
 
     /**
      * Aggregate per-portfolio TWR series into a single composite series in
@@ -171,7 +157,7 @@ class PerformanceService(
         val valued = valuer.valuedTogether(portfolios.map { it.copy(currency = displayCurrency) }, startDate, endDate)
         val runs =
             valued.runs.zip(valued.charts) { (from, series), charts -> ChartRun(from, charts.zip(series, ::part)) }
-        return aggregateComposer.composeRuns(runs, displayCurrency) { it in valued.shown }
+        return aggregateComposer.compose(runs, displayCurrency) { it in valued.shown }
     }
 
     companion object {

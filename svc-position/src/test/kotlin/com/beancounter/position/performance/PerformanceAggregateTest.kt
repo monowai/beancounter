@@ -6,8 +6,6 @@ import com.beancounter.client.services.PriceService
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.BulkFxResponse
 import com.beancounter.common.contracts.FxPairResults
-import com.beancounter.common.contracts.PerformanceData
-import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
@@ -40,7 +38,7 @@ import java.time.LocalDate
  * step that combines per-portfolio TWR series into a single display-currency
  * series with chained sub-period AUM-weighted composite TWR.
  *
- * Tests call `compose` directly with curated `PerformanceData`
+ * Tests call `compose` directly with curated days
  * inputs, bypassing transaction / price / FX clients. The wider `aggregate`
  * method is covered separately at the controller level.
  */
@@ -105,22 +103,16 @@ class PerformanceAggregateTest {
 
     private fun point(
         date: String,
-        growthOf1000: String,
         marketValue: String,
         netContributions: String = "0",
         cumulativeDividends: String = "0"
-    ): PerformanceDataPoint =
-        PerformanceDataPoint(
-            date = LocalDate.parse(date),
-            growthOf1000 = BigDecimal(growthOf1000),
-            marketValue = BigDecimal(marketValue),
-            netContributions = BigDecimal(netContributions),
-            cumulativeReturn =
-                BigDecimal(growthOf1000)
-                    .divide(BigDecimal("1000"), 6, java.math.RoundingMode.HALF_UP)
-                    .subtract(BigDecimal.ONE),
-            cumulativeDividends = BigDecimal(cumulativeDividends)
-        )
+    ) = CachedSnapshot(
+        valuationDate = LocalDate.parse(date),
+        marketValue = BigDecimal(marketValue),
+        externalCashFlow = BigDecimal.ZERO,
+        netContributions = BigDecimal(netContributions),
+        cumulativeDividends = BigDecimal(cumulativeDividends)
+    )
 
     @Test
     fun `empty portfolio list returns empty series`() {
@@ -135,16 +127,15 @@ class PerformanceAggregateTest {
 
     @Test
     fun `single portfolio mirrors composite TWR with period-relative metrics`() {
-        val p = portfolio("P1", usd)
         val series =
             listOf(
-                point("2025-01-01", "1000", "100000", netContributions = "80000"),
-                point("2025-12-01", "1100", "115000", netContributions = "85000")
+                point("2025-01-01", "100000", netContributions = "80000"),
+                point("2025-12-01", "115000", netContributions = "85000")
             )
 
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, series)),
+                perPortfolio = listOf(series),
                 displayCurrency = usd
             )
 
@@ -161,27 +152,25 @@ class PerformanceAggregateTest {
 
     @Test
     fun `chained composite reweights AUM each sub-period`() {
-        val p1 = portfolio("P1", usd)
-        val p2 = portfolio("P2", usd)
         val p1Series =
             listOf(
-                point("2025-01-01", "1000", "60000", netContributions = "60000"),
-                point("2025-06-01", "1100", "66000", netContributions = "60000"),
-                point("2025-12-01", "1100", "66000", netContributions = "60000")
+                point("2025-01-01", "60000", netContributions = "60000"),
+                point("2025-06-01", "66000", netContributions = "60000"),
+                point("2025-12-01", "66000", netContributions = "60000")
             )
         val p2Series =
             listOf(
-                point("2025-01-01", "1000", "40000", netContributions = "40000"),
-                point("2025-06-01", "1000", "40000", netContributions = "40000"),
-                point("2025-12-01", "1200", "48000", netContributions = "40000")
+                point("2025-01-01", "40000", netContributions = "40000"),
+                point("2025-06-01", "40000", netContributions = "40000"),
+                point("2025-12-01", "48000", netContributions = "40000")
             )
 
         val result =
             composer.compose(
                 perPortfolio =
                     listOf(
-                        p1 to PerformanceData(usd, p1Series),
-                        p2 to PerformanceData(usd, p2Series)
+                        p1Series,
+                        p2Series
                     ),
                 displayCurrency = usd
             )
@@ -201,27 +190,25 @@ class PerformanceAggregateTest {
 
     @Test
     fun `portfolio joining mid-window with zero anchor still contributes once active`() {
-        val p1 = portfolio("P1", usd)
-        val p2 = portfolio("P2", usd)
         val p1Series =
             listOf(
-                point("2025-01-01", "1000", "100000", netContributions = "100000"),
-                point("2025-06-01", "1000", "100000", netContributions = "100000"),
-                point("2025-12-01", "1000", "100000", netContributions = "100000")
+                point("2025-01-01", "100000", netContributions = "100000"),
+                point("2025-06-01", "100000", netContributions = "100000"),
+                point("2025-12-01", "100000", netContributions = "100000")
             )
         val p2Series =
             listOf(
-                point("2025-01-01", "1000", "0", netContributions = "0"),
-                point("2025-06-01", "1000", "20000", netContributions = "20000"),
-                point("2025-12-01", "1100", "22000", netContributions = "20000")
+                point("2025-01-01", "0", netContributions = "0"),
+                point("2025-06-01", "20000", netContributions = "20000"),
+                point("2025-12-01", "22000", netContributions = "20000")
             )
 
         val result =
             composer.compose(
                 perPortfolio =
                     listOf(
-                        p1 to PerformanceData(usd, p1Series),
-                        p2 to PerformanceData(usd, p2Series)
+                        p1Series,
+                        p2Series
                     ),
                 displayCurrency = usd
             )
@@ -243,17 +230,16 @@ class PerformanceAggregateTest {
     fun `cumulativeDividends and cumulativeIncome accumulate period-relative across snapshots`() {
         // Lifetime dividends from backend at series[0] are excluded from the
         // period total. Subsequent snapshots show only the within-window delta.
-        val p = portfolio("P1", usd)
         val series =
             listOf(
-                point("2025-01-01", "1000", "100000", netContributions = "100000", cumulativeDividends = "500"),
-                point("2025-06-01", "1050", "105000", netContributions = "100000", cumulativeDividends = "750"),
-                point("2025-12-01", "1100", "110000", netContributions = "100000", cumulativeDividends = "1200")
+                point("2025-01-01", "100000", netContributions = "100000", cumulativeDividends = "500"),
+                point("2025-06-01", "105000", netContributions = "100000", cumulativeDividends = "750"),
+                point("2025-12-01", "110000", netContributions = "100000", cumulativeDividends = "1200")
             ).map { it.copy(cumulativeIncome = it.cumulativeDividends?.multiply(BigDecimal(2))) }
 
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, series)),
+                perPortfolio = listOf(series),
                 displayCurrency = usd
             )
 
@@ -271,25 +257,23 @@ class PerformanceAggregateTest {
         // A total loss leaves growthOf1000 at 0 for good, whatever is paid in later. A composite
         // weights every portfolio that holds value, so P2 is measured from its value and
         // contributions. Leaving it out reported 20% on money that made 10%.
-        val p1 = portfolio("P1", usd)
-        val p2 = portfolio("P2", usd)
         val p1Series =
             listOf(
-                point("2025-01-01", "1000", "50000", netContributions = "50000"),
-                point("2025-12-01", "1200", "60000", netContributions = "50000")
+                point("2025-01-01", "50000", netContributions = "50000"),
+                point("2025-12-01", "60000", netContributions = "50000")
             )
         val p2Series =
             listOf(
-                point("2025-01-01", "0", "50000", netContributions = "50000"), // lost everything once
-                point("2025-12-01", "0", "50000", netContributions = "50000")
+                point("2025-01-01", "50000", netContributions = "50000"), // lost everything once
+                point("2025-12-01", "50000", netContributions = "50000")
             )
 
         val result =
             composer.compose(
                 perPortfolio =
                     listOf(
-                        p1 to PerformanceData(usd, p1Series),
-                        p2 to PerformanceData(usd, p2Series)
+                        p1Series,
+                        p2Series
                     ),
                 displayCurrency = usd
             )
@@ -305,10 +289,9 @@ class PerformanceAggregateTest {
 
     @Test
     fun `empty per-portfolio series produces empty result`() {
-        val p = portfolio("P1", usd)
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, emptyList())),
+                perPortfolio = listOf(emptyList()),
                 displayCurrency = usd
             )
         assertThat(result.data.series).isEmpty()
@@ -317,17 +300,10 @@ class PerformanceAggregateTest {
     @Test
     fun `single-point series yields one row with zero period metrics`() {
         // Boundary: cache may have only the synthesized anchor (no later data).
-        val p = portfolio("P1", usd)
         val result =
             composer.compose(
                 perPortfolio =
-                    listOf(
-                        p to
-                            PerformanceData(
-                                usd,
-                                listOf(point("2025-01-01", "1000", "5000", netContributions = "5000"))
-                            )
-                    ),
+                    listOf(listOf(point("2025-01-01", "5000", netContributions = "5000"))),
                 displayCurrency = usd
             )
 
@@ -345,27 +321,25 @@ class PerformanceAggregateTest {
         // Two portfolios, both anchored at startDate with mv=0. P1 activates at
         // Jun, P2 at Dec. Sub-period Jan→Jun has no active AUM (both mv=0),
         // so subReturn falls back to 1.0 — composite cum factor stays at 1.0.
-        val p1 = portfolio("P1", usd)
-        val p2 = portfolio("P2", usd)
         val p1Series =
             listOf(
-                point("2025-01-01", "1000", "0", netContributions = "0"),
-                point("2025-06-01", "1000", "10000", netContributions = "10000"),
-                point("2025-12-01", "1100", "11000", netContributions = "10000")
+                point("2025-01-01", "0", netContributions = "0"),
+                point("2025-06-01", "10000", netContributions = "10000"),
+                point("2025-12-01", "11000", netContributions = "10000")
             )
         val p2Series =
             listOf(
-                point("2025-01-01", "1000", "0", netContributions = "0"),
-                point("2025-06-01", "1000", "0", netContributions = "0"),
-                point("2025-12-01", "1000", "5000", netContributions = "5000")
+                point("2025-01-01", "0", netContributions = "0"),
+                point("2025-06-01", "0", netContributions = "0"),
+                point("2025-12-01", "5000", netContributions = "5000")
             )
 
         val result =
             composer.compose(
                 perPortfolio =
                     listOf(
-                        p1 to PerformanceData(usd, p1Series),
-                        p2 to PerformanceData(usd, p2Series)
+                        p1Series,
+                        p2Series
                     ),
                 displayCurrency = usd
             )
@@ -433,16 +407,15 @@ class PerformanceAggregateTest {
     fun `xirr for single-portfolio doubling over 1 year is approximately 100 percent`() {
         // Investor invests $1000 at startDate, realises $2000 at endDate.
         // NPV: -1000 + 2000 / (1+r)^1 = 0 → r = 1.0
-        val p = portfolio("P1", usd)
         val series =
             listOf(
-                point("2024-01-01", "1000", "1000", netContributions = "1000"),
-                point("2025-01-01", "2000", "2000", netContributions = "1000")
+                point("2024-01-01", "1000", netContributions = "1000"),
+                point("2025-01-01", "2000", netContributions = "1000")
             )
 
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, series)),
+                perPortfolio = listOf(series),
                 displayCurrency = usd
             )
 
@@ -455,18 +428,17 @@ class PerformanceAggregateTest {
     fun `xirr accounts for mid-window deposit timing`() {
         // -$1000 at t=0, -$500 deposit at t=0.5, +$1800 at t=1.
         // Solving: -1000 - 500/(1+r)^0.5 + 1800/(1+r) = 0 ⇒ r ≈ 0.241
-        val p = portfolio("P1", usd)
         val series =
             listOf(
-                point("2024-01-01", "1000", "1000", netContributions = "1000"),
+                point("2024-01-01", "1000", netContributions = "1000"),
                 // ~6 months in: deposit lifts MV (modelled as a step; growthOf1000 unchanged for simplicity)
-                point("2024-07-01", "1000", "1500", netContributions = "1500"),
-                point("2025-01-01", "1800", "1800", netContributions = "1500")
+                point("2024-07-01", "1500", netContributions = "1500"),
+                point("2025-01-01", "1800", netContributions = "1500")
             )
 
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, series)),
+                perPortfolio = listOf(series),
                 displayCurrency = usd
             )
 
@@ -481,25 +453,23 @@ class PerformanceAggregateTest {
         // P1: -100 → +200 (100% over 1Y).  P2: -200 → +200 (0% over 1Y).
         // Pooled: -300 → +400 ⇒ r = 1/3 ≈ 0.333. Average of (1.0, 0.0) = 0.5.
         // Pooled XIRR must differ from the simple average — proves pooling, not averaging.
-        val p1 = portfolio("P1", usd)
-        val p2 = portfolio("P2", usd)
         val seriesP1 =
             listOf(
-                point("2024-01-01", "1000", "100", netContributions = "100"),
-                point("2025-01-01", "2000", "200", netContributions = "100")
+                point("2024-01-01", "100", netContributions = "100"),
+                point("2025-01-01", "200", netContributions = "100")
             )
         val seriesP2 =
             listOf(
-                point("2024-01-01", "1000", "200", netContributions = "200"),
-                point("2025-01-01", "1000", "200", netContributions = "200")
+                point("2024-01-01", "200", netContributions = "200"),
+                point("2025-01-01", "200", netContributions = "200")
             )
 
         val result =
             composer.compose(
                 perPortfolio =
                     listOf(
-                        p1 to PerformanceData(usd, seriesP1),
-                        p2 to PerformanceData(usd, seriesP2)
+                        seriesP1,
+                        seriesP2
                     ),
                 displayCurrency = usd
             )
@@ -515,16 +485,15 @@ class PerformanceAggregateTest {
     fun `xirr returns simple ROI for sub-year window via IrrCalculator fallback`() {
         // 6-month window under IrrCalculator's minHoldingDays=365 → simpleRoi
         // simpleRoi = (returns − investment) / investment = (1100 − 1000) / 1000 = 0.10
-        val p = portfolio("P1", usd)
         val series =
             listOf(
-                point("2024-07-01", "1000", "1000", netContributions = "1000"),
-                point("2025-01-01", "1100", "1100", netContributions = "1000")
+                point("2024-07-01", "1000", netContributions = "1000"),
+                point("2025-01-01", "1100", netContributions = "1000")
             )
 
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, series)),
+                perPortfolio = listOf(series),
                 displayCurrency = usd
             )
 
@@ -551,17 +520,16 @@ class PerformanceAggregateTest {
         // That's below IrrCalculator.minHoldingDays (365), so the calculator
         // returns the simple ROI on the actual contributed capital:
         //   ROI = (22 − 20) / 20 = 0.10
-        val p = portfolio("P1", usd)
         val series =
             listOf(
-                point("2024-01-01", "1000", "0", netContributions = "0"),
-                point("2024-07-01", "1000", "20", netContributions = "20"),
-                point("2025-01-01", "1100", "22", netContributions = "20")
+                point("2024-01-01", "0", netContributions = "0"),
+                point("2024-07-01", "20", netContributions = "20"),
+                point("2025-01-01", "22", netContributions = "20")
             )
 
         val result =
             composer.compose(
-                perPortfolio = listOf(p to PerformanceData(usd, series)),
+                perPortfolio = listOf(series),
                 displayCurrency = usd
             )
 

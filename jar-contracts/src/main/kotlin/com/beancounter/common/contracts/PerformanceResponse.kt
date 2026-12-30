@@ -4,7 +4,6 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.LeftOut
 import com.beancounter.common.utils.Money
 import com.fasterxml.jackson.annotation.JsonFormat
-import com.fasterxml.jackson.annotation.JsonIgnore
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -34,52 +33,7 @@ data class PerformanceDataPoint(
     val cumulativeDividends: BigDecimal? = BigDecimal.ZERO,
     /** [cumulativeDividends] and other income, such as rent, and interest on cash. */
     @get:Money
-    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO,
-    /**
-     * On a day with an external flow, what was held at the start of the day (after a split) at the
-     * day's prices. Kept from clients; it lets portfolios be combined. Null when there was no flow.
-     */
-    @JsonIgnore
-    val valueBeforeFlow: BigDecimal? = null,
-    /**
-     * What was paid in (positive) or out on the day; null when it is not known. Kept from clients like
-     * [valueBeforeFlow].
-     */
-    @JsonIgnore
-    val flowOnDay: BigDecimal? = BigDecimal.ZERO,
-    /**
-     * [measuredValue] as growth is measured on it: a holding without a price that day counts at its own
-     * last known one. Null when it never had one. Kept from clients like [valueBeforeFlow].
-     */
-    @JsonIgnore
-    val growthValue: BigDecimal? = marketValue,
-    /** Whether anything was held, cash included, whatever it added up to. Kept from clients like [valueBeforeFlow]. */
-    @JsonIgnore
-    val holdsUnits: Boolean = false,
-    /** [marketValue] without what [PerformanceData.leftOut] names. Kept from clients like [valueBeforeFlow]. */
-    @JsonIgnore
-    val measuredValue: BigDecimal? = marketValue,
-    /**
-     * Whether units are held, or were when the day began, that no money ever came in from outside for. Kept
-     * from clients like [valueBeforeFlow].
-     */
-    @JsonIgnore
-    val isUnpaid: Boolean = false,
-    /**
-     * Whether money came in from outside since the portfolio last held nothing after holding something, be it
-     * spent by now. Kept from clients like [valueBeforeFlow].
-     */
-    @JsonIgnore
-    val isPaidInto: Boolean = false,
-    /** The assets held that growth leaves out. Kept from clients like [valueBeforeFlow]. */
-    @JsonIgnore
-    val leftOutHeld: Set<String> = emptySet(),
-    /**
-     * What holdings with an entry of no known rate earned so far; the sums above are without it. Kept from
-     * clients like [valueBeforeFlow].
-     */
-    @JsonIgnore
-    val incomeApart: List<IncomeApart> = emptyList()
+    val cumulativeIncome: BigDecimal? = BigDecimal.ZERO
 )
 
 data class PerformanceData(

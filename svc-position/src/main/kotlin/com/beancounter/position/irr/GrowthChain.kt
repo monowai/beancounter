@@ -15,7 +15,7 @@ import java.math.MathContext
  * @param growthValue [value], or what stands in for it on a day money moved: a holding without a price
  *   at its own last known one. Null when a holding never had one.
  */
-internal class GrowthDay(
+internal data class GrowthDay(
     val value: BigDecimal?,
     val flow: BigDecimal?,
     val valueBeforeFlow: BigDecimal?,

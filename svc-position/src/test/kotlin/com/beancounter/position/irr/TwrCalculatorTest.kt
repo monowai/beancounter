@@ -4,7 +4,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.data.Offset
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
-import java.time.LocalDate
 
 class TwrCalculatorTest {
     private val calculator = TwrCalculator()
@@ -19,8 +18,7 @@ class TwrCalculatorTest {
     fun `single snapshot returns zero`() {
         val snapshots =
             listOf(
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 1),
+                valued(
                     marketValue = BigDecimal("10000")
                 )
             )
@@ -33,12 +31,10 @@ class TwrCalculatorTest {
         // Portfolio grows from 10,000 to 11,000 = 10% return
         val snapshots =
             listOf(
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 1),
+                valued(
                     marketValue = BigDecimal("10000")
                 ),
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 2, 1),
+                valued(
                     marketValue = BigDecimal("11000")
                 )
             )
@@ -58,17 +54,14 @@ class TwrCalculatorTest {
         // TWR = 1.05 * 1.10 - 1 = 0.155 (15.5%)
         val snapshots =
             listOf(
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 1),
+                valued(
                     marketValue = BigDecimal("10000")
                 ),
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 15),
+                valued(
                     marketValue = BigDecimal("15500"),
                     externalCashFlow = BigDecimal("5000")
                 ),
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 30),
+                valued(
                     marketValue = BigDecimal("17050")
                 )
             )
@@ -88,17 +81,14 @@ class TwrCalculatorTest {
         // TWR = 1.05 * 1.10 - 1 = 0.155 (15.5%)
         val snapshots =
             listOf(
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 1),
+                valued(
                     marketValue = BigDecimal("20000")
                 ),
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 15),
+                valued(
                     marketValue = BigDecimal("16000"),
                     externalCashFlow = BigDecimal("-5000")
                 ),
-                ValuationSnapshot(
-                    date = LocalDate.of(2024, 1, 30),
+                valued(
                     marketValue = BigDecimal("17600")
                 )
             )
@@ -111,15 +101,15 @@ class TwrCalculatorTest {
         // Both scenarios have 5% growth then 10% growth = TWR of 15.5%
         val depositSnapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("10000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 15), BigDecimal("15500"), BigDecimal("5000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 30), BigDecimal("17050"))
+                valued(BigDecimal("10000")),
+                valued(BigDecimal("15500"), BigDecimal("5000")),
+                valued(BigDecimal("17050"))
             )
         val withdrawalSnapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("20000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 15), BigDecimal("16000"), BigDecimal("-5000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 30), BigDecimal("17600"))
+                valued(BigDecimal("20000")),
+                valued(BigDecimal("16000"), BigDecimal("-5000")),
+                valued(BigDecimal("17600"))
             )
 
         val depositTwr = calculator.calculate(depositSnapshots)
@@ -138,10 +128,10 @@ class TwrCalculatorTest {
         // Day 30: Value = 12,128.40 (8% of 11,230)
         val snapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("10000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 10), BigDecimal("13500"), BigDecimal("3000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 20), BigDecimal("11230"), BigDecimal("-2000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 30), BigDecimal("12128.40"))
+                valued(BigDecimal("10000")),
+                valued(BigDecimal("13500"), BigDecimal("3000")),
+                valued(BigDecimal("11230"), BigDecimal("-2000")),
+                valued(BigDecimal("12128.40"))
             )
         val result = calculator.calculate(snapshots)
         val expected = 1.05 * 0.98 * 1.08 - 1.0 // = 0.11132
@@ -153,8 +143,8 @@ class TwrCalculatorTest {
         // Portfolio drops from 10,000 to 8,000 = -20% return
         val snapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("10000")),
-                ValuationSnapshot(LocalDate.of(2024, 2, 1), BigDecimal("8000"))
+                valued(BigDecimal("10000")),
+                valued(BigDecimal("8000"))
             )
         val result = calculator.calculate(snapshots)
         assertThat(result?.toDouble()).isCloseTo(-0.20, Offset.offset(0.0001))
@@ -171,9 +161,9 @@ class TwrCalculatorTest {
         // TWR = 5%
         val snapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal.ZERO),
-                ValuationSnapshot(LocalDate.of(2024, 1, 2), BigDecimal("10000"), BigDecimal("10000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 30), BigDecimal("10500"))
+                valued(BigDecimal.ZERO),
+                valued(BigDecimal("10000"), BigDecimal("10000")),
+                valued(BigDecimal("10500"))
             )
         val result = calculator.calculate(snapshots)
         assertThat(result?.toDouble()).isCloseTo(0.05, Offset.offset(0.0001))
@@ -185,9 +175,9 @@ class TwrCalculatorTest {
         // Growth of 1000: 1000, 1100, 1155
         val snapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("10000")),
-                ValuationSnapshot(LocalDate.of(2024, 2, 1), BigDecimal("11000")),
-                ValuationSnapshot(LocalDate.of(2024, 3, 1), BigDecimal("11550"))
+                valued(BigDecimal("10000")),
+                valued(BigDecimal("11000")),
+                valued(BigDecimal("11550"))
             )
         val series = calculator.calculateSeries(snapshots)
         assertThat(series).hasSize(3)
@@ -202,9 +192,9 @@ class TwrCalculatorTest {
         // Growth of 1000: 1000, 1050, 1155
         val snapshots =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("10000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 15), BigDecimal("15500"), BigDecimal("5000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 30), BigDecimal("17050"))
+                valued(BigDecimal("10000")),
+                valued(BigDecimal("15500"), BigDecimal("5000")),
+                valued(BigDecimal("17050"))
             )
         val series = calculator.calculateSeries(snapshots)
         assertThat(series).hasSize(3)
@@ -216,12 +206,11 @@ class TwrCalculatorTest {
     /** The growth series of one snapshot a day, each given as its market value and external flow. */
     private fun growth(vararg days: Pair<String, String>): List<Double?> = growth(snapshots(*days))
 
-    private fun growth(days: List<ValuationSnapshot>): List<Double?> =
-        calculator.calculateSeries(days).map { it?.toDouble() }
+    private fun growth(days: List<GrowthDay>): List<Double?> = calculator.calculateSeries(days).map { it?.toDouble() }
 
     private fun snapshots(vararg days: Pair<String, String>) =
-        days.mapIndexed { day, (value, flow) ->
-            ValuationSnapshot(LocalDate.of(2024, 1, 1).plusDays(day.toLong()), BigDecimal(value), BigDecimal(flow))
+        days.map { (value, flow) ->
+            valued(BigDecimal(value), BigDecimal(flow))
         }
 
     @Test
@@ -248,9 +237,9 @@ class TwrCalculatorTest {
     @Test
     fun `should start at the close of the first day whose value is known, also when money moved on it`() {
         // 300 is bought on a day without a price; a year later 300 more, when both are worth 510.
-        val held = ValuationSnapshot(LocalDate.of(2024, 1, 1), null, BigDecimal("300"), true, BigDecimal.ZERO)
+        val held = valued(null, BigDecimal("300"), true, BigDecimal.ZERO)
         val more =
-            ValuationSnapshot(LocalDate.of(2025, 1, 1), BigDecimal("510"), BigDecimal("300"), true, BigDecimal("255"))
+            valued(BigDecimal("510"), BigDecimal("300"), true, BigDecimal("255"))
 
         listOf(listOf(held, more), listOf(more)).forEach { days ->
             assertThat(growth(days).last()).isEqualTo(1000.0)
@@ -269,16 +258,15 @@ class TwrCalculatorTest {
     fun `should start at the close of the first day whose value is known, never at an older price`() {
         // Money moves on a day without a price, when what is held had one before; the next day has its own.
         val unpriced =
-            ValuationSnapshot(
-                LocalDate.of(2024, 1, 2),
+            valued(
                 null,
                 BigDecimal("100"),
                 holdsUnits = true,
                 valueBeforeFlow = BigDecimal("500"),
                 growthValue = BigDecimal("600")
             )
-        val known = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("660"), holdsUnits = true)
-        val later = ValuationSnapshot(LocalDate.of(2024, 1, 4), BigDecimal("726"), holdsUnits = true)
+        val known = valued(BigDecimal("660"), holdsUnits = true)
+        val later = valued(BigDecimal("726"), holdsUnits = true)
 
         assertThat(growth(listOf(unpriced, known, later))).containsExactly(null, 1000.0, 1100.0)
     }
@@ -287,9 +275,9 @@ class TwrCalculatorTest {
     fun `should wait for money on a day without a price as on any other`() {
         // Shares bought with borrowed money: 0 before, 150 above the debt later, and then 100 comes in.
         val held =
-            ValuationSnapshot(LocalDate.of(2024, 1, 2), null, holdsUnits = true, valueBeforeFlow = BigDecimal.ZERO)
-        val priced = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("150"), holdsUnits = true)
-        val paid = priced.copy(LocalDate.of(2024, 1, 4), BigDecimal("250"), BigDecimal("100"))
+            valued(null, holdsUnits = true, valueBeforeFlow = BigDecimal.ZERO)
+        val priced = valued(BigDecimal("150"), holdsUnits = true)
+        val paid = priced.copy(BigDecimal("250"), BigDecimal("100"))
         val unpaid = listOf(held, priced).map { it.copy(funding = Funding(isUnpaid = true)) }
 
         assertThat(growth(unpaid + paid)).containsExactly(null, null, 1000.0)
@@ -356,7 +344,7 @@ class TwrCalculatorTest {
         assertThat(growth(listOf(nothing, paidSince))).containsExactly(1000.0, 1000.0)
         // All of it taken out the day it came: nothing is left that growth would have to explain.
         assertThat(
-            growth(listOf(nothing, nothing.copy(externalCashFlow = BigDecimal("-100"))))
+            growth(listOf(nothing, nothing.copy(flow = BigDecimal("-100"))))
         ).containsExactly(1000.0, 1000.0)
         // Money that comes in for shares without a price is put in all the same.
         assertThat(growthWithGaps("0" to "0", null to "100", "150" to "0")).containsExactly(1000.0, null, 1000.0)
@@ -449,13 +437,7 @@ class TwrCalculatorTest {
     /** One snapshot a day; a null value is not known. */
     private fun growthWithGaps(vararg days: Pair<String?, String>) =
         growth(
-            days.mapIndexed { day, (value, flow) ->
-                ValuationSnapshot(
-                    LocalDate.of(2024, 1, 1).plusDays(day.toLong()),
-                    value?.let(::BigDecimal),
-                    BigDecimal(flow)
-                )
-            }
+            days.map { (value, flow) -> valued(value?.let(::BigDecimal), BigDecimal(flow)) }
         )
 
     @Test
@@ -484,9 +466,9 @@ class TwrCalculatorTest {
     fun `should have no growth once money moved whose amount is not known`() {
         val days =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("1000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 2), BigDecimal("2000"), null),
-                ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("2200"))
+                valued(BigDecimal("1000")),
+                valued(BigDecimal("2000"), null),
+                valued(BigDecimal("2200"))
             )
 
         assertThat(growth(days)).containsExactly(1000.0, null, null)
@@ -497,9 +479,9 @@ class TwrCalculatorTest {
         // The 1,000 held is worth 1,100 when 900 comes in; together they are worth 2,200 when next known.
         val days =
             listOf(
-                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("1000")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 2), null, BigDecimal("900"), true, BigDecimal("1100")),
-                ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("2200"))
+                valued(BigDecimal("1000")),
+                valued(null, BigDecimal("900"), true, BigDecimal("1100")),
+                valued(BigDecimal("2200"))
             )
 
         assertThat(growth(days)).containsExactly(1000.0, null, 1210.0)

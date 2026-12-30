@@ -2,6 +2,8 @@ package com.beancounter.marketdata.broker.reconcile
 
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.input.AssetInput
+import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
@@ -9,6 +11,9 @@ import com.beancounter.marketdata.trn.CashTrnServices
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
+
+/** The ISO code of the currency an asset is accounted for in. */
+internal fun Asset.tradeCurrency(): String = Positions.getTradeCurrency(this).code
 
 /** The assets a confirmed submission names: found, or created for a listing new to Beancounter. */
 @Component
@@ -40,10 +45,7 @@ class ConfirmedAssets(
      * The currency the transaction mapper falls back to when a request names none. An asset
      * that does not exist fails here, before any write.
      */
-    fun tradeCurrency(assetId: String): String {
-        val asset = assetFinder.find(assetId)
-        return (asset.accountingType?.currency ?: asset.market.currency).code
-    }
+    fun tradeCurrency(assetId: String): String = assetFinder.find(assetId).tradeCurrency()
 
     /**
      * The id of the cash asset a deposit in [currency] at [brokerId] lands in: the broker's

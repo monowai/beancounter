@@ -15,6 +15,7 @@ internal object ConfirmedRowRules {
 
     /** @throws BusinessException naming the first rule [confirmed] breaks */
     fun check(confirmed: ConfirmedHoldings) {
+        AmountRange.check(confirmed)
         val problem = submissionProblem(confirmed) ?: confirmed.rows.firstNotNullOfOrNull { rowProblem(it) }
         if (problem != null) throw BusinessException(problem)
     }

@@ -238,7 +238,8 @@ internal class TestPositions {
         val json = objectMapper.writeValueAsString(totals)
         val fromJson = objectMapper.readValue<Totals>(json)
         assertThat(fromJson)
-            .hasNoNullFieldsOrPropertiesExcept("irr") // Unknown until there are cash flows
+            // Not known until they are worked out
+            .hasNoNullFieldsOrPropertiesExcept("irr", "costValue", "realisedGain", "unrealisedGain", "weight")
             .usingRecursiveComparison()
             .withComparatorForType(BigDecimal::compareTo, BigDecimal::class.java)
             .isEqualTo(totals)

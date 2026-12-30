@@ -69,7 +69,7 @@ private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
 }
 
 private fun Position.keepChangePercent() =
-    moneyValues.values.forEach { it.changeOnDayPercent = it.priceData.changePercent.takeUnless { restatedOnDay } }
+    moneyValues.values.forEach { it.changeOnDayPercent = it.priceData.changePercent.takeUnless { isChangeLeftOut } }
 
 /** What these come to in [view], which is in [currency]. */
 private fun Positions.total(

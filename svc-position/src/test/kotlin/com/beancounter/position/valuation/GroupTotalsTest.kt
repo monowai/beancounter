@@ -213,6 +213,23 @@ class GroupTotalsTest {
     }
 
     @Test
+    fun `should not know the change of a holding as a share when its price is too old to know it as an amount`() {
+        val moneyOf = { daysOld: Long ->
+            valued(
+                portfolio,
+                listOf(trn(shares, TrnType.BUY, "1000")),
+                mapOf(shares to "120"),
+                pricedOn = VALUED_ON.minusDays(daysOld)
+            ).getOrThrow(shares).getMoneyValues(Position.In.PORTFOLIO)
+        }
+
+        assertThat(moneyOf(1).gainOnDay).isNotNull()
+        assertThat(moneyOf(1).changeOnDayPercent).isNotNull()
+        assertThat(moneyOf(11).gainOnDay).isNull()
+        assertThat(moneyOf(11).changeOnDayPercent).isNull()
+    }
+
+    @Test
     fun `should send and read the totals of groups`() {
         val valued = valuedWith(trn(shares, TrnType.BUY, "1000"), prices = mapOf(shares to "120"))
         val json = BcJson.objectMapper.writeValueAsString(valued)

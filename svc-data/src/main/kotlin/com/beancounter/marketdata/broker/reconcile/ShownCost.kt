@@ -24,27 +24,38 @@ internal data class ShownCost(
 
         /**
          * The cost of [quantity] of [asset] as printed, else its value less its gain, else, when
-         * [worth] is given, what it is worth. Money printed in another currency than the asset
-         * trades in is never taken for the last two: it would be recorded at the wrong size.
+         * [closes] are given, what it is worth: its printed value, else its printed price, else
+         * its close, by asset id. A value or price printed in another currency than the asset
+         * trades in is never used: it would be recorded at the wrong size.
          */
         fun of(
             row: ShownHolding,
             quantity: BigDecimal,
             asset: FoundAsset,
-            worth: Worth?
+            closes: Map<String, BigDecimal>?
         ): ShownCost? {
             val usable = inTradeCurrency(row, asset)
             val value = row.marketValue.takeIf { usable }
             val paid = printed(row) ?: lessGain(value, row.gainLoss)
-            return if (paid == null) {
-                worth
-                    ?.let { value ?: (row.price.takeIf { usable } ?: it.closes[asset.id])?.multiply(quantity) }
-                    ?.takeIf { it.signum() >= 0 }
-                    ?.let { ShownCost(it, estimated = true) }
-            } else {
-                ShownCost(paid, estimated = false)
+            return when {
+                paid != null -> {
+                    ShownCost(paid, estimated = false)
+                }
+                closes == null -> {
+                    null
+                }
+                else -> {
+                    val worth = value ?: (row.price.takeIf { usable } ?: closes[asset.id])?.multiply(quantity)
+                    worth?.takeIf { it.signum() >= 0 }?.let { ShownCost(it, estimated = true) }
+                }
             }
         }
+
+        /** Only a close can say what [row] cost: nothing usable is printed. */
+        fun needsClose(
+            row: ShownHolding,
+            asset: FoundAsset
+        ): Boolean = row.quantity != null && of(row, row.quantity, asset, emptyMap()) == null
 
         /** A gain above the value is a misread: nothing costs less than zero. */
         private fun lessGain(
@@ -67,8 +78,3 @@ internal data class ShownCost(
         }
     }
 }
-
-/** What stands in for a cost: each asset's close on the record date, by asset id. */
-internal data class Worth(
-    val closes: Map<String, BigDecimal>
-)

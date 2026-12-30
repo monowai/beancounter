@@ -3,6 +3,7 @@ package com.beancounter.marketdata.broker.reconcile
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.price.PriceService
+import com.beancounter.marketdata.price.history.PriceHistoryReader
 import com.beancounter.marketdata.registration.SystemUserService
 import com.beancounter.marketdata.trn.BrokerHoldingPosition
 import com.beancounter.marketdata.trn.broker.TrnBrokerService
@@ -37,11 +38,8 @@ class ReconcileService(
         val match = brokerMatcher.match(shown, systemUserService.getOrThrow())
         val held = match.broker?.let { trnBrokerService.getBrokerHoldings(it.id).holdings }.orEmpty()
         val resolved = shown.rows.map { shownAssetResolver.resolve(it, match.firm, held) }
-        val worth =
-            shown.recordDate?.let { date ->
-                worth(resolved.zip(shown.rows).filter { ShownCost.printed(it.second) == null }.map { it.first }, date)
-            }
-        val rows = shown.rows.zip(resolved) { row, asset -> previewRow(row, asset, held, worth) }
+        val closes = shown.recordDate?.let { closes(shown.rows.zip(resolved), it) }
+        val rows = shown.rows.zip(resolved) { row, asset -> previewRow(row, asset, held, closes) }
         return ReconcilePreview(
             globalBroker = match.firm,
             broker = match.broker?.let { MatchedBroker(it.id, it.name, it.accountNumber) },
@@ -54,27 +52,30 @@ class ReconcileService(
         row: ShownHolding,
         resolved: ResolvedAsset,
         held: List<BrokerHoldingPosition>,
-        worth: Worth?
+        closes: Map<String, BigDecimal>?
     ): PreviewRow {
         val assetId = resolved.asset?.id
         val quantity = assetId?.let { id -> held.firstOrNull { it.assetId == id }?.quantity }
         return RowReconciler
-            .reconcile(row, resolved.market, resolved.asset, quantity ?: BigDecimal.ZERO, worth)
+            .reconcile(row, resolved.market, resolved.asset, quantity ?: BigDecimal.ZERO, closes)
             .copy(marketSource = resolved.source, listedOn = resolved.listedOn)
     }
 
-    /** What the holdings' assets closed at on [date], or on the last trading day before it. */
-    private fun worth(
-        resolved: List<ResolvedAsset>,
+    /** By asset id, the close on [date], or the last trading day before it, for the rows that need one. */
+    private fun closes(
+        rows: List<Pair<ShownHolding, ResolvedAsset>>,
         date: LocalDate
-    ): Worth {
-        val assets = resolved.mapNotNull { it.asset?.asset }.distinctBy { it.id }
-        val closes =
-            priceService
-                .getLatestMarketData(assets, date)
-                .filterValues { it.priceDate >= date.minusDays(CLOSED_DAYS) }
-                .mapValues { (_, price) -> price.close }
-        return Worth(closes)
+    ): Map<String, BigDecimal> {
+        val assets =
+            rows
+                .mapNotNull { (row, named) -> named.asset?.takeIf { ShownCost.needsClose(row, it) }?.asset }
+                .distinctBy { it.id }
+        // An older price is not the price on the date.
+        val oldest = date.minusDays(PriceHistoryReader.FALLBACK_LOOKBACK_DAYS)
+        return priceService
+            .getLatestMarketData(assets, date)
+            .filterValues { it.priceDate >= oldest }
+            .mapValues { (_, price) -> price.close }
     }
 
     private fun notShown(
@@ -90,8 +91,5 @@ class ReconcileService(
     companion object {
         /** More rows than any statement screenshot shows; bounds the asset lookups of one call. */
         const val MAX_ROWS = 500
-
-        /** No market is closed for longer; an older price is not the price on the date. */
-        private const val CLOSED_DAYS = 10L
     }
 }

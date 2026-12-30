@@ -850,7 +850,7 @@ class ReconcilePreviewTest {
     }
 
     @Test
-    fun `should cost an add at what it is worth only when the user asks`() {
+    fun `should cost an add at what it is worth only when the request carries a record date`() {
         asset("RCNV1")
         val valued = shown("RCNV1", "4").copy(marketValue = BigDecimal("1000"), price = BigDecimal("249"))
         val shown =

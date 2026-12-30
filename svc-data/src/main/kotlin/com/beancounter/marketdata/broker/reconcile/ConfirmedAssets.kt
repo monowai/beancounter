@@ -3,6 +3,7 @@ package com.beancounter.marketdata.broker.reconcile
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.TrnType
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
@@ -12,7 +13,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /** The ISO code of the currency an asset is accounted for in. */
-internal fun Asset.tradeCurrency(): String = (accountingType?.currency ?: market.currency).code
+internal fun Asset.tradeCurrency(): String = Positions.getTradeCurrency(this).code
 
 /** The assets a confirmed submission names: found, or created for a listing new to Beancounter. */
 @Component

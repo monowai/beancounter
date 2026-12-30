@@ -139,7 +139,8 @@ class ShownAssetResolver(
                 result.assetId,
                 code,
                 result.name,
-                marketService.getMarketOrNull(result.market)?.currency?.code
+                marketService.getMarketOrNull(result.market)?.currency?.code,
+                null
             )
 
     companion object {
@@ -173,8 +174,8 @@ data class FoundAsset(
     val id: String?,
     val code: String,
     val name: String?,
-    val currency: String? = null,
-    val asset: Asset? = null
+    val currency: String?,
+    val asset: Asset?
 )
 
 /** The market a row trades on, the asset it names there, and where the market came from. */

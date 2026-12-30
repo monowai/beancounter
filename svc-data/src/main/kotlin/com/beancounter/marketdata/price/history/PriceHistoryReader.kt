@@ -249,12 +249,12 @@ class PriceHistoryReader(
         )
     }
 
-    private companion object {
+    companion object {
         // How far before the earliest requested date to extend the bulk window
         // load. Covers long weekends + bank-holiday clusters so the in-memory
         // nearest-prior fallback has something to resolve to. 10 days is plenty
         // for any developed market.
-        const val FALLBACK_LOOKBACK_DAYS = 10L
-        const val SLOW_BULK_MS = 5_000L
+        internal const val FALLBACK_LOOKBACK_DAYS = 10L
+        private const val SLOW_BULK_MS = 5_000L
     }
 }

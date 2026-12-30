@@ -34,16 +34,16 @@ internal object RowReconciler {
      * @param asset the asset [row] names on [market], null when neither Beancounter nor the
      * asset search knows it
      * @param held the quantity of [asset] held at the caller's broker
-     * @param worth stands in for a cost the statement does not show; null when not asked for
+     * @param closes by asset id, for a cost the statement does not show; null when no estimate is asked for
      */
     fun reconcile(
         row: ShownHolding,
         market: String?,
         asset: FoundAsset?,
         held: BigDecimal,
-        worth: Worth?
+        closes: Map<String, BigDecimal>?
     ): PreviewRow {
-        val proposal = proposal(row, market, asset, held, worth)
+        val proposal = proposal(row, market, asset, held, closes)
         return PreviewRow(
             code = row.code,
             market = market,
@@ -66,7 +66,7 @@ internal object RowReconciler {
         market: String?,
         asset: FoundAsset?,
         held: BigDecimal,
-        worth: Worth?
+        closes: Map<String, BigDecimal>?
     ): Proposal {
         val shown = row.quantity
         return when {
@@ -74,7 +74,7 @@ internal object RowReconciler {
             shown == null || shown.signum() < 0 -> Proposal(RowStatus.NEEDS_QUANTITY)
             market == null -> Proposal(RowStatus.NEEDS_MARKET)
             asset == null -> Proposal(RowStatus.UNRESOLVED)
-            else -> change(shown, held, ShownCost.of(row, shown, asset, worth))
+            else -> change(shown, held, ShownCost.of(row, shown, asset, closes))
         }
     }
 

@@ -156,6 +156,9 @@ private class SnapshotReplay(
      * left of what was held.
      */
     private var isPaidInto = false
+
+    /** Whether any of that came from anywhere but another portfolio. */
+    private var isPaidFromOutside = false
     private var isEmptied = false
 
     /** The trades that money moved for between this portfolio and another, but for those that are inside. */
@@ -181,7 +184,10 @@ private class SnapshotReplay(
         val isStakeElsewhere = hasPassedOn && isPaidInto
         wasHeld = wasHeld || isStakeElsewhere || held.any { it.quantityValues.getTotal().signum() > 0 }
         val isGone = held.isEmpty() && !isStakeElsewhere
-        if (wasHeld && isGone && !isEmptied) isPaidInto = false
+        if (wasHeld && isGone && !isEmptied) {
+            isPaidInto = false
+            isPaidFromOutside = false
+        }
         isEmptied = held.isEmpty()
     }
 
@@ -213,6 +219,7 @@ private class SnapshotReplay(
             owes = owes,
             isUnpaid = beganUnpaid || isUnpaid,
             isPaidInto = isPaidInto,
+            isPaidFromOutside = isPaidFromOutside,
             leftOutHeld = boundary.leftOutHeld(positions)
         )
     }
@@ -235,7 +242,9 @@ private class SnapshotReplay(
             if (boundary.measures(trn) && trn !in takenBackSameDay && !trn.statesNothing) dealtOn = trn.tradeDate
             val amount = accumulateFlow(trn)
             owes = owes || listOfNotNull(trn.asset, trn.cashAsset).any { boundary.owes(positions, it) }
-            isPaidInto = isPaidInto || (trn !in takenBackSameDay && (amount == null || amount.signum() > 0))
+            val isMoneyIn = trn !in takenBackSameDay && (amount == null || amount.signum() > 0)
+            isPaidInto = isPaidInto || isMoneyIn
+            isPaidFromOutside = isPaidFromOutside || (isMoneyIn && trn.funds == null)
             netContributions = netContributions plusKnown amount
             flowOnDay = flowOnDay plusKnown amount
             income.add(trn)

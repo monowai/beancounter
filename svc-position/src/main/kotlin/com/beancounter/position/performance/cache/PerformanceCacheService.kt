@@ -42,6 +42,8 @@ data class CachedSnapshot(
     val isUnpaid: Boolean = false,
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.isPaidInto]. */
     val isPaidInto: Boolean = false,
+    /** Whether any of the money of [isPaidInto] came from anywhere but another portfolio. */
+    val isPaidFromOutside: Boolean = false,
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.leftOutHeld]. */
     val leftOutHeld: Set<String> = emptySet(),
     /** See [com.beancounter.common.contracts.PerformanceDataPoint.incomeApart]. */

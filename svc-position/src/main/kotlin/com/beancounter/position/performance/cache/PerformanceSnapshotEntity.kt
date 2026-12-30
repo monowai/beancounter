@@ -58,6 +58,8 @@ data class PerformanceSnapshotEntity(
     val isUnpaid: Boolean = false,
     @Column(name = "is_paid_into", nullable = false)
     val isPaidInto: Boolean = false,
+    @Column(name = "is_paid_from_outside", nullable = false)
+    val isPaidFromOutside: Boolean = false,
     @Column(name = "left_out_held", nullable = false, columnDefinition = "TEXT")
     val leftOutHeld: String = "",
     @Column(name = "charted", nullable = false)

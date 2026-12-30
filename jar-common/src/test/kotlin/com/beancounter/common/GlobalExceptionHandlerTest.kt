@@ -102,7 +102,9 @@ class GlobalExceptionHandlerTest {
         }
 
         assertThat(appender.list).singleElement().satisfies({
-            assertThat(it.formattedMessage).contains("uk_user_email", "23505").doesNotContain("someone@test.com")
+            assertThat(it.formattedMessage)
+                .contains("uk_user_email", "23505", SQLException::class.java.name)
+                .doesNotContain("someone@test.com")
             assertThat(it.throwableProxy).isNull()
         })
     }

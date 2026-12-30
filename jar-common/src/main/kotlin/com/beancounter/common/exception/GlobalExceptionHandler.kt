@@ -118,11 +118,13 @@ class GlobalExceptionHandler(
     @ResponseBody
     fun handleIntegrity(e: DataIntegrityViolationException): ProblemDetail {
         // Neither the exception nor its message: PostgreSQL puts the values of the refused row in it.
-        val refusal = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<JDBCException>().firstOrNull()
+        val causes = generateSequence<Throwable>(e) { it.cause }
+        val refusal = causes.filterIsInstance<JDBCException>().firstOrNull()
         log.warn(
-            "The database refused a change: constraint={}, sqlState={}",
+            "The database refused a change: constraint={}, sqlState={}, cause={}",
             (refusal as? ConstraintViolationException)?.constraintName,
-            refusal?.sqlState
+            refusal?.sqlState,
+            causes.last().javaClass.name
         )
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, CONFLICTS)
     }

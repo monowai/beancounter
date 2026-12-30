@@ -6,6 +6,7 @@ import com.beancounter.common.contracts.AssetUpdateResponse
 import com.beancounter.common.contracts.PriceAsset
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.exception.ConflictException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.utils.KeyGenUtils
@@ -226,7 +227,7 @@ class AssetService(
                 assetRepository.findByMarketCodeAndCode(asset.marketCode, asset.code).orElse(null)
             } ?: throw BusinessException("Unable to resolve asset ${assetInput.code}")
         if (asset.marketCode == PrivateMarketEnricher.ID && assetInput.owner.isBlank()) {
-            throw DataIntegrityViolationException(
+            throw ConflictException(
                 "You already have an asset with the code ${assetInput.code.uppercase()}. Use another name or code."
             )
         }

@@ -20,6 +20,9 @@ import java.net.ConnectException
 
 /**
  * When an exception is thrown, it is intercepted by this class and a JSON friendly response is returned.
+ *
+ * The message of a server fault or a database constraint is logged and never returned: it can carry
+ * hosts, SQL and class names. The caller gets fixed text.
  */
 @ControllerAdvice
 class GlobalExceptionHandler(
@@ -68,7 +71,7 @@ class GlobalExceptionHandler(
         ProblemDetail
             .forStatusAndDetail(
                 HttpStatus.INTERNAL_SERVER_ERROR,
-                e.message ?: "Unexpected issue"
+                UNEXPECTED
             ).also {
                 log.error(
                     e.message,
@@ -102,14 +105,19 @@ class GlobalExceptionHandler(
             errorMessage
         )
 
-    @ExceptionHandler(DataIntegrityViolationException::class)
+    @ExceptionHandler(
+        ConflictException::class,
+        DataIntegrityViolationException::class
+    )
     @ResponseStatus(HttpStatus.CONFLICT)
     @ResponseBody
-    fun handleIntegrity(e: Throwable): ProblemDetail =
-        ProblemDetail.forStatusAndDetail(
-            HttpStatus.CONFLICT,
-            e.message ?: "Data integrity violation"
-        )
+    fun handleConflict(e: RuntimeException): ProblemDetail {
+        if (e is ConflictException) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message)
+        }
+        log.warn("The database refused a change", e)
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, CONFLICTS)
+    }
 
     /**
      * Last resort for anything no handler above maps, so an unexpected 500 is still logged and
@@ -140,6 +148,12 @@ class GlobalExceptionHandler(
             .any { it.name.startsWith("org.springframework.security.") }
 
     companion object {
+        /** What a caller is told of a server fault; the cause goes to the log. */
+        const val UNEXPECTED = "Something went wrong on our side. Please try again."
+
+        /** What a caller is told when the database refused a change; the cause goes to the log. */
+        const val CONFLICTS = "This could not be saved. It conflicts with existing data or is not valid."
+
         private val log = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
     }
 }

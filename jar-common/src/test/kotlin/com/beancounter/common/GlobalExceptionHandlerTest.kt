@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import org.springframework.dao.DataIntegrityViolationException
 
 /**
  * Assert SpringException details as returned by the MVC GlobalExceptionHandler.
@@ -45,7 +46,7 @@ class GlobalExceptionHandlerTest {
         ).isNotNull
             .hasFieldOrPropertyWithValue(
                 message,
-                se.message
+                GlobalExceptionHandler.UNEXPECTED
             )
     }
 
@@ -66,13 +67,13 @@ class GlobalExceptionHandlerTest {
     @Test
     fun is_DataIntegrityException() {
         assertThat(
-            geh.handleIntegrity(
-                BusinessException("DE")
+            geh.handleConflict(
+                DataIntegrityViolationException("DE")
             )
         ).isNotNull
             .hasFieldOrPropertyWithValue(
                 message,
-                "DE"
+                GlobalExceptionHandler.CONFLICTS
             )
     }
 }

@@ -1,5 +1,6 @@
 package com.beancounter.common
 
+import com.beancounter.common.exception.ConflictException
 import com.beancounter.common.exception.GlobalExceptionHandler
 import io.sentry.Sentry
 import io.sentry.SentryEvent
@@ -8,6 +9,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.test.web.servlet.MockMvc
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.server.ResponseStatusException
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -55,10 +58,43 @@ class GlobalExceptionHandlerMvcTest {
         val result = mockMvc.perform(get("/unmapped")).andReturn()
 
         assertThat(result.response.status).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value())
-        assertThat(result.response.contentAsString).contains("Type com.example.Missing not present")
+        assertThat(result.response.contentAsString)
+            .contains(GlobalExceptionHandler.UNEXPECTED)
+            .doesNotContain("com.example")
         assertThat(captured.map { it.throwable })
             .singleElement()
             .isInstanceOf(TypeNotPresentException::class.java)
+    }
+
+    @Test
+    fun `should not name the service that could not be reached`() {
+        val result = mockMvc.perform(get("/unreachable")).andReturn()
+
+        assertThat(result.response.status).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value())
+        assertThat(result.response.contentAsString)
+            .contains(GlobalExceptionHandler.UNEXPECTED)
+            .doesNotContain("internal-host")
+        assertThat(captured.map { it.throwable })
+            .singleElement()
+            .isInstanceOf(ResourceAccessException::class.java)
+    }
+
+    @Test
+    fun `should not show the SQL of a constraint the database enforced`() {
+        val result = mockMvc.perform(get("/constraint")).andReturn()
+
+        assertThat(result.response.status).isEqualTo(HttpStatus.CONFLICT.value())
+        assertThat(result.response.contentAsString)
+            .contains(GlobalExceptionHandler.CONFLICTS)
+            .doesNotContain("insert into")
+    }
+
+    @Test
+    fun `should say why when a conflict was written for the user`() {
+        val result = mockMvc.perform(get("/conflict")).andReturn()
+
+        assertThat(result.response.status).isEqualTo(HttpStatus.CONFLICT.value())
+        assertThat(result.response.contentAsString).contains("Already on your list")
     }
 
     @Test
@@ -116,6 +152,15 @@ class GlobalExceptionHandlerMvcTest {
     class ThrowingController {
         @GetMapping("/unmapped")
         fun unmapped(): String = throw TypeNotPresentException("com.example.Missing", null)
+
+        @GetMapping("/unreachable")
+        fun unreachable(): String = throw ResourceAccessException("I/O error on GET request for http://internal-host")
+
+        @GetMapping("/constraint")
+        fun constraint(): String = throw DataIntegrityViolationException("could not execute [insert into thing]")
+
+        @GetMapping("/conflict")
+        fun conflict(): String = throw ConflictException("Already on your list")
 
         @GetMapping("/annotated")
         fun annotated(): String = throw AnnotatedException()

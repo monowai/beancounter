@@ -2,6 +2,7 @@ package com.beancounter.marketdata.watchlist
 
 import com.beancounter.common.contracts.AssetRequest
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.exception.ConflictException
 import com.beancounter.common.exception.NotFoundException
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
@@ -14,7 +15,6 @@ import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.assets.AssetService
 import com.beancounter.marketdata.assets.enrichment.PrivateMarketEnricher
 import jakarta.transaction.Transactional
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -48,7 +48,7 @@ class WatchlistService(
     ): WatchlistItemView {
         val asset = requestedAsset(owner, request)
         if (itemRepository.existsByOwnerIdAndAssetId(owner.id, asset.id)) {
-            throw DataIntegrityViolationException("Asset ${asset.id} is already on the watchlist")
+            throw ConflictException("Asset ${asset.id} is already on the watchlist")
         }
         val requested = request.addedPrice
         val latest: MarketData?

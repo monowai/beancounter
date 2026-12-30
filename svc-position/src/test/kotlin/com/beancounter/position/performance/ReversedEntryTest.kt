@@ -145,7 +145,7 @@ class ReversedEntryTest {
 
     private fun growth(trns: List<Trn>): List<String> {
         val snapshots = snapshots(trns)
-        return TwrCalculator().calculateSeries(snapshots.map { it.toValuation() }).map { "${it?.plain()}" } +
+        return TwrCalculator().calculateSeries(snapshots.map { it.toGrowthDay() }).map { "${it?.plain()}" } +
             snapshots.map { "${it.marketValue!!.plain()} ${it.netContributions!!.plain()}" }
     }
 

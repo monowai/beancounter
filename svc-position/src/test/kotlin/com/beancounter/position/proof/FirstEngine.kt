@@ -44,7 +44,6 @@ import com.beancounter.position.holdings.PositionService
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
 import com.beancounter.position.irr.TwrCalculator
-import com.beancounter.position.irr.ValuationSnapshot
 import com.beancounter.position.irr.calculateSeries
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
@@ -178,7 +177,7 @@ class FirstEngine {
             )
         val series =
             twrCalculator.calculateSeries(
-                snapshots.map { it.toValuation() }
+                snapshots.map { it.toGrowthDay() }
             )
         return snapshots
             .zip(series)

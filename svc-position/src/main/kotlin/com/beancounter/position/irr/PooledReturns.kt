@@ -28,62 +28,65 @@ class PooledReturns(
      */
     fun total(positions: Positions) {
         val holdings = holdings(positions)
+        val moved = MoneyMoved()
         positions.periodicCashFlows.cashFlows.addAll(
-            pool(holdings.measuredIn(Position.In.BASE), Position.In.BASE).cashFlows
+            pool(holdings.measuredIn(Position.In.BASE, moved), Position.In.BASE).cashFlows
         )
         val views = positions.totals.filterKeys { it != Position.In.TRADE || !positions.isMixedCurrencies }
-        val irrs = irrs(holdings, views.mapValues { it.value.currency.code })
+        val measured = views.keys.associateWith { holdings.measuredIn(it, moved) }
+        val irrs = irrs(measured, views.mapValues { it.value.currency.code })
         views.forEach { (view, total) -> total.irr = irrs[view].takeUnless { total.leftOut.leavesOutDebt() } }
     }
 
     /** [Positions.groupReturns] for [positions]. A group that a debt is left out of has none. */
     fun byGroup(positions: Positions): Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>> {
         val holdings = holdings(positions)
+        val moved = MoneyMoved()
         return GroupByPreference.entries.associateWith { groupBy ->
             holdings.groupBy { groupBy.groupKey(it) }.mapValues { (_, group) ->
-                irrs(group, Position.In.entries.associateWith { sharedCurrency(group, it) })
+                val measured = Position.In.entries.associateWith { group.measuredIn(it, moved) }
+                irrs(measured, measured.mapValues { (view, counted) -> sharedCurrency(group, counted, view) })
             }
         }
     }
 
     /**
-     * The IRR of [holdings] in each view, solved once per currency, without those whose value is not
-     * known, or whose cost is not: their cash flows are left out with them. Null in a view with no currency.
+     * The IRR of the [measured] holdings of each view, solved once per currency. Null in a view with no currency.
      */
     private fun irrs(
-        holdings: List<Position>,
+        measured: Map<Position.In, List<Position>>,
         currencies: Map<Position.In, String?>
     ): Map<Position.In, BigDecimal?> {
         val byCurrency = mutableMapOf<String, BigDecimal?>()
         return currencies.mapValues { (view, currency) ->
-            currency?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(holdings.measuredIn(view), view)) } }
+            currency?.let { byCurrency.getOrPut(it) { positionIrr.of(pool(measured.getValue(view), view)) } }
         }
     }
 
-    private fun List<Position>.measuredIn(view: Position.In) =
-        knownIn(view).withKnownCost(view).counted.whereMoneyMoved(view)
+    /**
+     * Those whose value and cost are known: the cash flows of the others are left out with them. Without those that
+     * add nothing to the rest; all of them when none does.
+     */
+    private fun List<Position>.measuredIn(
+        view: Position.In,
+        moved: MoneyMoved
+    ): List<Position> {
+        val known = knownIn(view).withKnownCost(view).counted
+        return known.filter { moved.isFor(it, view) }.ifEmpty { known }
+    }
 
     /**
-     * The currency that the values in [view] are in, of those of [group] that count. Null when they are in
+     * The currency that the values in [view] are in, of those of [group] that are [counted]. Null when they are in
      * several, or when a debt does not count.
      */
     private fun sharedCurrency(
         group: List<Position>,
+        counted: List<Position>,
         view: Position.In
     ): String? {
-        val currencies = group.measuredIn(view).map { it.getMoneyValues(view).currency.code }.distinct()
+        val currencies = counted.map { it.getMoneyValues(view).currency.code }.distinct()
         return currencies.singleOrNull().takeUnless { group.knownIn(view).leftOut.leavesOutDebt() }
     }
-
-    /** Without those that add nothing to the rest; all of them when none does. */
-    private fun List<Position>.whereMoneyMoved(view: Position.In) = filter { it.addsTo(view) }.ifEmpty { this }
-
-    /** Whether it is held, or money moved for it that was not all taken back the same day. */
-    private fun Position.addsTo(view: Position.In): Boolean =
-        quantityValues.hasPosition() ||
-            cashFlowsIn(view).lifetime().let { flows ->
-                !flows.isKnown || flows.netByDay().values.any { it.signum() != 0 }
-            }
 
     private fun holdings(positions: Positions) = positions.positions.values.filterNot { cashUtils.isCash(it.asset) }
 
@@ -93,4 +96,21 @@ class PooledReturns(
     ) = PeriodicCashFlows().apply {
         holdings.forEach { add(it.cashFlowsIn(view).lifetime()) }
     }
+}
+
+/** Which holdings add to a return, told once for each view: every grouping asks for the same ones. */
+private class MoneyMoved {
+    private val told = mutableMapOf<Pair<Position, Position.In>, Boolean>()
+
+    /** Whether [position] is held, or money moved for it that was not all taken back the same day. */
+    fun isFor(
+        position: Position,
+        view: Position.In
+    ): Boolean =
+        told.getOrPut(position to view) {
+            position.quantityValues.hasPosition() ||
+                position.cashFlowsIn(view).lifetime().let { flows ->
+                    !flows.isKnown || flows.netByDay().values.any { it.signum() != 0 }
+                }
+        }
 }

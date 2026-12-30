@@ -3,6 +3,7 @@ package com.beancounter.position.performance
 import com.beancounter.common.contracts.AggregatedPerformanceResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.LeftOut
@@ -37,7 +38,7 @@ class MoneyOfItsDayTest {
             code = "HOUSE",
             id = "HOUSE",
             name = "House",
-            market = Market(TwrBoundary.PRIVATE_MARKET),
+            market = Market(AssetTraits.PRIVATE_MARKET),
             category = "RE"
         )
     private val dollars =
@@ -421,6 +422,21 @@ class MoneyOfItsDayTest {
 
         // Up from 320 to 1,020.
         chartsOf(trns).forEach { assertThat(it.getValue(today)?.toDouble()).isCloseTo(3187.5, within(0.1)) }
+    }
+
+    @Test
+    fun `should ask once for the prices of a chart whose holdings are not the same throughout`() {
+        var timesAsked = 0
+        closes = { asset, day ->
+            if (asset == share && day == today) timesAsked++
+            "10"
+        }
+        val trns = arrayOf(trn(TrnType.BUY, share, "10", "100"), trn(TrnType.ADD, other, "10", "0", later))
+
+        alone(*trns)
+        assertThat(timesAsked).isEqualTo(1)
+        together(*trns)
+        assertThat(timesAsked).isEqualTo(2)
     }
 
     @Test

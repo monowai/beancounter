@@ -8,6 +8,7 @@ import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.position.performance.cache.CachedSnapshot
 import com.beancounter.position.performance.cache.Omitted
 import com.beancounter.position.performance.cache.PerformanceSnapshotCache
+import com.beancounter.position.valuation.runAs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -162,6 +163,8 @@ class ChartValuer(
         // Growth goes on from the day before a run with what that measures.
         val turns = runs.drop(1).flatMap { (from) -> listOf(from.minusDays(1), from) } - dates
         val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
+        // Kept once the last days are known: a chart valued a second time has those of the first as well.
+        val replayed = ConcurrentHashMap<Chart, List<CachedSnapshot>>()
         val value = { between: Collection<LocalDate> ->
             val perPortfolio =
                 concurrently(
@@ -170,13 +173,18 @@ class ChartValuer(
                         .second.indices
                         .toList()
                 ) { portfolio ->
-                    runs.map { (_, charts) -> snapshots(charts[portfolio], dates, between, historyAssetIds) }
+                    runs.map { (_, charts) ->
+                        snapshots(charts[portfolio], dates, between, historyAssetIds, replayed)
+                    }
                 }
             runs.indices.map { run -> perPortfolio.map { it[run] } }
         }
         val onDates = value(turns)
         val between = turns + onDates.flatMap(DaysBetween::toLookInto).toSet().minus(turns.toSet())
         val valued = if (between.size == turns.size) onDates else value(between)
+        concurrently(replayed.entries.toList()) { (chart, snapshots) ->
+            snapshotCache.store(chart.own.portfolio, snapshots, chart.key)
+        }
         inputs.ensureAssetHistory(historyAssetIds, startDate)
         val starts =
             valued.flatMapIndexed { index, series ->
@@ -195,7 +203,8 @@ class ChartValuer(
         chart: Chart,
         dates: Set<LocalDate>,
         between: Collection<LocalDate>,
-        historyAssetIds: MutableSet<String>
+        historyAssetIds: MutableSet<String>,
+        replayed: MutableMap<Chart, List<CachedSnapshot>>
     ): List<CachedSnapshot> {
         val asked = dates + between
         val cached = chart.cached.associateBy { it.valuationDate }
@@ -212,7 +221,8 @@ class ChartValuer(
                 // The dates other charts asked for today stay, or each would throw out the other's.
                 val all = (asked + cached.keys).sorted()
                 log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, all.size)
-                val prices = inputs.prices(portfolio, transactions, all, historyAssetIds)
+                val read = { days: List<LocalDate> -> inputs.prices(portfolio, transactions, days, historyAssetIds) }
+                val prices = chart.own.prices.computeIfAbsent(all, read)
                 val snapshots =
                     replayer.replay(portfolio, transactions, all, prices, chart.omitted).map {
                         it.copy(
@@ -220,7 +230,7 @@ class ChartValuer(
                             assets = if (it.valuationDate == all.last()) chart.own.assets else emptyList()
                         )
                     }
-                snapshotCache.store(portfolio, snapshots, chart.key)
+                replayed[chart] = snapshots
                 snapshots.on(asked)
             }
         }
@@ -244,19 +254,14 @@ class ChartValuer(
         items: List<T>,
         work: (T) -> R
     ): List<R> {
-        val securityContext = SecurityContextHolder.getContext()
+        val caller = SecurityContextHolder.getContext()
         val permits = Semaphore(AGGREGATE_CONCURRENCY)
         return runBlockingTraced(Dispatchers.IO) {
             items
                 .map { item ->
                     async {
                         permits.withPermit {
-                            SecurityContextHolder.setContext(securityContext)
-                            try {
-                                work(item)
-                            } finally {
-                                SecurityContextHolder.clearContext()
-                            }
+                            caller.runAs { work(item) }
                         }
                     }
                 }.awaitAll()
@@ -280,6 +285,9 @@ class ChartedPortfolio(
     val cached: List<CachedSnapshot>,
     var readTransactions: List<Trn>? = null
 ) {
+    /** The prices and rates read for it so far, by the days they were asked for: its charts can need the same ones. */
+    val prices = ConcurrentHashMap<List<LocalDate>, HistoricalPrices>()
+
     val assetIds: Set<String> = assets.filterNot { it.isCash || it.isOutside }.map { it.id }.toSet()
 
     fun omittedOn(day: LocalDate) = Omitted(listOf(assets).leftOutBetween(day, day).single().leftOut, incomeApart)

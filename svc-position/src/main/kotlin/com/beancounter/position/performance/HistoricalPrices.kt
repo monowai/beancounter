@@ -2,6 +2,7 @@ package com.beancounter.position.performance
 
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Position
@@ -44,8 +45,9 @@ class HistoricalPrices(
     private val history: Map<String, NavigableMap<LocalDate, BigDecimal>> by lazy {
         val byAsset = mutableMapOf<String, NavigableMap<LocalDate, BigDecimal>>()
         closes.forEach { (date, onDate) ->
+            val day = LocalDate.parse(date)
             onDate.forEach { (assetId, close) ->
-                byAsset.getOrPut(assetId) { TreeMap() }[LocalDate.parse(date)] = close
+                byAsset.getOrPut(assetId) { TreeMap() }[day] = close
             }
         }
         byAsset
@@ -55,7 +57,8 @@ class HistoricalPrices(
     private val rateHistory: Map<IsoCurrencyPair, NavigableMap<LocalDate, BigDecimal>> by lazy {
         val byPair = mutableMapOf<IsoCurrencyPair, NavigableMap<LocalDate, BigDecimal>>()
         fxCache.forEach { (date, onDate) ->
-            onDate.rates.forEach { (pair, fx) -> byPair.getOrPut(pair) { TreeMap() }[LocalDate.parse(date)] = fx.rate }
+            val day = LocalDate.parse(date)
+            onDate.rates.forEach { (pair, fx) -> byPair.getOrPut(pair) { TreeMap() }[day] = fx.rate }
         }
         byPair
     }
@@ -178,7 +181,7 @@ class PricesOnDate internal constructor(
      */
     private fun unitPrice(pos: Position): BigDecimal? {
         val onDate = close(pos.asset.id)
-        return if (pos.asset.market.code == TwrBoundary.PRIVATE_MARKET) {
+        return if (pos.asset.market.code == AssetTraits.PRIVATE_MARKET) {
             onDate?.takeIf { it.signum() > 0 } ?: latestPrice(pos.asset.id)
         } else {
             onDate

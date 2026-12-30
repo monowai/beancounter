@@ -40,7 +40,8 @@ class AggregatePerformanceComposerTest {
         netContributions = BigDecimal(day.contributed),
         cumulativeDividends = BigDecimal.ZERO,
         valueBeforeFlow = day.beforeFlow?.let(::BigDecimal),
-        holdsUnits = day.holdsUnits
+        holdsUnits = day.holdsUnits,
+        isPaidInto = BigDecimal(day.contributed).signum() > 0
     )
 
     @Test

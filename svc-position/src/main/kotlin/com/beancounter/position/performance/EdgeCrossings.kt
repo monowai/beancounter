@@ -102,3 +102,11 @@ class EdgeCrossings(
 
 /** The trade in another portfolio that this entry pays or is paid for. Null on any other entry. */
 internal val Trn.funds: String? get() = callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch
+
+/** The trades that more than one of these portfolios moved money for: none of it came or went for them together. */
+internal fun List<Set<String>>.settledBetweenThem(): Set<String> =
+    flatten()
+        .groupingBy { it }
+        .eachCount()
+        .filterValues { it > 1 }
+        .keys

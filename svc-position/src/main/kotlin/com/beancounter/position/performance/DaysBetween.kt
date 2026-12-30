@@ -1,6 +1,7 @@
 package com.beancounter.position.performance
 
-import com.beancounter.common.utils.sumKnown
+import com.beancounter.position.irr.GrowthDay
+import com.beancounter.position.irr.isNoStake
 import com.beancounter.position.performance.cache.CachedSnapshot
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -53,11 +54,7 @@ internal object DaysBetween {
 
     private fun totalsOf(perPortfolio: List<List<CachedSnapshot>>): List<Total> {
         val held = perPortfolio.filter { it.isNotEmpty() }
-        return held
-            .firstOrNull()
-            .orEmpty()
-            .indices
-            .map { day -> Total(held.map { it[day] }) }
+        return held.together().mapIndexed { day, total -> Total(total, held.map { it[day] }) }
     }
 
     private fun daysWithin(
@@ -66,28 +63,28 @@ internal object DaysBetween {
     ): List<LocalDate> = generateSequence(from.plusDays(1)) { it.plusDays(1) }.takeWhile { it < to }.toList()
 
     private class Total(
+        day: GrowthDay,
         onDay: List<CachedSnapshot>
     ) {
         val date: LocalDate = onDay.first().valuationDate
         val owes = onDay.any { it.owes }
 
         /** Whether money ever came in for what there is: without any it is no stake. */
-        val isPaidInto = onDay.any { it.isPaidInto }
+        val isPaidInto = day.funding.isPaidInto
 
         /** Whether money came in before this day, and none moved on it. */
         val isPaidBefore = isPaidInto && onDay.all { it.externalCashFlow?.signum() == 0 }
 
-        val measured = onDay.map { it.measuredValue }.sumKnown()
+        val measured = day.value
 
         /** What growth takes the day at: a day money moved on has to be valued. */
         val value: BigDecimal? =
-            measured
-                ?: onDay.map { it.growthValue }.sumKnown().takeIf { onDay.any { it.externalCashFlow?.signum() != 0 } }
+            measured ?: day.growthValue.takeIf { onDay.any { it.externalCashFlow?.signum() != 0 } }
 
         /** Whether [value] is that of an earlier day's prices. */
         val isStandIn = measured == null && value != null
 
         /** Growth ends here if there was a stake, so no later day can change it. */
-        val isNoStake = value != null && (value.signum() < 0 || (value.signum() == 0 && onDay.any { it.holdsUnits }))
+        val isNoStake = day.isNoStake(value)
     }
 }

@@ -29,16 +29,18 @@ internal data class GrowthDay(
 
 /**
  * @param isUnpaid whether units are held, or were when the day began, that no money ever came in for
- * @param isPaidInto whether money came in since there was last nothing left of a stake, be it spent by now
+ * @param isPaidInto whether money came in since there was last nothing left of a stake, be it spent by now or of an
+ *   amount that is not known
  */
 data class Funding(
     val isUnpaid: Boolean = false,
     val isPaidInto: Boolean = false
 )
 
-private val GrowthDay.isPaidInto get() = funding.isPaidInto || flow == null || flow.signum() > 0
-
 private fun GrowthDay.addsUpToNothing(value: BigDecimal?) = holdsUnits && value?.signum() == 0
+
+/** Whether [value] is no stake to grow: less than nothing, or holdings that add up to nothing. */
+internal fun GrowthDay.isNoStake(value: BigDecimal?) = value?.signum() == -1 || addsUpToNothing(value)
 
 /** Whether [value] can be linked to what was before it; units worth nothing only at the [isEnd] of a stake. */
 private fun GrowthDay.isMeasurable(
@@ -102,13 +104,9 @@ internal class GrowthChain {
     private var hadStake = false
     private var isWaiting = false
 
-    /** Whether money came in since there was last nothing left of a stake. */
-    private var isPaid = false
-
     /** The growth to the end of [day], the next in date order. Null when it cannot be told. */
     fun next(day: GrowthDay): BigDecimal? {
         val value = day.measuredValue
-        isPaid = isPaid || day.isPaidInto
         if (waitsOn(day, value)) return startOrWait(day, value)
         // What came into an empty portfolio on a day without a price starts it anew on the first that has one.
         if (value == null && lastKnown?.signum() == 0) lastKnown = null
@@ -123,7 +121,6 @@ internal class GrowthChain {
         if (day.holdsUnits) {
             factor = null
         } else {
-            if (hasStake) isPaid = false
             hasStake = false
         }
     }
@@ -139,8 +136,7 @@ internal class GrowthChain {
     ) {
         soFar?.let(::growTo)
         val value = others.growthValue
-        isPaid = others.isPaidInto
-        isWaiting = isWaiting || value?.signum() == -1 || (others.holdsUnits && !isPaid)
+        isWaiting = isWaiting || value?.signum() == -1 || (others.holdsUnits && !others.funding.isPaidInto)
         lastKnown = value.takeUnless { isWaiting }
         flowsSince = BigDecimal.ZERO
         hasStake = !isWaiting && value?.signum() == 1
@@ -163,8 +159,7 @@ internal class GrowthChain {
         day: GrowthDay,
         value: BigDecimal?
     ): Boolean {
-        val isNoStake = value != null && (value.signum() < 0 || day.addsUpToNothing(value))
-        val isUnmeasured = day.flow == null || day.funding.isUnpaid || isNoStake
+        val isUnmeasured = day.flow == null || day.funding.isUnpaid || day.isNoStake(value)
         return !hasStake && (isWaiting || isUnmeasured || day.cameFromNothing(value))
     }
 
@@ -193,7 +188,7 @@ internal class GrowthChain {
         flowsSince = BigDecimal.ZERO
         // What was owed is paid and nothing is left: growth is what it was when all was taken out.
         val isSettled = hadStake && value?.signum() == 0 && !day.holdsUnits
-        isWaiting = !isSettled && (!isPaid || value == null || value.signum() <= 0)
+        isWaiting = !isSettled && (!day.funding.isPaidInto || value == null || value.signum() <= 0)
         if (value == null || isWaiting) return null
         startFrom(value)
         return factor.takeIf { day.value != null }

@@ -339,8 +339,8 @@ class Valued(
             portfolios.map { portfolio ->
                 runs.flatMap { (_, series) -> series[portfolio].lastOrNull()?.transfers.orEmpty() }.toSet()
             }
-        val timesMoved = moved.flatten().groupingBy { it }.eachCount()
-        return moved.map { own -> own.filter { timesMoved.getValue(it) > 1 }.toSet() }
+        val inside = moved.settledBetweenThem()
+        return moved.map { it intersect inside }
     }
 
     /** Whether on some day money came into these portfolios, but into none of them from outside. */

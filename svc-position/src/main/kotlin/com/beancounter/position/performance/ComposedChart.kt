@@ -93,7 +93,7 @@ private class ComposedRun(
     val first = dates.indexOfFirst { it >= from }
 
     /** What growth is linked from on each date. */
-    val growthDays = dates.indices.map { day -> growthDay(perPortfolio.map { Step(it.getOrNull(day - 1), it[day]) }) }
+    val growthDays = perPortfolio.together()
     private val paidIn = sums { it.netContributions }
     private val marketValue = sums { it.marketValue }
     private val firstKnown = growthDays.indexOfFirst { it.value != null }
@@ -138,6 +138,10 @@ private class ComposedRun(
     private fun sums(of: (CachedSnapshot) -> BigDecimal?): List<BigDecimal?> =
         dates.indices.map { day -> perPortfolio.map { of(it[day]) }.sumKnown() }
 }
+
+/** These portfolios, valued on the same days, as one. */
+internal fun List<List<CachedSnapshot>>.together(): List<GrowthDay> =
+    firstOrNull().orEmpty().indices.map { day -> growthDay(map { Step(it.getOrNull(day - 1), it[day]) }) }
 
 /** The portfolios' [steps] to one day, as one. */
 private fun growthDay(steps: List<Step>): GrowthDay {

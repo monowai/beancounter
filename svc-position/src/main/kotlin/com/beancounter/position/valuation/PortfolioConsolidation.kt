@@ -15,6 +15,7 @@ import com.beancounter.common.model.recordCrossing
 import com.beancounter.common.model.spanTo
 import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
+import com.beancounter.position.performance.settledBetweenThem
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -104,13 +105,7 @@ class PortfolioConsolidation(
 
 /** What crossed the edge of them all: cash that one moved to settle a trade of another stayed inside. */
 private fun List<Positions>.crossingsTogether(): List<Crossing> {
-    val funded = flatMap { positions -> positions.crossings.mapNotNull { it.funds }.distinct() }
-    val inside =
-        funded
-            .groupingBy { it }
-            .eachCount()
-            .filterValues { it > 1 }
-            .keys
+    val inside = map { positions -> positions.crossings.mapNotNull { it.funds }.toSet() }.settledBetweenThem()
     return flatMap { it.crossings }.filterNot { it.funds in inside }
 }
 

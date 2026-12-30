@@ -29,24 +29,21 @@ data class AccountingTypeUpdateRequest(
     val settlementDays: Int? = null
 )
 
+/** Accounting types are shared by every asset: anyone signed in reads them, only an admin changes one. */
 @RestController
 @RequestMapping("/admin/accounting-types")
 @CrossOrigin
-@PreAuthorize(
-    "hasAnyAuthority('" +
-        AuthConstants.SCOPE_USER +
-        "', '" +
-        AuthConstants.SCOPE_SYSTEM +
-        "')"
-)
+@PreAuthorize("hasAuthority('${AuthConstants.SCOPE_ADMIN}')")
 class AccountingTypeController(
     private val accountingTypeService: AccountingTypeService,
     private val currencyService: CurrencyService
 ) {
     @GetMapping
+    @PreAuthorize(AuthConstants.USER_OR_SYSTEM)
     fun findAll(): AccountingTypesResponse = AccountingTypesResponse(accountingTypeService.findAll())
 
     @GetMapping("/{id}")
+    @PreAuthorize(AuthConstants.USER_OR_SYSTEM)
     fun findById(
         @PathVariable id: String
     ): AccountingTypeResponse = AccountingTypeResponse(accountingTypeService.findById(id))

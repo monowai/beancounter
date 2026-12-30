@@ -107,16 +107,16 @@ class GlobalExceptionHandler(
             errorMessage
         )
 
-    @ExceptionHandler(
-        ConflictException::class,
-        DataIntegrityViolationException::class
-    )
+    @ExceptionHandler(ConflictException::class)
     @ResponseStatus(HttpStatus.CONFLICT)
     @ResponseBody
-    fun handleConflict(e: RuntimeException): ProblemDetail {
-        if (e is ConflictException) {
-            return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message)
-        }
+    fun handleConflict(e: ConflictException): ProblemDetail =
+        ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message)
+
+    @ExceptionHandler(DataIntegrityViolationException::class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ResponseBody
+    fun handleIntegrity(e: DataIntegrityViolationException): ProblemDetail {
         // Neither the exception nor its message: PostgreSQL puts the values of the refused row in it.
         val refusal = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<JDBCException>().firstOrNull()
         log.warn(
@@ -147,13 +147,10 @@ class GlobalExceptionHandler(
     private fun isMappedElsewhere(e: Throwable): Boolean =
         e is ErrorResponse ||
             AnnotatedElementUtils.hasAnnotation(e.javaClass, ResponseStatus::class.java) ||
-            isSecurityException(e) ||
-            DisconnectedClientHelper.isClientDisconnectedException(e)
-
-    // Matched by name: jar-common does not depend on Spring Security.
-    private fun isSecurityException(e: Throwable): Boolean =
-        generateSequence<Class<*>>(e.javaClass) { it.superclass }
-            .any { it.name.startsWith("org.springframework.security.") }
+            DisconnectedClientHelper.isClientDisconnectedException(e) ||
+            // Matched by name: jar-common does not depend on Spring Security.
+            generateSequence<Class<*>>(e.javaClass) { it.superclass }
+                .any { it.name.startsWith("org.springframework.security.") }
 
     companion object {
         /** What a caller is told of a server fault; the cause goes to the log. */

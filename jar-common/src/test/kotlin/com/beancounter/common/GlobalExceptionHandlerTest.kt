@@ -73,7 +73,7 @@ class GlobalExceptionHandlerTest {
     @Test
     fun is_DataIntegrityException() {
         assertThat(
-            geh.handleConflict(
+            geh.handleIntegrity(
                 DataIntegrityViolationException("DE")
             )
         ).isNotNull
@@ -91,7 +91,7 @@ class GlobalExceptionHandlerTest {
         val sql = SQLException("Detail: Key (email)=(someone@test.com) already exists.", "23505")
 
         try {
-            geh.handleConflict(
+            geh.handleIntegrity(
                 DataIntegrityViolationException(
                     "could not execute statement",
                     ConstraintViolationException("could not execute statement", sql, "uk_user_email")

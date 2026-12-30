@@ -21,7 +21,7 @@ class PerformanceSnapshotCacheTest {
 
     @Test
     fun `should keep a series without one time of a holding apart from one without all of them`() {
-        // Another portfolio held it all the while in the one chart, and in the other none did when this one had sold it.
+        // In the one chart another portfolio held it all the while; in the other nobody did once this one had sold it.
         val untilSold = Omitted(listOf(LeftOutTime(shares, bought, to = sold, next = again)))
         val throughout = Omitted(listOf(LeftOutTime(shares, bought)))
         val worth = { value: String -> listOf(snapshot(value)) }

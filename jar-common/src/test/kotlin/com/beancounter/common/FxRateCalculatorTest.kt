@@ -4,6 +4,7 @@ import com.beancounter.common.TestMarkets.Companion.NZD
 import com.beancounter.common.TestMarkets.Companion.USD
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.FxResponse
+import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
@@ -97,6 +98,21 @@ internal class FxRateCalculatorTest {
         fxRequest.add(pair)
         fxRequest.add(pair)
         assertThat(fxRequest.pairs).hasSize(1)
+    }
+
+    @Test
+    fun `should have no rate for a currency stored at zero, and keep the others`() {
+        val sgd = Currency("SGD")
+        val stored =
+            mapOf(USD to "1", NZD to "1.5", sgd to "0").entries.associate { (currency, rate) ->
+                currency.code to FxRate(USD, currency, BigDecimal(rate))
+            }
+        val known = IsoCurrencyPair(NZD.code, USD.code)
+        val unknown = listOf(IsoCurrencyPair(sgd.code, NZD.code), IsoCurrencyPair(USD.code, sgd.code))
+
+        val rates = FxRateCalculator.compute(currencyPairs = unknown + known, rateMap = stored).rates
+
+        assertThat(rates.keys).containsExactly(known)
     }
 
     @Test

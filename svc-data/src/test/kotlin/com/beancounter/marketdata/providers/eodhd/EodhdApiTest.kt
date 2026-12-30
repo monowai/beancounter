@@ -287,6 +287,18 @@ internal class EodhdApiTest {
     }
 
     @Test
+    fun `should leave out only the price whose split makes no sense`() {
+        stubEod("AAPL.US", "mock/eodhd/AAPL-US-split.json")
+        stubEod("MSFT.US", "mock/eodhd/no-data.json")
+        stubSplits("""[{"date":"2020-08-31","split":"none"}]""")
+
+        val priced =
+            eodhdPriceService.getMarketData(PriceRequest("2020-08-28", listOf(PriceAsset(AAPL), PriceAsset(MSFT))))
+
+        assertThat(priced.map { it.asset.code }).containsExactly(MSFT.code)
+    }
+
+    @Test
     fun `returns a zero-close row when EODHD has no data for the symbol`() {
         stubEod("MSFT.US", "mock/eodhd/no-data.json")
 

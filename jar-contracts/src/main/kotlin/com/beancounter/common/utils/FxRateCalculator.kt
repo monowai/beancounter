@@ -69,9 +69,10 @@ class FxRateCalculator private constructor() {
                 else -> toRate.rate.divide(fromRate.rate, CROSS_RATE_SCALE, RoundingMode.HALF_UP)
             }
 
+        /** A rate of zero is no rate: nothing can be converted at it, nor crossed with it. */
         private fun getRate(
             currency: String,
             rateMap: Map<String, FxRate>
-        ): FxRate? = rateMap[currency.uppercase(Locale.getDefault())]
+        ): FxRate? = rateMap[currency.uppercase(Locale.getDefault())]?.takeIf { it.rate.signum() > 0 }
     }
 }

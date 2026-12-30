@@ -40,6 +40,7 @@ CREATE TABLE tmp_leg_rate AS
 SELECT source.moved_on AS moved_on, fx.to_id AS currency, MAX(fx.rate) AS rate
 FROM tmp_leg_rate_source source
          JOIN fx_rate fx ON fx.date = source.rated_on AND fx.from_id = 'USD' AND fx.to_id <> 'USD'
+    AND fx.rate > 0
 WHERE fx.provider = (SELECT MAX(any_of.provider) FROM fx_rate any_of
                      WHERE any_of.date = fx.date AND any_of.from_id = 'USD' AND any_of.to_id = fx.to_id)
 GROUP BY source.moved_on, fx.to_id

@@ -4,6 +4,8 @@ import com.beancounter.marketdata.providers.eodhd.model.EodhdSplit
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -22,6 +24,13 @@ internal class EodhdSplitTest {
     fun `parses a reverse split as a fraction less than one`() {
         val split = EodhdSplit(LocalDate.of(2024, 6, 10), "1/10")
         assertThat(split.factor()).isEqualByComparingTo(BigDecimal("0.1"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["4/0", "0/4", "4/-1", "four/one"])
+    fun `rejects a split that no price can be divided by`(split: String) {
+        assertThatThrownBy { EodhdSplit(LocalDate.of(2024, 1, 1), split).factor() }
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

@@ -107,6 +107,9 @@ class EodhdDailyPrices(
             Result.success(toMarketData(asset, symbol, LocalDate.parse(priceDate), fetchRows()))
         } catch (e: RestClientException) {
             Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            // A split that is no ratio: the close cannot be told, as when the splits cannot be read.
+            Result.failure(e)
         }
 
     /**

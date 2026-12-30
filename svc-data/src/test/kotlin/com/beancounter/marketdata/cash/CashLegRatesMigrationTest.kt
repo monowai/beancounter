@@ -164,6 +164,17 @@ class CashLegRatesMigrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["MySQL", "PostgreSQL"])
+    fun `should take a rate stored as zero for one that is not known`(mode: String) {
+        val db = database(mode)
+        db.rate("GBP", traded, "0")
+        db.trn("trade")
+        db.leg("leg", "GBP")
+
+        assertThat(db.migrated()["leg"]).isEqualTo("0" to "0")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MySQL", "PostgreSQL"])
     fun `should leave a rate unknown that the day has none of`(mode: String) {
         val db = database(mode)
         db.trn("trade")

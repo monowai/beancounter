@@ -254,6 +254,20 @@ class BrokerHoldingsSplitTest {
     }
 
     @Test
+    fun `a split of what the broker is still to buy is not among its transactions`() {
+        val user = SystemUser(id = "split-to-buy", email = "split-to-buy@test.com")
+        mockAuthConfig.login(user, systemUserService)
+        val broker = seedSplitScenario(user, "DBS", "BSPLIT-TB", "BSPL", sellQty = "40")
+        trnRepository.findAllByBrokerId(broker.id, user).filter { it.trnType != TrnType.SPLIT }.forEach {
+            it.tradeDate = LocalDate.now().plusDays(2)
+            trnRepository.save(it)
+        }
+
+        assertThat(trnBrokerService.settledTrns(broker.id)).isEmpty()
+        assertThat(trnBrokerService.findForBroker(broker.id, LocalDate.now())).isEmpty()
+    }
+
+    @Test
     fun `a split applies to units held at no broker`() {
         val user = SystemUser(id = "split-no-broker", email = "split-no-broker@test.com")
         mockAuthConfig.login(user, systemUserService)

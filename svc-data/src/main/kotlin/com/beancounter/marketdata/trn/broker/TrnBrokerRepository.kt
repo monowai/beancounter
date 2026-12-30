@@ -102,6 +102,8 @@ interface TrnBrokerRepository {
             "select 1 from Trn b " +
             "where coalesce(b.broker.id, '" + TrnBrokerService.NO_BROKER + "') = ?1 " +
             "and b.trnType <> 'SPLIT' " +
+            "and b.tradeDate <= ?3 " +
+            "and b.status = ?4 " +
             "and b.portfolio = t.portfolio " +
             "and b.asset = t.asset" +
             ") " +

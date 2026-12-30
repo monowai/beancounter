@@ -14,10 +14,10 @@ class GroupReturnsTest {
     fun `should work out group returns once, when first read`() {
         var worked = 0
         val positions = Positions()
-        positions.groupReturnsFrom {
+        positions.groupsFrom({
             worked++
             returns
-        }
+        })
 
         assertThat(worked).isZero()
         repeat(2) { assertThat(positions.groupReturns).isEqualTo(returns) }
@@ -26,14 +26,14 @@ class GroupReturnsTest {
 
     @Test
     fun `should write and read group returns under one name`() {
-        val positions = Positions().apply { groupReturnsFrom { returns } }
+        val positions = Positions().apply { groupsFrom({ returns }) }
         val json = objectMapper.writeValueAsString(positions)
 
         assertThat(
             objectMapper
                 .readTree(json)
                 .propertyNames()
-                .filter { it.startsWith("group") }
+                .filter { it.startsWith("groupReturns") }
         ).containsExactly("groupReturns")
         assertThat(objectMapper.readValue(json, Positions::class.java).groupReturns).isEqualTo(returns)
     }

@@ -9,7 +9,22 @@ import java.time.LocalDate
 import java.util.EnumMap
 import java.util.TreeMap
 
-private typealias GroupReturns = Map<GroupByPreference, Map<String, Map<Position.In, BigDecimal?>>>
+private typealias ByGroup<T> = Map<GroupByPreference, Map<String, T>>
+private typealias GroupReturns = ByGroup<Map<Position.In, BigDecimal?>>
+
+/**
+ * What one group of holdings comes to in each view.
+ *
+ * @param all with what was sold out of
+ * @param held of what is still held alone; null when that is all of it
+ * @param traded of what is held and can be bought and sold, so without cash and property; null when that is all
+ *   that is held
+ */
+data class GroupTotals(
+    val all: Map<Position.In, Totals>,
+    val held: Map<Position.In, Totals>? = null,
+    val traded: Map<Position.In, Totals>? = null
+)
 
 /**
  * A container for Position objects. Position will be added when requested.
@@ -69,11 +84,28 @@ class Positions(
     private var groupReturnsOnRead: Lazy<GroupReturns> = lazyOf(emptyMap())
 
     /**
-     * Has [groupReturns] worked out by [returns] when first read. Most valuations are read for their
-     * values alone, and each return is a search over the cash flows of a group.
+     * The totals of each group of holdings, by how they are grouped and the group's key, by the rules of [totals].
+     * Trade values in different currencies are given in the base currency, as they are there.
      */
-    fun groupReturnsFrom(returns: () -> GroupReturns) {
+    var groupTotals: ByGroup<GroupTotals>
+        get() = groupTotalsOnRead.value
+        set(value) {
+            groupTotalsOnRead = lazyOf(value)
+        }
+
+    @JsonIgnore
+    private var groupTotalsOnRead: Lazy<ByGroup<GroupTotals>> = lazyOf(emptyMap())
+
+    /**
+     * Has [groupReturns] worked out by [returns], and [groupTotals] by [totals], each when first read. Most
+     * valuations are read for their values alone, and each return is a search over the cash flows of a group.
+     */
+    fun groupsFrom(
+        returns: () -> GroupReturns,
+        totals: () -> ByGroup<GroupTotals> = { emptyMap() }
+    ) {
         groupReturnsOnRead = lazy(returns)
+        groupTotalsOnRead = lazy(totals)
     }
 
     /** Every holding's cash flows in the portfolio's base currency, set by valuation. */

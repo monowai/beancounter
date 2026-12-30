@@ -26,7 +26,7 @@ data class Totals(
     @get:Money
     var gain: BigDecimal? = BigDecimal.ZERO,
     var irr: BigDecimal? = null,
-    /** Change on day across every position, in [currency]; zero in the TRADE view, which can mix currencies. */
+    /** Change on day across every position, in [currency]. */
     @get:Money
     var gainOnDay: BigDecimal? = BigDecimal.ZERO,
     var leftOut: List<LeftOut> = emptyList(),
@@ -35,7 +35,17 @@ data class Totals(
      * day. Null when nothing else is held.
      */
     @get:Money
-    var gainOnDayValue: BigDecimal? = marketValue
+    var gainOnDayValue: BigDecimal? = marketValue,
+    /** What is still held cost, cash included, without the holdings whose gain is not known. */
+    @get:Money
+    var costValue: BigDecimal? = null,
+    /** The part of [gain] that was realised, beside [unrealisedGain] and what was earned. */
+    @get:Money
+    var realisedGain: BigDecimal? = null,
+    @get:Money
+    var unrealisedGain: BigDecimal? = null,
+    /** Share of the known value of all that is held, as a ratio; see [MoneyValues.weight]. */
+    var weight: BigDecimal? = null
 ) {
     /** [gainOnDay] against the value before it, in percentage points. */
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)

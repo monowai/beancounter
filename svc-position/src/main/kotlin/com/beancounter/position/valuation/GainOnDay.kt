@@ -18,9 +18,12 @@ private val cashUtils = CashUtils()
  * is left out, unless something was sold out of on the day or gained something. The one definition behind the
  * published portfolio figure and the net-worth headline.
  */
-fun Positions.gainOnDay(bucket: Position.In): BigDecimal? {
+fun Positions.gainOnDay(bucket: Position.In): BigDecimal? = positions.values.gainOnDay(bucket)
+
+/** As [Positions.gainOnDay], of these holdings alone. */
+fun Collection<Position>.gainOnDay(bucket: Position.In): BigDecimal? {
     val counted =
-        positions.values
+        this
             .filterNot { cashUtils.isCash(it.asset) }
             .knownIn(bucket)
             .withKnownChange(bucket)
@@ -37,8 +40,11 @@ fun Positions.gainOnDay(bucket: Position.In): BigDecimal? {
  * What the holdings that [gainOnDay] counts are worth now, and the cash beside them, see [Totals.gainOnDayValue].
  * Null when a debt is left out.
  */
-fun Positions.gainOnDayValue(bucket: Position.In): BigDecimal? {
-    val known = positions.values.knownIn(bucket)
+fun Positions.gainOnDayValue(bucket: Position.In): BigDecimal? = positions.values.gainOnDayValue(bucket)
+
+/** As [Positions.gainOnDayValue], of these holdings alone. */
+fun Collection<Position>.gainOnDayValue(bucket: Position.In): BigDecimal? {
+    val known = knownIn(bucket)
     if (known.leftOut.leavesOutDebt()) return null
     // What was sold out of is worth nothing now.
     return known.withKnownChange(bucket).total ?: BigDecimal.ZERO.takeIf { gainOnDay(bucket) != null }

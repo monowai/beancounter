@@ -100,5 +100,5 @@ class EdgeCrossings(
     }
 }
 
-/** The trade in another portfolio that this pays or is paid for; null when its money comes from or goes outside. */
+/** The trade in another portfolio that this entry pays or is paid for. Null on any other entry. */
 internal val Trn.funds: String? get() = callerRef?.takeIf { it.provider == CallerRef.AUTO_SETTLE }?.batch

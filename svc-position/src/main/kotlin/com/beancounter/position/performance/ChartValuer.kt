@@ -331,7 +331,8 @@ class Valued(
     fun movedInside(): List<Set<String>> {
         val portfolios = runs.first().second.indices
         val isPlain = { series: List<List<CachedSnapshot>> ->
-            series.flatten().all { it.netContributions != null && !it.isUnpaid } && !series.livesOffItself()
+            val days = series.flatten()
+            days.all { it.netContributions != null && !it.isUnpaid } && !days.liveOffEachOther()
         }
         if (runs.all { (_, series) -> isPlain(series) }) return portfolios.map { emptySet() }
         val moved =
@@ -343,9 +344,8 @@ class Valued(
     }
 
     /** Whether on some day money came into these portfolios, but into none of them from outside. */
-    private fun List<List<CachedSnapshot>>.livesOffItself(): Boolean =
-        flatten()
-            .groupBy { it.valuationDate }
+    private fun List<CachedSnapshot>.liveOffEachOther(): Boolean =
+        groupBy { it.valuationDate }
             .values
             .any { day -> day.any { it.isPaidInto } && day.none { it.isPaidFromOutside } }
 }

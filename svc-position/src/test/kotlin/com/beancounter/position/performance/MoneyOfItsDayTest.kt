@@ -357,8 +357,16 @@ class MoneyOfItsDayTest {
                 }
             }
 
-            growth(emptyList()).forEach {
-                assertThat(it.values).describedAs(case).isNotEmpty.containsOnlyNulls()
+            // Money from outside that was all taken out again before is none of what they live off.
+            val gone =
+                listOf(
+                    inNzd(TrnType.DEPOSIT, "500", opened.minusMonths(3)),
+                    inNzd(TrnType.WITHDRAWAL, "500", opened.minusMonths(2))
+                ).map { it.copy(portfolio = payer) }
+            listOf(emptyList(), gone).forEach { before ->
+                growth(before).forEach {
+                    assertThat(it.values).describedAs(case).isNotEmpty.containsOnlyNulls()
+                }
             }
             growth(listOf(inNzd(TrnType.DEPOSIT, "20020", later).copy(portfolio = payer))).forEach { days ->
                 assertThat(days.filterKeys { it < later }.values).describedAs(case).isNotEmpty.containsOnlyNulls()

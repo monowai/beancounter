@@ -82,6 +82,12 @@ data class MoneyValues(
     var gainOnDay: BigDecimal? = BigDecimal.ZERO
 
     /**
+     * How far the holding moved on the day, as a ratio: what its price did. Null when that is not known, as with
+     * a price too old to say, or for a balance stated again that day, which moves while its price does not.
+     */
+    var changeOnDayPercent: BigDecimal? = null
+
+    /**
      * A disposal of [disposed] out of the [held] quantity takes its share of the cost with it.
      *
      * @return the cost that left; null when it is not known

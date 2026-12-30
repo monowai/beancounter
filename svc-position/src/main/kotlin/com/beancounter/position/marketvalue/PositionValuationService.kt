@@ -68,28 +68,16 @@ private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
     if (restatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
 }
 
-/**
- * What was earned, by what has no value too: it came at the rate of its own day, so it needs no price. That there
- * was none is known of cash when it is all that is held. Beside holdings with an income that is not known, it says
- * nothing of them.
- */
-private fun income(
-    all: KnownPart<Position>,
-    investments: KnownPart<Position>,
-    cash: KnownPart<Position>,
-    dividends: (Position) -> BigDecimal?
-): BigDecimal? {
-    val known =
-        all.parts
-            .mapNotNull(dividends)
-            .takeIf { it.isNotEmpty() }
-            ?.sumKnown()
-    val isCashAlone = investments.isEmpty && cash.parts.all { dividends(it)?.signum() == 0 }
-    return when {
-        isCashAlone -> BigDecimal.ZERO
-        known?.signum() == 0 && investments.parts.all { dividends(it) == null } -> null
-        else -> known
-    }
+private fun Position.keepChangePercent() =
+    moneyValues.values.forEach { it.changeOnDayPercent = it.priceData.changePercent.takeUnless { isChangeLeftOut } }
+
+/** What these come to in [view], which is in [currency]. */
+private fun Positions.total(
+    view: Position.In,
+    currency: Currency
+): Totals {
+    positions.values.forEach { it.getMoneyValues(view, currency) }
+    return positions.values.totalsIn(view, currency)
 }
 
 /**
@@ -150,6 +138,7 @@ class PositionValuationService(
         }
         positions.positions.values.forEach {
             it.forgetChangeWhenRestatedOn(asAtDate)
+            it.keepChangePercent()
             it.isDealtOnDay = it.deals.any { deal -> deal.date == asAtDate }
             // Nothing reads them once it is valued, and what is valued can be cached.
             it.deals.clear()
@@ -159,17 +148,16 @@ class PositionValuationService(
         // (e.g., closed positions where quantity = 0)
         calculateGainsForAllPositions(positions)
 
-        positions.setTotal(Position.In.BASE, total(positions, Position.In.BASE, positions.portfolio.base))
-        positions.setTotal(Position.In.PORTFOLIO, total(positions, Position.In.PORTFOLIO, positions.portfolio.currency))
-        // TRADE totals can mix trade currencies, so they carry no change on day.
-        positions.setTotal(
-            Position.In.TRADE,
-            total(positions, Position.In.TRADE, tradeCurrency).copy(gainOnDay = BigDecimal.ZERO)
-        )
+        positions.setTotal(Position.In.BASE, positions.total(Position.In.BASE, positions.portfolio.base))
+        positions.setTotal(Position.In.PORTFOLIO, positions.total(Position.In.PORTFOLIO, positions.portfolio.currency))
+        positions.setTotal(Position.In.TRADE, positions.total(Position.In.TRADE, tradeCurrency))
         weightsAndGains(positions)
         totalReturns(positions)
         classify(positions, classifications)
-        positions.groupReturnsFrom { pooledReturns.byGroup(positions) }
+        positions.totals.forEach { (view, total) ->
+            total.weight = positions.positions.values.weightIn(positions.viewOfTotals(view))
+        }
+        positions.groupsFrom(returns = { pooledReturns.byGroup(positions) }, totals = positions::totalsByGroup)
 
         logger.trace(
             "Completed valuation of {} positions.",
@@ -205,8 +193,7 @@ class PositionValuationService(
     private fun totalReturns(positions: Positions) {
         pooledReturns.total(positions)
         if (positions.isMixedCurrencies) {
-            val base = positions.totalsFor(Position.In.BASE)
-            positions.setTotal(Position.In.TRADE, base.copy(gainOnDay = BigDecimal.ZERO))
+            positions.setTotal(Position.In.TRADE, positions.totalsFor(Position.In.BASE).copy())
         }
     }
 
@@ -241,43 +228,6 @@ class PositionValuationService(
                 }
             }
         }
-    }
-
-    /** What [positions] come to in [view], which is in [currency]. */
-    private fun total(
-        positions: Positions,
-        view: Position.In,
-        currency: Currency
-    ): Totals {
-        positions.positions.values.forEach { it.getMoneyValues(view, currency) }
-        val holdings = positions.positions.values.filterNot { it.isBlankIn(view) }
-        val (cash, investments) =
-            holdings.partition { cashUtils.isCash(it.asset) }.let { (cash, others) ->
-                cash.knownIn(view) to others.knownIn(view)
-            }
-        val all = holdings.knownIn(view)
-        val measured = investments.withKnownCost(view)
-        val dividends = { holding: Position -> holding.getMoneyValues(view).dividends }
-        return Totals(
-            currency,
-            marketValue = all.total,
-            // What was paid in is known without what came back, which the gain needs too.
-            purchases =
-                investments.sumOfKnown { holding ->
-                    holding.getMoneyValues(view).takeIf(MoneyValues::isPaidInKnown)?.purchases
-                },
-            sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
-            cash = cash.total,
-            income = income(all, investments, cash, dividends),
-            gain = measured.sum { it.getMoneyValues(view).totalGain },
-            gainOnDay = positions.gainOnDay(view),
-            gainOnDayValue = positions.gainOnDayValue(view),
-            leftOut =
-                (
-                    all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut +
-                        holdings.filter { dividends(it) == null }.map { LeftOut.ofIncome(it.asset) }
-                ).merged()
-        )
     }
 
     private fun weightsAndGains(positions: Positions) {

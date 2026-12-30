@@ -25,7 +25,8 @@ class MoneyValuesTest {
             "weight",
             "irr", // A return is unknown until it is worked out
             "lifetimeIrr",
-            "roi"
+            "roi",
+            "changeOnDayPercent" // Not known without a price
         )
     }
 

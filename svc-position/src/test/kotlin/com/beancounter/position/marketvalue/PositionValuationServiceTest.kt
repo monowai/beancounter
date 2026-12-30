@@ -282,7 +282,7 @@ class PositionValuationServiceTest {
     }
 
     @Test
-    fun `should total the change on day in the base and portfolio views`() {
+    fun `should total the change on day in every view`() {
         whenever(tokenService.bearerToken).thenReturn("Token Value")
         val asset = TestHelpers.createTestAsset("DayMover", US.code)
         val assetInputs = setOf(TestHelpers.createTestAssetInput(US.code, asset.code))
@@ -299,12 +299,11 @@ class PositionValuationServiceTest {
         val result =
             service(PositionCalculationSupport()).value(positions, assetInputs)
 
-        listOf(Position.In.BASE, Position.In.PORTFOLIO).forEach { view ->
+        Position.In.entries.forEach { view ->
             val totals = result.totals.getValue(view)
             assertThat(totals.gainOnDay).isEqualByComparingTo("100")
             assertThat(totals.getGainOnDayPercent()).isEqualByComparingTo("11.11")
         }
-        assertThat(result.totals.getValue(Position.In.TRADE).gainOnDay).isEqualByComparingTo("0")
     }
 
     @Test

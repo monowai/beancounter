@@ -2,6 +2,7 @@ package com.beancounter.position.performance
 
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.FxPairResults
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.IsoCurrencyPair
@@ -143,8 +144,12 @@ class PricesOnDate internal constructor(
         pos: Position,
         currency: Currency
     ): BigDecimal? =
-        (unitPriceOf(pos) ?: lastKnown.close(pos.asset.id)) convertedAt
+        (unitPriceOf(pos) ?: lastKnownClose(pos.asset)) convertedAt
             rate(pos, currency) { rateOf(it) ?: lastKnown.rate(it) }
+
+    /** A PRIVATE asset has none left: [unitPrice] took any that it ever had. */
+    private fun lastKnownClose(asset: Asset): BigDecimal? =
+        if (asset.market.code == AssetTraits.PRIVATE_MARKET) null else lastKnown.close(asset.id)
 
     /**
      * Value of one unit of [pos] in [currency]: price * fx(trade -> currency).

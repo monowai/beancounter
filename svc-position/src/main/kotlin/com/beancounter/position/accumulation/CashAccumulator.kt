@@ -48,15 +48,9 @@ class CashAccumulator(
         // since the asset IS the cash. For other transactions, use cashCurrency.
         val effectiveCashCurrency = trn.settledIn
 
-        // Snapshot cost is only relevant when this CashAccumulator call IS
-        // the side that mutates the asset position — i.e. DEPOSIT /
-        // WITHDRAWAL / DEDUCTION where the asset itself is being acted on
-        // (cashPosition === position). For the cash-side leg of a BUY/SELL
-        // the cashPosition is a separate cash asset and CashCost's zeros
-        // are the right behaviour. Also requires the position's asset to
-        // be non-cash (POLICY/RE), captured by either CashUtils.isCash or
-        // a CASH market code (some test fixtures construct Assets without
-        // setting category, so isCash alone is not enough).
+        // An account that is not cash, such as a policy, keeps the cost of what was paid into it: it is then
+        // the position that is paid into or out of itself. In the cash leg of a trade it is the cash's, whose
+        // cost CashCost keeps. Some legacy assets are told to be cash by their market alone.
         val isCashSide = cashPosition !== position
         val isCashAsset = cashUtils.isCashOrOnCashMarket(cashPosition.asset)
         val needsSnapshot = !isCashSide && !isCashAsset

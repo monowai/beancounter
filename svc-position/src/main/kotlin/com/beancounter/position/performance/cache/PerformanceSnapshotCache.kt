@@ -82,7 +82,7 @@ class PerformanceSnapshotCache(
         UUID
             .nameUUIDFromBytes(
                 listOf(
-                    omitted.leftOut.map { "${it.assetId}@${it.from}" },
+                    omitted.leftOut.map { "${it.assetId}@${it.from}/${it.to}/${it.next}" },
                     omitted.incomeApart.map { it.assetId },
                     omitted.transfers
                 ).joinToString(";") { it.sorted().joinToString(",") }.toByteArray()

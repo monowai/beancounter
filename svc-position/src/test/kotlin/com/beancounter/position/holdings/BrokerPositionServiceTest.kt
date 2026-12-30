@@ -1,20 +1,25 @@
 package com.beancounter.position.holdings
 
+import com.beancounter.client.FxService
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Market
+import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.NASDAQ
+import com.beancounter.position.Constants.Companion.NZD
+import com.beancounter.position.Constants.Companion.USD
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.SplitBehaviour
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.utils.TestHelpers
@@ -26,9 +31,11 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.math.BigDecimal
@@ -52,6 +59,9 @@ class BrokerPositionServiceTest {
     private lateinit var positionService: PositionService
 
     @Mock
+    private lateinit var fxService: FxService
+
+    @Mock
     private lateinit var positionValuationService: PositionValuationService
 
     private lateinit var brokerPositionService: BrokerPositionService
@@ -64,7 +74,8 @@ class BrokerPositionServiceTest {
                 trnService,
                 positionService,
                 positionValuationService,
-                PortfolioConsolidation(mock())
+                PortfolioConsolidation(mock()),
+                TradeDayRates(fxService, mock())
             )
         testPortfolio = TestHelpers.createTestPortfolio("test-portfolio")
     }
@@ -130,6 +141,36 @@ class BrokerPositionServiceTest {
         ).isEqualTo("AAPL")
         verify(positionService).build(eq(testPortfolio), any<PositionRequest>())
         verify(positionValuationService, never()).value(any(), any(), any())
+    }
+
+    @Test
+    fun `should take every portfolio in the currency that the broker's positions are in`() {
+        val asset = TestHelpers.createTestAsset("AAPL", "NASDAQ")
+        val day = LocalDate.of(2024, 3, 4)
+        val inUsd = Portfolio("us", currency = USD, base = USD)
+        val inNzd = Portfolio("nz", currency = NZD, base = NZD)
+        val trns =
+            listOf(inUsd to "1", inNzd to "1.60").map { (portfolio, rate) ->
+                createTransaction(asset, portfolio, day).copy(
+                    tradePortfolioRate = BigDecimal(rate),
+                    tradeBaseRate = BigDecimal(rate)
+                )
+            }
+        whenever(trnService.queryByBroker("broker-123", DateUtils.TODAY)).thenReturn(TrnResponse(trns))
+        whenever(positionService.build(any(), any<PositionRequest>()))
+            .thenReturn(PositionResponse(createPositionsWithAsset(asset)))
+
+        brokerPositionService.getPositions("broker-123", DateUtils.TODAY, false)
+
+        val asked = argumentCaptor<PositionRequest>()
+        verify(positionService, times(2)).build(eq(inUsd), asked.capture())
+        assertThat(asked.allValues.flatMap { it.trns })
+            .hasSize(2)
+            .allSatisfy {
+                assertThat(it.portfolio.currency).isEqualTo(USD)
+                assertThat(it.tradePortfolioRate).isEqualByComparingTo("1")
+                assertThat(it.tradeBaseRate).isEqualByComparingTo("1")
+            }
     }
 
     @Test

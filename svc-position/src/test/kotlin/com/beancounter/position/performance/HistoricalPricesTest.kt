@@ -64,6 +64,21 @@ class HistoricalPricesTest {
     }
 
     @Test
+    fun `should not know what growth measures when a PRIVATE asset only ever closed at zero`() {
+        val property = Asset(code = "HOUSE", id = "HOUSE-id", name = "House", market = Market("PRIVATE", USD.code))
+        val prices =
+            HistoricalPrices(
+                pricesOf(MarketData(property, valuationDate.minusMonths(1), close = BigDecimal.ZERO)),
+                emptyMap(),
+                TwrBoundary.EVERYTHING
+            )
+        val held = Positions(portfolio).apply { add(position(property, averageCost = "20")) }
+
+        assertThat(prices.on(valuationDate).marketValue(held, USD)).isNull()
+        assertThat(prices.on(valuationDate).growthValue(held, USD)).isNull()
+    }
+
+    @Test
     fun `should put a PRIVATE asset's latest price on the share basis of a date before its split`() {
         val fund = Asset(code = "FUND", id = "FUND-id", name = "Fund", market = Market("PRIVATE", USD.code))
         val priced = valuationDate.plusMonths(2)

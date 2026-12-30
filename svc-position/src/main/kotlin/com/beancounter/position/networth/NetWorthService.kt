@@ -308,11 +308,11 @@ class NetWorthService(
         // the rows would not add up to the total.
         val value = part.total?.let(::money)
         val stored = portfolio.leftOut.orEmpty()
-        // Null until the portfolio's first valuation: no change to report. One that counts what is left out now
-        // is of another whole.
+        // Before the first valuation there is no change to report; without one after it, it is not known. One that
+        // counts what is left out now is of another whole.
         val isSameWhole = part.leftOut.all { now -> stored.any { it.reason.hidesValue && it.assetId == now.assetId } }
-        val gainOnDay =
-            ((portfolio.gainOnDay ?: BigDecimal.ZERO).takeIf { isSameWhole } convertedAt rate)?.let(::money)
+        val change = portfolio.gainOnDay ?: BigDecimal.ZERO.takeIf { portfolio.valuedAt == null }
+        val gainOnDay = (change.takeIf { isSameWhole } convertedAt rate)?.let(::money)
         val isWhole = !part.leftOut.leavesOutDebt()
         // The change was stored with the value it was measured on, unless that valuation is an older one.
         val gainOnDayValue =

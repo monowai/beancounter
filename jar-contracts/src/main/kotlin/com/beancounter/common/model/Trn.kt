@@ -18,6 +18,7 @@ import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -190,13 +191,21 @@ private fun Trn.stored(
 ): BigDecimal? = rate.takeIf { it.signum() != 0 } ?: BigDecimal.ONE.takeIf { into.code == tradeCurrency.code }
 
 /**
- * [rateFor] the cash leg of this trn, kept in [values]' currency. Cash that is already in it needs no
- * rate, whether the trade has one or not.
+ * The rate that takes the cash this trn moves into [values], kept for [pool]. Cash that is already in that
+ * currency needs none. An account that is paid in another currency than the trade's goes through both rates:
+ * its own to the trade's, and that one's. Null when one of them is not known.
  */
 fun Trn.cashRateFor(
     pool: Position.In,
     values: MoneyValues
-): BigDecimal? = rateFor(pool) ?: BigDecimal.ONE.takeIf { settledIn.code == values.currency.code }
+): BigDecimal? {
+    val moved = if (movesItsOwnAsset) tradeCurrency else settledIn
+    return when (moved.code) {
+        values.currency.code -> BigDecimal.ONE
+        tradeCurrency.code -> rateFor(pool)
+        else -> tradeCashRate.takeIf { it.signum() != 0 }?.let { rateFor(pool)?.divide(it, MathContext.DECIMAL64) }
+    }
+}
 
 /**
  * The rate that takes this trn's trade-currency amounts into [values], the holding's [pool], on the

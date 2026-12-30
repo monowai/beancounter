@@ -8,7 +8,7 @@ import java.math.BigDecimal
  * currency. Server-side owner of the derivation bc-view's useWealthSummary
  * used to do in the browser, so thin clients (mobile) never re-derive it.
  *
- * Reconciliation: [totalValue] = [holdingsValue] + [standaloneCompositeValue].
+ * Reconciliation: [totalValue] = [holdingsValue] + [standaloneCompositeValue], of those that are known.
  * [healthcareReserve] is an informational subset (CPF MA style statutory
  * balances) and is NOT added — a held composite parent already carries it.
  *
@@ -44,7 +44,7 @@ data class NetWorth(
      * them. Signed negative. Zero or less.
      */
     val flowsOutOnDay: BigDecimal? = BigDecimal.ZERO,
-    /** [flowsInOnDay] + [flowsOutOnDay]: the day's net external cash flow. */
+    /** [flowsInOnDay] + [flowsOutOnDay]: the day's net external cash flow. Null when either is. */
     val flowsOnDay: BigDecimal? = BigDecimal.ZERO,
     /**
      * Rolling 7-day move of the current holdings: each priced holding's value now against its

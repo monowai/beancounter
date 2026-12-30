@@ -5,6 +5,7 @@ import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.contracts.PositionResponse
 import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.valuation.PortfolioConsolidation
 import org.slf4j.LoggerFactory
@@ -24,7 +25,8 @@ class BrokerPositionService(
     private val trnService: TrnService,
     private val positionService: PositionService,
     private val positionValuationService: PositionValuationService,
-    private val portfolioConsolidation: PortfolioConsolidation
+    private val portfolioConsolidation: PortfolioConsolidation,
+    private val tradeDayRates: TradeDayRates
 ) {
     private val log = LoggerFactory.getLogger(BrokerPositionService::class.java)
 
@@ -59,9 +61,13 @@ class BrokerPositionService(
         // The first transaction's portfolio gives the currencies.
         val context = trns.minBy { it.tradeDate }.portfolio
         // Each portfolio on its own: they all record the same split, and it scales their own units only.
+        // All in the same currencies, as what they come to is added up.
         val perPortfolio =
             trns.groupBy { it.portfolio.id }.values.map { own ->
-                own.first().portfolio to positionService.build(context, PositionRequest(context.id, own)).data
+                val portfolio = own.first().portfolio
+                val view = portfolio.copy(currency = context.currency, base = context.base)
+                val inContext = tradeDayRates.restate(own, view)
+                portfolio to positionService.build(context, PositionRequest(context.id, inContext)).data
             }
         val positions = portfolioConsolidation.consolidate(context, perPortfolio)
 

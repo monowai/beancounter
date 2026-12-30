@@ -135,6 +135,32 @@ class FxBuyBehaviourTest {
     }
 
     @Test
+    fun `should take cash paid in another currency than the trade's from its own currency`() {
+        // 2,500 USD for 3,750 NZD, in a portfolio kept in NZD that reports in SGD.
+        val trn =
+            Trn(
+                trnType = TrnType.FX_BUY,
+                asset = usdCashBalance,
+                quantity = BigDecimal("2500"),
+                cashAsset = nzdCashBalance,
+                cashCurrency = NZD,
+                tradeCashRate = BigDecimal("1.5"),
+                cashAmount = BigDecimal("-3750"),
+                tradeBaseRate = BigDecimal("1.2"),
+                tradePortfolioRate = BigDecimal("1.5"),
+                portfolio = Portfolio(id = "nzd", currency = NZD, base = SGD)
+            )
+        val positions = Positions(trn.portfolio)
+
+        accumulator.accumulate(trn, positions)
+
+        val paid = positions.positions.getValue(toKey(nzdCashBalance)).moneyValues
+        assertThat(paid[Position.In.TRADE]).hasAmount("sales", BigDecimal("-3750"))
+        assertThat(paid[Position.In.PORTFOLIO]).hasAmount("sales", BigDecimal("-3750"))
+        assertThat(paid[Position.In.BASE]).hasAmount("sales", BigDecimal("-3000"))
+    }
+
+    @Test
     fun `should not track cost basis for simple deposits`() {
         // Test simple deposit: no cost calculation needed
         val trn =

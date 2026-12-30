@@ -41,7 +41,7 @@ class KnownPartTest {
     @Test
     fun `should give of several reasons for an asset the one that leaves out the most`() {
         val reasons = { given: List<LeftOut.Reason> ->
-            given.map { leftOut("ACME").copy(reason = it) }.merged().map { it.reason }
+            given.map { leftOut("ACME").copy(reason = it, figures = it.figures) }.merged().map { it.reason }
         }
 
         with(LeftOut.Reason.NO_CHANGE) {
@@ -50,6 +50,25 @@ class KnownPartTest {
         }
         assertThat(reasons(listOf(LeftOut.Reason.NOT_MEASURED, LeftOut.Reason.NO_COST)))
             .containsExactly(LeftOut.Reason.NO_COST)
+    }
+
+    @Test
+    fun `should say every figure that an asset is left out of, for whichever reason`() {
+        val named = leftOut("ACME")
+        val withoutCost = named.copy(reason = LeftOut.Reason.NO_COST, figures = setOf(LeftOut.Figure.GAIN))
+        val withoutChange = named.copy(reason = LeftOut.Reason.NO_CHANGE, figures = setOf(LeftOut.Figure.CHANGE))
+
+        assertThat(listOf(withoutChange, withoutCost).merged())
+            .containsExactly(withoutCost.copy(figures = setOf(LeftOut.Figure.GAIN, LeftOut.Figure.CHANGE)))
+        assertThat(listOf(withoutCost, named).merged()).containsExactly(named)
+    }
+
+    @Test
+    fun `should read an entry that was stored without its figures as its reason has them`() {
+        val stored = """{"assetId":"A","code":"A","name":null,"reason":"NO_COST","debt":false}"""
+
+        assertThat(BcJson.objectMapper.readValue(stored, LeftOut::class.java).figures)
+            .containsExactly(LeftOut.Figure.GAIN)
     }
 
     @Test
@@ -86,6 +105,8 @@ class KnownPartTest {
         val json = BcJson.objectMapper.valueToTree<tools.jackson.databind.JsonNode>(total)["leftOut"].toString()
 
         assertThat(json)
-            .isEqualTo("""[{"assetId":"a1","code":"ACME","name":"Acme","reason":"NO_RATE","debt":false}]""")
+            .isEqualTo(
+                """[{"assetId":"a1","code":"ACME","name":"Acme","reason":"NO_RATE","debt":false,"figures":["VALUE","GAIN","CHANGE"]}]"""
+            )
     }
 }

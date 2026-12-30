@@ -246,6 +246,7 @@ class PerformanceFxRateTest {
         // Of all the time it was held: the fund's old dividend is in it.
         val alone = performanceService.calculate(portfolio, 12).data
         assertThat(alone.incomeLeftOut.map { it.code }).containsExactly("FUND")
+        assertThat(alone.incomeLeftOut.single().figures).containsExactly(LeftOut.Figure.INCOME)
         assertThat(alone.leftOut).isEmpty()
         assertThat(alone.series.last().cumulativeDividends).isEqualByComparingTo("3")
         assertThat(alone.series.last().cumulativeIncome).isEqualByComparingTo("5")

@@ -180,7 +180,8 @@ class NetWorthServiceTest {
 
         val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
 
-        val named = LeftOut.of(restated.asset, LeftOut.Reason.NO_COST)
+        val named = LeftOut.ofChange(restated)
+        assertThat(named.figures).containsExactly(LeftOut.Figure.CHANGE)
         assertThat(result.totalValue).isEqualByComparingTo("37000")
         assertThat(result.gainOnDay).isNull()
         assertThat(result.leftOut).containsExactly(named)
@@ -1011,7 +1012,12 @@ class NetWorthServiceTest {
         // It has a price again, and is in the value; the change was stored without it.
         assertThat(row.value).isEqualByComparingTo("51200")
         assertThat(row.gainOnDay).isEqualByComparingTo("320")
-        assertThat(row.leftOut).containsExactly(named.copy(reason = LeftOut.Reason.NO_COST))
+        assertThat(row.leftOut).containsExactly(
+            named.copy(
+                reason = LeftOut.Reason.NO_COST,
+                figures = setOf(LeftOut.Figure.GAIN, LeftOut.Figure.CHANGE)
+            )
+        )
     }
 
     @Test

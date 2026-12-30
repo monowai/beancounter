@@ -104,9 +104,11 @@ internal class FxRateCalculatorTest {
     fun `should have no rate for a currency stored at zero, and keep the others`() {
         val sgd = Currency("SGD")
         val stored =
-            mapOf(USD to "1", NZD to "1.5", sgd to "0").entries.associate { (currency, rate) ->
-                currency.code to FxRate(USD, currency, BigDecimal(rate))
-            }
+            mapOf(
+                USD.code to FxRate(USD, USD, BigDecimal.ONE),
+                NZD.code to FxRate(USD, NZD, BigDecimal("1.5")),
+                sgd.code to FxRate(USD, sgd, BigDecimal.ZERO)
+            )
         val known = IsoCurrencyPair(NZD.code, USD.code)
         val unknown = listOf(IsoCurrencyPair(sgd.code, NZD.code), IsoCurrencyPair(USD.code, sgd.code))
 

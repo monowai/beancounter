@@ -358,6 +358,72 @@ class MoneyOfItsDayTest {
     }
 
     @Test
+    fun `should not go on with a rest that no money ever came in for when a holding drops out`() {
+        val pension = house.copy(includeInPerformance = true, category = AssetCategory.POLICY)
+        val dealt = later.plusMonths(1)
+        closes = { asset, day ->
+            when {
+                asset.id == pension.id -> "1"
+                day < later.minusDays(1) -> "99"
+                day < later -> "101"
+                day <= dealt -> "102"
+                else -> "110"
+            }
+        }
+        val bought = trn(TrnType.BUY, share, "100", "10000").copy(tradeCurrency = NZD).paidFrom(kiwis, "10010")
+        val stated = { amount: String, day: LocalDate ->
+            trn(TrnType.BALANCE, pension, amount, amount, day).copy(tradeCurrency = NZD)
+        }
+        rates = { pair, _ -> if (pair.startsWith("USD")) "1" else "0.60" }
+        val opening = listOf(bought, stated("500000", opened))
+        val paidIn = { day: LocalDate -> inNzd(TrnType.DEPOSIT, "10010", day) }
+
+        val moreAtNoCost = stated("20000", later).copy(trnType = TrnType.ADD, tradeAmount = BigDecimal.ZERO)
+        listOf(stated("520000", later), stated("0", later), moreAtNoCost).forEach { restated ->
+            chartsOf(opening + restated).forEach { days ->
+                assertThat(days.filterKeys { it >= opened && it < later }.values).isNotEmpty.doesNotContainNull()
+                assertThat(days.filterKeys { it >= later }.values).isNotEmpty.containsOnlyNulls()
+            }
+            chartsOf(opening + restated + paidIn(opened)).forEach { days ->
+                assertThat(days.getValue(later)?.toDouble()).isCloseTo(1010.30, within(0.01))
+                assertThat(days.getValue(today)?.toDouble()).isCloseTo(1089.54, within(0.01))
+            }
+            // Money that comes later takes it up from the last level, at the close of its day.
+            chartsOf(opening + restated + paidIn(dealt)).forEach { days ->
+                assertThat(days.filterKeys { it >= later && it < dealt }.values).isNotEmpty.containsOnlyNulls()
+                assertThat(days.getValue(dealt)?.toDouble()).isCloseTo(1000.40, within(0.01))
+                assertThat(days.getValue(today)?.toDouble()).isCloseTo(1078.86, within(0.01))
+            }
+        }
+        chartsOf(opening).forEach { assertThat(it.getValue(today)?.toDouble()).isCloseTo(1002.20, within(0.01)) }
+    }
+
+    @Test
+    fun `should start at the first close above nothing once money came in, whatever was owed or held before`() {
+        // Owed again while money comes in, and worth more than that from the 20th, which is no date of the chart.
+        val above = later.plusMonths(1).withDayOfMonth(20)
+        closes = { _, day ->
+            when {
+                day < later -> "99"
+                day < later.plusDays(5) -> "101"
+                day < above -> "98"
+                day < above.plusDays(5) -> "103"
+                else -> "110"
+            }
+        }
+        rates = { pair, _ -> if (pair.startsWith("USD")) "1" else "0.60" }
+        val trns =
+            listOf(
+                trn(TrnType.BUY, share, "100", "10000").copy(tradeCurrency = NZD).paidFrom(kiwis, "10010"),
+                trn(TrnType.DIVI, share, "0", "0.01", later),
+                inNzd(TrnType.DEPOSIT, "30", later.plusDays(6))
+            )
+
+        // Up from 320 to 1,020.
+        chartsOf(trns).forEach { assertThat(it.getValue(today)?.toDouble()).isCloseTo(3187.5, within(0.1)) }
+    }
+
+    @Test
     fun `should grow by nothing when all there is was taken back the same day`() {
         val taken = trn(TrnType.DEDUCTION, kiwis, "435.80", "435.80").copy(tradeCurrency = NZD)
         val back = taken.copy(quantity = BigDecimal("-435.80"), tradeAmount = BigDecimal("-435.80"))
@@ -604,6 +670,13 @@ class MoneyOfItsDayTest {
         cashAmount = BigDecimal(amount).negate(),
         tradeCashRate = BigDecimal("1.50")
     )
+
+    /** Growth by day, alone and together. */
+    private fun chartsOf(trns: List<Trn>): List<Map<LocalDate, BigDecimal?>> =
+        listOf(
+            alone(*trns.toTypedArray()).data.series.associate { it.date to it.growthOf1000 },
+            together(*trns.toTypedArray(), view = NZD).data.series.associate { it.date to it.growthOf1000 }
+        )
 
     private fun alone(vararg trns: Trn) = service(trns.toList()).calculate(portfolio, 12)
 

@@ -21,7 +21,7 @@ internal object DaysBetween {
         val starts = totals.starts() + totals.rises()
         val start = totals.indexOfFirst { it.measured != null }
         if (start < 0) return emptyList()
-        val staked = totals.indexOfFirst { (it.value?.signum() ?: 0) > 0 }
+        val staked = totals.indexOfFirst { it.isPaidInto && (it.value?.signum() ?: 0) > 0 }
         val isLost = { day: Int -> totals[day].isNoStake && totals[day - 1].value?.signum() != 0 }
         val end = totals.indices.firstOrNull { staked in 0..<it && isLost(it) } ?: totals.size
         return (maxOf(start, 1) until end)
@@ -71,8 +71,11 @@ internal object DaysBetween {
         val date: LocalDate = onDay.first().valuationDate
         val owes = onDay.any { it.owes }
 
+        /** Whether money ever came in for what there is: without any it is no stake. */
+        val isPaidInto = onDay.any { it.isPaidInto }
+
         /** Whether money came in before this day, and none moved on it. */
-        val isPaidBefore = onDay.any { it.isPaidInto } && onDay.all { it.externalCashFlow?.signum() == 0 }
+        val isPaidBefore = isPaidInto && onDay.all { it.externalCashFlow?.signum() == 0 }
 
         val measured = onDay.map { it.measuredValue }.sumKnown()
 

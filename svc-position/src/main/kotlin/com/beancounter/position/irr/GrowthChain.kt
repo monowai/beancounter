@@ -54,7 +54,7 @@ internal fun List<GrowthRun<GrowthDay>>.linked(): List<BigDecimal?> {
     val chain = GrowthChain()
     return flatMapIndexed { index, run ->
         val before = run.from - 1
-        if (index > 0) chain.goOnWith(this[index - 1].days[before].growthValue, run.days[before].growthValue)
+        if (index > 0) chain.goOnWith(this[index - 1].days[before].growthValue, run.days[before])
         val end = getOrNull(index + 1)?.from ?: run.days.size
         run.days.subList(run.from, end).map(chain::next)
     }
@@ -118,19 +118,21 @@ internal class GrowthChain {
 
     /**
      * Growth is that of other holdings from the next day on. By the end of the last day those so far had come to
-     * [soFar], and the others to [others].
+     * [soFar], and the others to [others]. Where no money ever came in for those, growth waits for it: the money
+     * that came in for the holdings so far is no stake of theirs.
      */
     fun goOnWith(
         soFar: BigDecimal?,
-        others: BigDecimal?
+        others: GrowthDay
     ) {
         soFar?.let(::growTo)
-        lastKnown = others.takeUnless { isWaiting }
+        val value = others.growthValue
+        isPaid = others.isPaidInto
+        isWaiting = isWaiting || value?.signum() == -1 || (others.holdsUnits && !isPaid)
+        lastKnown = value.takeUnless { isWaiting }
         flowsSince = BigDecimal.ZERO
-        isWaiting = isWaiting || others?.signum() == -1
-        hasStake = !isWaiting && others?.signum() == 1
+        hasStake = !isWaiting && value?.signum() == 1
         hadStake = hadStake || hasStake
-        isPaid = false
     }
 
     private fun grow(

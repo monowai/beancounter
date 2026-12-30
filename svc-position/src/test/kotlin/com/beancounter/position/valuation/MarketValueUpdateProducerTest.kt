@@ -5,6 +5,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.beancounter.common.model.Asset
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
@@ -93,6 +94,41 @@ class MarketValueUpdateProducerTest {
             ArgumentMatchers.argThat<Message<Portfolio>> { message ->
                 message.payload == differentPortfolio
             }
+        )
+    }
+
+    @Test
+    fun `should name the holding without a price that a value leaves out, unless nothing else is known`() {
+        val positions = Positions(testPortfolio)
+        val leftOut = LeftOut.of(TestHelpers.createTestAsset("NO_PRICE", "US"), LeftOut.Reason.NO_PRICE)
+        val total = Totals(testPortfolio.base, marketValue = null, leftOut = listOf(leftOut))
+        positions.setTotal(Position.In.BASE, total)
+
+        marketValueUpdateProducer.publish(positions)
+        verify(streamBridge, never()).send(any(), any<Message<*>>())
+
+        positions.setTotal(Position.In.BASE, total.copy(marketValue = BigDecimal.TEN))
+        marketValueUpdateProducer.publish(positions)
+        verify(streamBridge).send(
+            eq("portfolioMarketValue-out-0"),
+            ArgumentMatchers.argThat<Message<Portfolio>> {
+                it.payload.marketValue.compareTo(BigDecimal.TEN) == 0 && it.payload.leftOut == listOf(leftOut)
+            }
+        )
+    }
+
+    @Test
+    fun `should send a value that counts a holding whose cost is not known`() {
+        val positions = Positions(testPortfolio)
+        val leftOut = LeftOut.of(TestHelpers.createTestAsset("NO_COST", "US"), LeftOut.Reason.NO_COST)
+        val total = Totals(testPortfolio.base, marketValue = BigDecimal.TEN, leftOut = listOf(leftOut))
+        positions.setTotal(Position.In.BASE, total)
+
+        marketValueUpdateProducer.publish(positions)
+
+        verify(streamBridge).send(
+            eq("portfolioMarketValue-out-0"),
+            ArgumentMatchers.argThat<Message<Portfolio>> { it.payload.marketValue.compareTo(BigDecimal.TEN) == 0 }
         )
     }
 

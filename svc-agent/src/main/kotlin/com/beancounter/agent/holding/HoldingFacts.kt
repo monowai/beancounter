@@ -16,7 +16,8 @@ import java.time.LocalDate
  * bucket, so the entry-versus-now comparison is in one currency, the asset's
  * [tradeCurrency]. [unrealisedGainRatio]
  * is svc-position's unrealised gain over its cost, both in the portfolio
- * currency; null when there is no cost to measure it against.
+ * currency; null when there is no cost to measure it against. It and [weight] are
+ * null when no price was found.
  */
 data class HoldingFacts(
     val portfolioCode: String,
@@ -26,8 +27,8 @@ data class HoldingFacts(
     val assetName: String,
     val market: String,
     val tradeCurrency: String,
-    val weight: BigDecimal,
-    val averageCost: BigDecimal,
+    val weight: BigDecimal?,
+    val averageCost: BigDecimal?,
     val currentPrice: BigDecimal?,
     val priceDate: LocalDate?,
     val unrealisedGainRatio: BigDecimal?,
@@ -40,11 +41,12 @@ data class HoldingFacts(
         private const val RATIO_SCALE = 6
         private val WHITESPACE = Regex("\\s+")
 
-        /** [gain] over [cost], or null when there is no cost to measure it against. */
+        /** [gain] over [cost], or null when there is no cost to measure it against. It and [weight] are
+         * null when no price was found. */
         fun ratio(
-            gain: BigDecimal,
-            cost: BigDecimal
-        ): BigDecimal? = if (cost.signum() > 0) gain.divide(cost, RATIO_SCALE, RoundingMode.HALF_UP) else null
+            gain: BigDecimal?,
+            cost: BigDecimal?
+        ): BigDecimal? = cost?.takeIf { it.signum() > 0 }?.let { gain?.divide(it, RATIO_SCALE, RoundingMode.HALF_UP) }
     }
 
     /**
@@ -55,8 +57,8 @@ data class HoldingFacts(
         buildList {
             add("- Portfolio: $portfolioCode (${plain(portfolioName)}), portfolio currency $portfolioCurrency")
             add("- Asset: $assetCode (${plain(assetName)}) on $market, trade currency $tradeCurrency")
-            add("- Weight in portfolio: ${percent(weight)} (measured in $portfolioCurrency)")
-            add("- Average cost: ${price(averageCost)} $tradeCurrency per unit")
+            weight?.let { add("- Weight in portfolio: ${percent(it)} (measured in $portfolioCurrency)") }
+            averageCost?.let { add("- Average cost: ${price(it)} $tradeCurrency per unit") }
             currentPrice?.let {
                 add("- Current price: ${price(it)} $tradeCurrency${priceDate?.let { d -> " ($d)" }.orEmpty()}")
             }

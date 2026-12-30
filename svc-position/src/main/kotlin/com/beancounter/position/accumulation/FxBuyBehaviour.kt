@@ -6,6 +6,7 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.cashRateFor
 import com.beancounter.common.model.rateFor
 import com.beancounter.position.marketvalue.CashCost
 import org.springframework.stereotype.Service
@@ -29,40 +30,14 @@ class FxBuyBehaviour(
         position: Position
     ): Position {
         position.quantityValues.buy(trn.quantity)
-        cashCost.value(
-            currencyResolver.getMoneyValues(
-                Position.In.TRADE,
-                trn.tradeCurrency,
-                trn.portfolio,
-                position
-            ),
-            position,
-            trn.quantity,
-            BigDecimal.ZERO
-        )
-        cashCost.value(
-            currencyResolver.getMoneyValues(
-                Position.In.BASE,
-                trn.tradeCurrency,
-                trn.portfolio,
-                position
-            ),
-            position,
-            trn.quantity,
-            trn.tradeBaseRate
-        )
-        cashCost.value(
-            currencyResolver.getMoneyValues(
-                Position.In.PORTFOLIO,
-                trn.tradeCurrency,
-                trn.portfolio,
-                position
-            ),
-            position,
-            trn.quantity,
-            trn.tradePortfolioRate
-        )
-
+        Position.In.entries.forEach { pool ->
+            cashCost.value(
+                currencyResolver.getMoneyValues(pool, trn.tradeCurrency, trn.portfolio, position),
+                position,
+                trn.quantity,
+                trn.rateFor(pool)
+            )
+        }
         val cashAsset = trn.cashAsset
         if (cashAsset != null) {
             handleCash(
@@ -90,17 +65,8 @@ class FxBuyBehaviour(
 
         // Enable cost tracking for FX cash position
         Position.In.entries.forEach { pool ->
-            cashCost.value(
-                currencyResolver.getMoneyValues(
-                    pool,
-                    cashCurrency,
-                    trn.portfolio,
-                    counterPosition
-                ),
-                counterPosition,
-                paid,
-                trn.rateFor(pool)
-            )
+            val values = currencyResolver.getMoneyValues(pool, cashCurrency, trn.portfolio, counterPosition)
+            cashCost.value(values, counterPosition, paid, trn.cashRateFor(pool, values))
         }
     }
 }

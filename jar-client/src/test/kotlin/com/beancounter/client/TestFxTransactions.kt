@@ -10,6 +10,7 @@ import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.Portfolio
 import com.beancounter.common.utils.DateUtils
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -102,6 +103,28 @@ class TestFxTransactions {
                 tradeDate = tomorrow
             )
         assertThat(fxTransactions.needsRates(trnInput)).isFalse()
+    }
+
+    @Test
+    fun `should leave unset only the rates a trade of a later date needs`() {
+        val fxService = Mockito.mock(FxService::class.java)
+        val fxTransactions = FxTransactions(fxService)
+        // Recorded by someone whose date is ahead of this clock.
+        val trnInput =
+            TrnInput(
+                CallerRef(),
+                "ABC",
+                tradeCurrency = "USD",
+                cashCurrency = "USD",
+                tradeDate = DateUtils().date.plusDays(1)
+            )
+
+        fxTransactions.setRates(Portfolio("P", currency = Currency("NZD"), base = Currency("USD")), trnInput)
+
+        assertThat(trnInput.tradeBaseRate).isEqualByComparingTo("1")
+        assertThat(trnInput.tradeCashRate).isEqualByComparingTo("1")
+        assertThat(trnInput.tradePortfolioRate).isEqualByComparingTo("0")
+        Mockito.verifyNoInteractions(fxService)
     }
 
     @Test

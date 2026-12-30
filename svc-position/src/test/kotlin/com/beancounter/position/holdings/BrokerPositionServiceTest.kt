@@ -12,8 +12,14 @@ import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.NASDAQ
+import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.BuyBehaviour
+import com.beancounter.position.accumulation.SplitBehaviour
+import com.beancounter.position.accumulation.TradeDayRates
+import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.utils.TestHelpers
+import com.beancounter.position.valuation.PortfolioConsolidation
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -22,6 +28,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -57,7 +64,9 @@ class BrokerPositionServiceTest {
             BrokerPositionService(
                 trnService,
                 positionService,
-                positionValuationService
+                positionValuationService,
+                PortfolioConsolidation(mock()),
+                TradeDayRates(mock(), mock())
             )
         testPortfolio = TestHelpers.createTestPortfolio("test-portfolio")
     }
@@ -276,6 +285,37 @@ class BrokerPositionServiceTest {
 
         // Then - verify positionService was called (transactions are sorted internally)
         verify(positionService).build(eq(testPortfolio), any<PositionRequest>())
+    }
+
+    @Test
+    fun `should apply a split each portfolio records to that portfolio's units alone`() {
+        val asset = TestHelpers.createTestAsset("AAPL", "NASDAQ")
+        val day = LocalDate.of(2024, 1, 15)
+        val trns =
+            listOf(testPortfolio, TestHelpers.createTestPortfolio("other")).flatMap { portfolio ->
+                val bought = createTransaction(asset, portfolio, day)
+                listOf(
+                    bought,
+                    bought.copy(trnType = TrnType.SPLIT, quantity = BigDecimal("2"), tradeDate = day.plusDays(1))
+                )
+            }
+        whenever(trnService.queryByBroker("broker-123", DateUtils.TODAY)).thenReturn(TrnResponse(trns))
+        val accumulator = Accumulator(TrnBehaviourFactory(listOf(BuyBehaviour(), SplitBehaviour())))
+        whenever(positionService.build(any(), any())).thenAnswer { call ->
+            val positions = Positions(call.getArgument(0))
+            call.getArgument<PositionRequest>(1).trns.sortedWith(TrnType.inTradeOrder).forEach {
+                accumulator.accumulate(it, positions)
+            }
+            PositionResponse(positions)
+        }
+
+        val position =
+            brokerPositionService
+                .getPositions("broker-123", value = false)
+                .data.positions.values
+                .single()
+
+        assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("400")
     }
 
     private fun createTransaction(

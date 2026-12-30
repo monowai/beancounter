@@ -80,8 +80,8 @@ class MarketDataService(
 
     @Transactional(readOnly = true)
     fun getAssetPrices(priceRequest: PriceRequest): PriceResponse {
-        val withResolvedAssets = assetService.resolveAssets(priceRequest)
-        return getPriceResponse(withResolvedAssets)
+        val prices = getPriceResponse(assetService.resolveAssets(priceRequest)).data
+        return PriceResponse(priceHistoryReader.afterSplits(prices, priceRequest.splits))
     }
 
     /**
@@ -103,7 +103,8 @@ class MarketDataService(
                 assetService.resolveAsset(priceAsset)
             }
         val dates = bulkPriceRequest.dates.map { dateUtils.getFormattedDate(it) }
-        return priceHistoryReader.getBulkMarketData(resolvedAssets, dates, bulkPriceRequest.splits)
+        val prices = priceHistoryReader.getBulkMarketData(resolvedAssets, dates, bulkPriceRequest.splits)
+        return if (bulkPriceRequest.closesOnly) prices.toClosesOnly() else prices
     }
 
     /**

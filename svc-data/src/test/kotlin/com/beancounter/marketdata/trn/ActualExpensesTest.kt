@@ -94,8 +94,7 @@ class ActualExpensesTest {
             PrivateAssetConfigRequest(
                 monthlyManagementFee = BigDecimal("150"),
                 monthlyBodyCorporateFee = BigDecimal("200"),
-                annualInsurance = BigDecimal("900"),
-                autoGenerateTransactions = true
+                annualInsurance = BigDecimal("900")
             )
         )
         val portfolio = helper.portfolio(PortfolioInput(code = "EXPENSES", base = "USD", currency = "USD"))

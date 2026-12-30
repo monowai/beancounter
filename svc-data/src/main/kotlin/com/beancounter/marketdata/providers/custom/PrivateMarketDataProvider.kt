@@ -2,15 +2,20 @@ package com.beancounter.marketdata.providers.custom
 
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
+import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.price.MarketDataRepo
+import com.beancounter.marketdata.price.history.SplitAdjuster
 import com.beancounter.marketdata.providers.MarketDataPriceProvider
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.LocalDate
 
 /**
@@ -25,46 +30,28 @@ class PrivateMarketDataProvider(
     val marketDataRepo: MarketDataRepo,
     val dateUtils: DateUtils
 ) : MarketDataPriceProvider {
-    // ACCOUNT and POLICY (retirement fund) assets are treated like cash - always price = 1
-    private fun isCashLike(asset: Asset): Boolean =
-        asset.assetCategory.id == AssetCategory.ACCOUNT || asset.assetCategory.id == AssetCategory.POLICY
+    private val cashUtils = CashUtils()
 
+    // Accounts and POLICY (retirement fund) assets are treated like cash - always price = 1
+    private fun isCashLike(asset: Asset): Boolean =
+        cashUtils.isCash(asset) || asset.assetCategory.id == AssetCategory.POLICY
+
+    /** What was last said a unit is worth, in units of after [splits]: the price given is dated today. */
+    private fun MarketData.closeAfter(splits: List<SplitEvent>): BigDecimal =
+        close.divide(
+            SplitAdjuster.factorAfter(splits.associate { it.date to it.factor }, priceDate),
+            MathContext.DECIMAL64
+        )
+
+    /** Null when nobody has said what [asset] is worth: a price of zero would say it is worth nothing. */
     private fun resolvePrice(
         asset: Asset,
-        closest: MarketData?,
+        closest: BigDecimal?,
         defaultPrice: BigDecimal
-    ): MarketData {
-        if (isCashLike(asset)) {
-            return MarketData(
-                asset,
-                priceDate,
-                close = BigDecimal.ONE
-            )
-        }
-
-        return if (closest != null) {
-            getMarketData(
-                asset,
-                closest
-            )
-        } else {
-            MarketData(
-                asset,
-                priceDate,
-                close = defaultPrice
-            )
-        }
+    ): MarketData? {
+        val close = if (isCashLike(asset)) BigDecimal.ONE else closest ?: defaultPrice
+        return close.takeIf { it.signum() > 0 }?.let { MarketData(asset, priceDate, close = it) }
     }
-
-    fun getMarketData(
-        asset: Asset,
-        from: MarketData
-    ): MarketData =
-        MarketData(
-            asset,
-            close = from.close,
-            priceDate = priceDate
-        )
 
     /**
      * DATA-6G: this provider runs on every `POST /api/prices` call that includes a
@@ -88,8 +75,9 @@ class PrivateMarketDataProvider(
                     .associateBy { it.asset.id }
             }
 
-        return assets.map { asset ->
-            resolvePrice(asset, closestByAssetId[asset.id], priceRequest.closePrice)
+        return assets.mapNotNull { asset ->
+            val splits = priceRequest.splits[asset.id].orEmpty()
+            resolvePrice(asset, closestByAssetId[asset.id]?.closeAfter(splits), priceRequest.closePrice)
         }
     }
 
@@ -117,6 +105,6 @@ class PrivateMarketDataProvider(
     override fun isApiSupported(): Boolean = false
 
     companion object {
-        const val ID = "PRIVATE"
+        const val ID = AssetTraits.PRIVATE_MARKET
     }
 }

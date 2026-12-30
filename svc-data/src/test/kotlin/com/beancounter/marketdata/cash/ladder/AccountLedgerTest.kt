@@ -2,6 +2,7 @@ package com.beancounter.marketdata.cash.ladder
 
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.AssetUtils.Companion.getTestAsset
@@ -17,7 +18,7 @@ import java.time.LocalDate
 
 /** What each entry did to an account and what it then held, as svc-position accumulates it. */
 class AccountLedgerTest {
-    private val bank = getTestAsset(NYSE, "BANK")
+    private val bank = getTestAsset(Market("CASH"), "BANK")
     private val other = getTestAsset(NYSE, "OTHER")
     private val today = LocalDate.of(2026, 3, 20)
 
@@ -70,6 +71,18 @@ class AccountLedgerTest {
         assertThat(CashMovement.of(bank.id, trn(type, quantity, cashAmount))).isEqualByComparingTo(moved)
     }
 
+    @ParameterizedTest
+    @CsvSource("INCOME, -40", "DIVI, -40", "EXPENSE, 40", "DEDUCTION, 40")
+    fun `should move the account the other way for a reversal`(
+        type: TrnType,
+        moved: String
+    ) {
+        listOf("40", "-40").forEach {
+            assertThat(CashMovement.of(bank.id, trn(type, quantity = it, cashAmount = it, tradeAmount = "-40")))
+                .isEqualByComparingTo(moved)
+        }
+    }
+
     @Test
     fun `should count income in the account's currency not the trade's`() {
         val income = trn(TrnType.INCOME, "1", cashAmount = "67.50", tradeAmount = "50")
@@ -82,6 +95,13 @@ class AccountLedgerTest {
         assertThat(CashMovement.of(bank.id, trn(TrnType.FX_BUY, "200", "-260"))).isEqualByComparingTo("200")
         assertThat(CashMovement.of(bank.id, trn(TrnType.FX_BUY, "50", "-70", asset = other)))
             .isEqualByComparingTo("-70")
+    }
+
+    @Test
+    fun `should take the cash amount of a deduction on a holding the account pays for`() {
+        val fee = trn(TrnType.DEDUCTION, "600", cashAmount = "-5.72", tradeAmount = "600", asset = other)
+
+        assertThat(CashMovement.of(bank.id, fee)).isEqualByComparingTo("-5.72")
     }
 
     @Test
@@ -100,6 +120,12 @@ class AccountLedgerTest {
                 trn(TrnType.DEPOSIT, "1000")
             )
         ).containsExactly("-40 460", "190 500", "10 310", "-700 300", "1000 1000")
+    }
+
+    @Test
+    fun `should take the units of a balance that states no amount`() {
+        assertThat(ledger(trn(TrnType.BALANCE, quantity = "500"), trn(TrnType.DEPOSIT, "10")))
+            .containsExactly("490 500", "10 10")
     }
 
     @ParameterizedTest

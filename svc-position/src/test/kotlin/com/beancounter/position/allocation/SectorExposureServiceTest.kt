@@ -17,6 +17,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.whenever
@@ -242,6 +244,63 @@ class SectorExposureServiceTest {
         assertThat(result.exposures.first().marketValue).isEqualByComparingTo(BigDecimal("2000.00"))
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["Property", "Retirement Fund", "Mutual Fund", "Other"])
+    fun `should show what has no sector as unclassified`(category: String) {
+        val positions = createPositionsWithAsset(createAssetWithCategory("HELD", category), BigDecimal("2000.00"))
+
+        val exposure = sectorExposureService.calculateSectorExposure(positions).exposures.single()
+
+        assertThat(exposure.sector).isEqualTo(ClassificationItem.UNCLASSIFIED)
+        assertThat(exposure.marketValue).isEqualByComparingTo("2000")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Property", "Retirement Fund", "Mutual Fund", "Other"])
+    fun `should count what is not a share in its stated sector`(category: String) {
+        val asset = createAssetWithCategory("HELD", category)
+        whenever(marketDataClient.getClassifications(asset.id))
+            .thenReturn(listOf(createAssetClassification(asset, ClassificationLevel.SECTOR, "Real Estate")))
+
+        val exposure =
+            sectorExposureService
+                .calculateSectorExposure(createPositionsWithAsset(asset, BigDecimal("2000.00")))
+                .exposures
+                .single()
+
+        assertThat(exposure.sector).isEqualTo("Real Estate")
+        assertThat(exposure.marketValue).isEqualByComparingTo("2000")
+    }
+
+    @Test
+    fun `should scale the weights of an ETF that come to more than all of it`() {
+        val etf = createAssetWithCategory("OVER", AssetCategory.REPORT_ETF)
+        whenever(marketDataClient.getExposures(etf.id)).thenReturn(
+            listOf(
+                createAssetExposure(etf, "Energy", BigDecimal("75.00")),
+                createAssetExposure(etf, "Materials", BigDecimal("50.00"))
+            )
+        )
+
+        val result = sectorExposureService.calculateSectorExposure(createPositionsWithAsset(etf, BigDecimal("1000")))
+
+        assertThat(result.exposures.associate { it.sector to it.marketValue?.toInt() })
+            .containsExactlyInAnyOrderEntriesOf(mapOf("Energy" to 600, "Materials" to 400))
+        assertThat(result.exposures.sumOf { it.percentage ?: BigDecimal.ZERO }).isEqualByComparingTo("100")
+    }
+
+    @Test
+    fun `should show the part of an ETF that its weights leave out as unclassified`() {
+        val etf = createAssetWithCategory("VTI", AssetCategory.REPORT_ETF)
+        whenever(marketDataClient.getExposures(etf.id))
+            .thenReturn(listOf(createAssetExposure(etf, "Energy", BigDecimal("80.00"))))
+
+        val result = sectorExposureService.calculateSectorExposure(createPositionsWithAsset(etf, BigDecimal("1000")))
+
+        assertThat(result.exposures.associate { it.sector to it.marketValue?.toInt() })
+            .containsExactlyInAnyOrderEntriesOf(mapOf("Energy" to 800, ClassificationItem.UNCLASSIFIED to 200))
+    }
+
     @Test
     fun `mixed portfolio aggregates by sector correctly`() {
         // Given - a portfolio with ETF, Equity, and Cash
@@ -339,7 +398,7 @@ class SectorExposureServiceTest {
     }
 
     @Test
-    fun `positions with zero or negative market value are skipped`() {
+    fun `should leave out what is worth nothing, and take what is owed off the rest`() {
         // Given - positions with various market values
         val positions = Positions(portfolio)
 
@@ -351,20 +410,21 @@ class SectorExposureServiceTest {
         val zeroAsset = createAssetWithCategory("ZERO", AssetCategory.REPORT_CASH)
         addPositionToPositions(positions, zeroAsset, BigDecimal.ZERO)
 
-        // Position with negative value (shouldn't happen normally, but defensive)
+        // An overdrawn account
         val negativeAsset = createAssetWithCategory("NEG", AssetCategory.REPORT_CASH)
         addPositionToPositions(positions, negativeAsset, BigDecimal("-100.00"))
 
         val totals = Totals(portfolio.currency)
-        totals.marketValue = BigDecimal("5000.00")
+        totals.marketValue = BigDecimal("4900.00")
         positions.setTotal(Position.In.PORTFOLIO, totals)
 
         // When
         val result = sectorExposureService.calculateSectorExposure(positions)
 
-        // Then - only positive value position contributes
+        // Then
         assertThat(result.exposures).hasSize(1)
-        assertThat(result.exposures.first().marketValue).isEqualByComparingTo(BigDecimal("5000.00"))
+        assertThat(result.exposures.first().marketValue).isEqualByComparingTo(BigDecimal("4900.00"))
+        assertThat(result.exposures.first().percentage).isEqualByComparingTo(BigDecimal("100.00"))
     }
 
     @Test

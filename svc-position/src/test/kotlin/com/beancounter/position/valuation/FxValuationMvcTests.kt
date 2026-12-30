@@ -163,12 +163,12 @@ internal class FxValuationMvcTests {
                 .iterator()
                 .next()
         val moneyValues = position!!.moneyValues[totalKey]
-        assertThat(moneyValues!!.weight.compareTo(BigDecimal.ONE)).isEqualTo(0)
+        assertThat(moneyValues!!.weight).isEqualByComparingTo(BigDecimal.ONE)
         val moneyTotal = jsonPositions.totals[totalKey]
         assertThat(moneyTotal)
             .hasAmount(
                 "marketValue",
-                moneyValues.marketValue
+                moneyValues.marketValue!!
             )
     }
 

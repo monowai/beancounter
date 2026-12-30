@@ -6,6 +6,7 @@ import com.beancounter.client.services.PriceService
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.accumulation.Accumulator
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.performance.cache.NoOpPerformanceCacheService
@@ -28,9 +29,18 @@ internal fun performanceService(
 ): PerformanceService {
     val boundary = TwrBoundary()
     return PerformanceService(
-        inputs = PerformanceInputs(trnService, priceService, fxRateService, tokenService, boundary),
-        replayer = SnapshotReplayer(accumulator, boundary),
-        snapshotCache = PerformanceSnapshotCache(cacheService),
+        valuer =
+            ChartValuer(
+                PerformanceInputs(
+                    trnService,
+                    priceService,
+                    TradeDayRates(fxRateService, tokenService),
+                    tokenService,
+                    boundary
+                ),
+                SnapshotReplayer(accumulator, boundary),
+                PerformanceSnapshotCache(cacheService)
+            ),
         twrCalculator = twrCalculator,
         aggregateComposer = AggregatePerformanceComposer(IrrCalculator(minHoldingDays = 365, dateUtils = dateUtils)),
         dateUtils = dateUtils

@@ -1,6 +1,7 @@
 package com.beancounter.common.model
 
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.ManyToOne
@@ -54,5 +55,16 @@ data class Portfolio(
     var cashPortfolioId: String? = null,
     // The owner's broker preselected for imports and new trades. Cleared when that broker is deleted.
     @Column(name = "default_broker_id")
-    var defaultBrokerId: String? = null
+    var defaultBrokerId: String? = null,
+    // What gainOnDay is the change of, in base currency: the market value without balances stated again that
+    // day. Null when it was not stored with the change.
+    @Column(
+        precision = 15,
+        scale = 4
+    )
+    val gainOnDayValue: BigDecimal? = null,
+    // The holdings that the figures of the last valuation leave out, and why. Null when it left out none.
+    @Convert(converter = LeftOutConverter::class)
+    @Column(name = "left_out", columnDefinition = "TEXT")
+    val leftOut: List<LeftOut>? = null
 )

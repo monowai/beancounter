@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.cash
 
+import com.beancounter.client.ingest.FxTransactions
 import com.beancounter.common.model.Trn
 import com.beancounter.marketdata.trn.TrnRepository
 import java.time.LocalDate
@@ -14,7 +15,8 @@ import java.time.LocalDate
  * portfolio as well: that one replaces the trade's cash, so it has to replace what was sent for it.
  */
 class CashLegDates(
-    private val trnRepository: TrnRepository
+    private val trnRepository: TrnRepository,
+    private val fxTransactions: FxTransactions
 ) {
     /** The days for [trade], which settles on [settleDate], between the portfolios [ownId] and [fundingId]. */
     fun of(
@@ -34,7 +36,8 @@ class CashLegDates(
     }
 
     /**
-     * Puts the legs already posted on the days they have now that [balance] is recorded. Only those
+     * Puts the legs already posted on the days they have now that [balance] is recorded, at the rates
+     * of those days: that is what an account the money is in is worth then. Only those
      * of trades it falls between the trade date and the settle date of can change.
      *
      * An older pair can have a half in another owner's portfolio. A balance never changes an entry
@@ -45,7 +48,7 @@ class CashLegDates(
             trnRepository.findTradesSettlingAcross(balance.portfolio.id, balance.asset.id, balance.tradeDate)
         val moved = trades.flatMap(::moved).filter { (leg, _) -> sameOwner(leg, balance) }
         val replaced = moved.map { (leg, _) -> leg.copy() }
-        val saved = moved.map { (leg, day) -> leg.apply { tradeDate = day } }
+        val saved = moved.map { (leg, day) -> leg.apply { tradeDate = day }.also(fxTransactions::renewRates) }
         if (saved.isNotEmpty()) trnRepository.saveAll(saved)
         return AutoSettleResult(transactions = saved, replaced = replaced)
     }

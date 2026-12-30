@@ -340,6 +340,7 @@ class WriteAccessTest {
             "describes the caller's own assets, and changes no transaction in them, whoever holds them" to
                 setOf(
                     "PATCH /assets/me/{assetId}",
+                    "PUT /assets/{assetId}/account-number",
                     "POST /assets/config/{assetId}",
                     "DELETE /assets/config/{assetId}",
                     "POST /assets/valuations/confirm",

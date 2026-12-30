@@ -2,7 +2,8 @@ package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.plusKnown
 import java.math.BigDecimal
 
 private const val ENABLED = false
@@ -19,21 +20,22 @@ class CashCost(
     val averageCost: AverageCost = AverageCost()
 ) {
     /**
-     * Calculate cash cost with selective tracking based on transaction type.
+     * Calculate cash cost with selective tracking based on transaction type. The money counts as
+     * bought when it [credits] cash, else as sold: a reversal keeps the side it takes back from.
      */
     fun value(
         moneyValues: MoneyValues,
         position: Position,
         quantity: BigDecimal,
-        rate: BigDecimal
+        rate: BigDecimal?,
+        credits: Boolean = quantity.signum() > 0
     ) {
-        val amount = MathUtils.convert(quantity, rate)
+        val amount = quantity convertedAt rate
 
-        // Update purchases or sales based on the sign of the quantity
-        if (quantity > BigDecimal.ZERO) {
-            moneyValues.purchases = moneyValues.purchases.add(amount)
-        } else if (quantity < BigDecimal.ZERO) {
-            moneyValues.sales = moneyValues.sales.add(amount)
+        if (credits) {
+            moneyValues.purchases = moneyValues.purchases plusKnown amount
+        } else {
+            moneyValues.sales = moneyValues.sales plusKnown amount
         }
 
         // Determine if cost tracking should be enabled for this transaction type
@@ -41,7 +43,7 @@ class CashCost(
 
         if (enableCostTracking) {
             // Update cost basis for transactions where cost tracking makes sense
-            moneyValues.costBasis = moneyValues.costBasis.add(amount.abs())
+            moneyValues.costBasis = moneyValues.costBasis plusKnown amount?.abs()
 
             val totalQuantity = position.quantityValues.getTotal()
             if (totalQuantity.signum() != 0) {

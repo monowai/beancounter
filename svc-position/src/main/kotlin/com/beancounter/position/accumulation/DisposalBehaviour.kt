@@ -1,12 +1,13 @@
 package com.beancounter.position.accumulation
 
-import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
-import com.beancounter.common.utils.MathUtils.Companion.convert
+import com.beancounter.common.utils.convertedAt
+import com.beancounter.common.utils.minusKnown
+import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import java.math.BigDecimal
 
@@ -32,7 +33,7 @@ abstract class DisposalBehaviour(
         // Create optimized currency context once instead of 3 separate resolutions
         val currencyContext = createCurrencyContext(trn, position)
 
-        val relieved = mutableMapOf<String, BigDecimal>()
+        val relieved = mutableMapOf<String, BigDecimal?>()
         applyMultiCurrencyUpdate(currencyContext, trn) { moneyValues, rate ->
             val cost = moneyValues.relieveCost(disposed, held)
             relieved[moneyValues.currency.code] = cost
@@ -51,26 +52,23 @@ abstract class DisposalBehaviour(
     /** Returns the [relieved] cost, per currency, so the shares that left earned nothing. */
     private fun Position.recordTransferOut(
         trn: Trn,
-        relieved: Map<String, BigDecimal>
+        relieved: Map<String, BigDecimal?>
     ) = distinctCurrencies().forEach { bucket ->
-        val cost = relieved[getMoneyValues(bucket).currency.code] ?: BigDecimal.ZERO
-        if (cost.signum() != 0) {
-            cashFlowsIn(bucket).cashFlows.add(CashFlow(cost.toDouble(), trn.tradeDate))
-        }
+        cashFlowsIn(bucket).add(relieved[getMoneyValues(bucket).currency.code], trn.tradeDate)
     }
 
     private fun updateSales(
         moneyValues: MoneyValues,
         trn: Trn,
-        rate: BigDecimal,
+        rate: BigDecimal?,
         position: Position,
-        relievedCost: BigDecimal
+        relievedCost: BigDecimal?
     ) {
-        val saleAmount = convert(trn.tradeAmount, rate)
-        moneyValues.sales = moneyValues.sales.add(saleAmount)
+        val saleAmount = trn.tradeAmount convertedAt rate
+        moneyValues.sales = moneyValues.sales plusKnown saleAmount
 
         if (!trn.isTransferOut()) {
-            moneyValues.realisedGain = moneyValues.realisedGain.add(saleAmount).subtract(relievedCost)
+            moneyValues.realisedGain = moneyValues.realisedGain plusKnown (saleAmount minusKnown relievedCost)
         }
 
         if (!position.quantityValues.hasPosition()) {

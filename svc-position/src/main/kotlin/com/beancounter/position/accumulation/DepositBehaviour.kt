@@ -28,12 +28,10 @@ class DepositBehaviour(
                 position,
                 positions
             )
-        val quantity = if (TrnType.isCash(trn.trnType)) trn.quantity else trn.cashAmount
         val result =
             cashAccumulator.accumulate(
                 cashPosition,
                 position,
-                quantity,
                 trn
             )
         val subAccounts = trn.subAccounts

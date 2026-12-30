@@ -25,6 +25,7 @@ data class EodhdSplit(
         require(parts.size == 2) { "Malformed EODHD split string: '$split'" }
         val numerator = BigDecimal(parts[0].trim())
         val denominator = BigDecimal(parts[1].trim())
+        require(numerator.signum() > 0 && denominator.signum() > 0) { "Malformed EODHD split string: '$split'" }
         return numerator.divide(denominator, MathContext.DECIMAL64)
     }
 }

@@ -9,6 +9,7 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants
 import com.beancounter.position.Constants.Companion.NZD
 import com.beancounter.position.Constants.Companion.PROP_COST_BASIS
@@ -17,8 +18,11 @@ import com.beancounter.position.Constants.Companion.PROP_CURRENCY
 import com.beancounter.position.Constants.Companion.PROP_SALES
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
+import com.beancounter.position.irr.IrrCalculator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import java.math.BigDecimal
@@ -160,7 +164,7 @@ class BalanceBehaviourTest {
             code = RUBY_CPF,
             id = RUBY_CPF,
             name = "Ruby CPF",
-            market = Market("PRIVATE"),
+            market = Market("PRIVATE", currencyId = SGD.code),
             priceSymbol = RUBY_CPF,
             category = AssetCategory.POLICY
         )
@@ -185,12 +189,9 @@ class BalanceBehaviourTest {
     )
 
     @Test
-    fun `second BALANCE without a contribution tracks the balance so gain stays zero`() {
-        // A bare BALANCE snapshot carries no contribution info. The increase
-        // could be all contribution or all interest — unknowable — so cost
-        // tracks the balance and no phantom gain is reported. (Regression:
-        // pinning cost at the first snapshot turned every later contribution
-        // into "gain", producing absurd growth like +3340%.)
+    fun `second BALANCE without a contribution leaves the cost unknown`() {
+        // The increase could be all contribution or all interest, and nothing recorded says which. Cost
+        // that tracked the balance claimed it was all paid in.
         val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
         val cpfAsset = cpfPolicyAsset()
         val secondBalance = BigDecimal("260000.00")
@@ -200,60 +201,71 @@ class BalanceBehaviourTest {
         val position = accumulator.accumulate(balanceTrn(portfolio, cpfAsset, secondBalance), positions)
 
         assertThat(position.quantityValues.purchased).isEqualByComparingTo(secondBalance)
-        assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, secondBalance)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, secondBalance)
-        assertThat(position.getMoneyValues(Position.In.BASE))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, secondBalance)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, secondBalance)
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(listOf(it.costBasis, it.costValue, it.averageCost, it.purchases)).containsOnlyNulls()
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource("260000, 8000", "255000, 9000", "240000, 8000")
+    fun `should not take a configured contribution for money that was paid in`(
+        secondBalance: String,
+        contribution: String
+    ) {
+        // It says what is planned to be paid in, not what was.
+        val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
+        val positions = Positions(portfolio)
+
+        accumulator.accumulate(balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("250000")), positions)
+        val second = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal(secondBalance), BigDecimal(contribution))
+        val position = accumulator.accumulate(second, positions)
+
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(listOf(it.costBasis, it.costValue, it.purchases)).containsOnlyNulls()
+            assertThat(it.sales).isEqualByComparingTo("0")
+        }
     }
 
     @Test
-    fun `second BALANCE grows cost by the contribution so only interest is gain`() {
-        // First snapshot pins the starting principal (250,000). The second
-        // snapshot is 260,000 with a recognised contribution of 8,000, so
-        // cost = 250,000 + 8,000 = 258,000 and unrealised gain = 260,000 -
-        // 258,000 = 2,000 (the interest), NOT the full 10,000 delta.
+    fun `should buy nothing when the same balance is stated again`() {
         val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
-        val cpfAsset = cpfPolicyAsset()
         val positions = Positions(portfolio)
-        val expectedCost = BigDecimal("258000.00")
+        val stated = LocalDate.of(2024, 1, 5)
 
-        accumulator.accumulate(balanceTrn(portfolio, cpfAsset, BigDecimal("250000.00")), positions)
-        val position =
+        listOf("100000", "100000").forEachIndexed { month, balance ->
             accumulator.accumulate(
-                balanceTrn(portfolio, cpfAsset, BigDecimal("260000.00"), contribution = BigDecimal("8000.00")),
+                balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal(balance))
+                    .copy(tradeDate = stated.plusMonths(month.toLong())),
                 positions
             )
+        }
 
-        assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, expectedCost)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, expectedCost)
-        assertThat(position.getMoneyValues(Position.In.BASE))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, expectedCost)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, expectedCost)
+        val position = positions.positions.values.single()
+        assertThat(position.moneyValues.values).allSatisfy {
+            assertThat(it.purchases).isEqualByComparingTo("100000")
+            assertThat(it.sales).isEqualByComparingTo("0")
+            assertThat(it.costBasis).isEqualByComparingTo("100000")
+        }
+        assertThat(position.periodicCashFlows.cashFlows.map { it.date.toString() to it.amount.toInt() })
+            .containsExactly("2024-01-05" to -100000)
     }
 
     @Test
-    fun `an over-stated contribution is capped at market value so no phantom loss appears`() {
-        // If the contribution estimate exceeds the actual balance increase,
-        // cost is clamped to market value (gain 0) rather than showing a loss.
+    fun `should earn nothing on an opening balance that only grew by what was added`() {
         val portfolio = Portfolio(Constants.TEST, currency = SGD, base = SGD)
-        val cpfAsset = cpfPolicyAsset()
-        val secondBalance = BigDecimal("255000.00")
         val positions = Positions(portfolio)
+        val opened = LocalDate.of(2024, 1, 5)
+        val stated = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("88000"))
+        val added = balanceTrn(portfolio, cpfPolicyAsset(), BigDecimal("2312.5")).copy(trnType = TrnType.ADD)
 
-        accumulator.accumulate(balanceTrn(portfolio, cpfAsset, BigDecimal("250000.00")), positions)
-        val position =
-            accumulator.accumulate(
-                // 9,000 contribution > 5,000 actual increase → cap at MV.
-                balanceTrn(portfolio, cpfAsset, secondBalance, contribution = BigDecimal("9000.00")),
-                positions
-            )
+        accumulator.accumulate(stated.copy(tradeDate = opened), positions)
+        val position = accumulator.accumulate(added.copy(tradeDate = opened.plusMonths(1)), positions)
 
-        assertThat(position.getMoneyValues(Position.In.PORTFOLIO))
-            .hasFieldOrPropertyWithValue(PROP_COST_BASIS, secondBalance)
-            .hasFieldOrPropertyWithValue(PROP_COST_VALUE, secondBalance)
+        val flows = position.periodicCashFlows
+        assertThat(flows.cashFlows.map { it.amount }).containsExactly(-88000.0, -2312.5)
+        position.getMoneyValues(Position.In.TRADE).marketValue = position.quantityValues.getTotal()
+        flows.add(position, opened.plusYears(2))
+        assertThat(IrrCalculator(dateUtils = DateUtils()).calculate(flows)).isEqualTo(0.0)
     }
 
     @Test
@@ -396,6 +408,8 @@ class BalanceBehaviourTest {
         val position = accumulator.accumulate(cashTrn(TrnType.BALANCE, "5000", 3), positions)
 
         assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("5000")
+        // 1,000 paid in, then the 4,300 the account turned out to hold beyond the 700 known of.
+        assertThat(position.getMoneyValues(Position.In.TRADE).purchases).isEqualByComparingTo("5300")
 
         accumulator.accumulate(cashTrn(TrnType.WITHDRAWAL, "200", 4), positions)
         assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("4800")

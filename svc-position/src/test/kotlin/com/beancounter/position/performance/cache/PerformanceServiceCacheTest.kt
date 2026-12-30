@@ -11,6 +11,7 @@ import com.beancounter.common.model.Asset
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
@@ -29,6 +30,8 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.whenever
 import org.springframework.dao.DataAccessResourceFailureException
@@ -104,7 +107,7 @@ class PerformanceServiceCacheTest {
         whenever(cacheService.isAvailable()).thenReturn(true)
 
         // Return cached snapshots covering the full 12-month window
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(
                 listOf(
                     CachedSnapshot(
@@ -144,7 +147,7 @@ class PerformanceServiceCacheTest {
     fun `cache hit returns null firstTradeDate`() {
         whenever(cacheService.isAvailable()).thenReturn(true)
 
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(
                 listOf(
                     CachedSnapshot(
@@ -214,7 +217,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         // Request only 3 months — should filter out older snapshots
@@ -233,208 +236,87 @@ class PerformanceServiceCacheTest {
     }
 
     @Test
-    fun `anchorToStartDate returns onOrAfter unchanged when exact match present`() {
+    fun `should answer from the cache when a snapshot is dated the day the window opens`() {
         val now = LocalDate.now()
-        val startDate = now.minusMonths(3)
-        val cached =
-            listOf(
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(12),
-                    marketValue = BigDecimal("10000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = startDate,
-                    marketValue = BigDecimal("12000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("11000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now,
-                    marketValue = BigDecimal("15000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("11000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                )
-            )
+        cached(now.minusMonths(12) to "10000", now.minusMonths(3) to "12000", now to "15000")
 
-        val result = PerformanceSnapshotCache(cacheService).anchorToStartDate(cached, startDate)
+        val series = performanceService.calculate(portfolio, 3).data.series
 
-        // Exact anchor exists: no synthesis. Result starts at startDate, drops
-        // the older snapshot, retains the rest as-is.
-        assertThat(result).hasSize(2)
-        assertThat(result.first().valuationDate).isEqualTo(startDate)
-        assertThat(result.first().marketValue).isEqualByComparingTo("12000")
-        // Original anchor passed through unmutated (not a fresh ZERO cashflow copy).
-        assertThat(result.first().netContributions).isEqualByComparingTo("11000")
+        assertThat(series.map { it.date }).containsExactly(now.minusMonths(3), now)
+        assertThat(series.first().marketValue).isEqualByComparingTo("12000")
+        assertThat(series.first().netContributions).isEqualByComparingTo("8000")
+        verify(trnService, never()).query(any<Portfolio>(), any())
     }
 
     @Test
-    fun `anchorToStartDate picks latest pre-startDate snapshot when multiple exist`() {
-        // Carry-forward must use the LATEST snapshot strictly before startDate,
-        // not the earliest. Older snapshot has stale MV; latest has the most
-        // accurate carry-forward state.
+    fun `should value the day the window opens when the cached snapshots are of other days`() {
         val now = LocalDate.now()
-        val startDate = now.minusMonths(3)
-        val cached =
-            listOf(
+        cached(now.minusMonths(12) to "10000", now.minusMonths(4) to "12000", now to "15000")
+        boughtAMonthAgo()
+
+        val series = performanceService.calculate(portfolio, 3).data.series
+
+        assertThat(series.first().date).isEqualTo(now.minusMonths(3))
+        // Nothing was held yet that day, whatever an earlier snapshot was worth.
+        assertThat(series.first().marketValue).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should value the window when the cached snapshots start after it opens`() {
+        val now = LocalDate.now()
+        cached(now.minusMonths(2) to "13000", now to "15000")
+        boughtAMonthAgo()
+
+        val series = performanceService.calculate(portfolio, 3).data.series
+
+        assertThat(series.first().date).isEqualTo(now.minusMonths(3))
+        verify(trnService).query(any<Portfolio>(), any())
+    }
+
+    @Test
+    fun `should keep the dates of a longer chart when a shorter one is valued`() {
+        val now = LocalDate.now()
+        cached(now.minusMonths(12) to "10000", now to "15000")
+        boughtAMonthAgo()
+
+        val series = performanceService.calculate(portfolio, 3).data.series
+
+        assertThat(series.map { it.date }).doesNotContain(now.minusMonths(12))
+        val stored = argumentCaptor<List<CachedSnapshot>>()
+        verify(cacheService).storeSnapshots(argThat { portfolioId == portfolio.id }, stored.capture())
+        assertThat(stored.firstValue.map { it.valuationDate })
+            .contains(now.minusMonths(12), now.minusMonths(3), now)
+    }
+
+    /** A series of what the portfolio was worth on each date, after 8,000 was paid in. */
+    private fun cached(vararg values: Pair<LocalDate, String>) {
+        whenever(cacheService.isAvailable()).thenReturn(true)
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id })).thenReturn(
+            values.map { (date, value) ->
                 CachedSnapshot(
-                    valuationDate = now.minusMonths(12),
-                    marketValue = BigDecimal("8000"),
+                    valuationDate = date,
+                    marketValue = BigDecimal(value),
                     externalCashFlow = BigDecimal.ZERO,
                     netContributions = BigDecimal("8000"),
                     cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(8),
-                    marketValue = BigDecimal("9500"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("9000"),
-                    cumulativeDividends = BigDecimal("50")
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(4),
-                    marketValue = BigDecimal("11000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal("120")
-                ),
-                CachedSnapshot(
-                    valuationDate = now,
-                    marketValue = BigDecimal("13000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal("200")
                 )
-            )
-
-        val result = PerformanceSnapshotCache(cacheService).anchorToStartDate(cached, startDate)
-
-        assertThat(result).hasSize(2)
-        assertThat(result.first().valuationDate).isEqualTo(startDate)
-        // Carries from -4M, not -8M or -12M.
-        assertThat(result.first().marketValue).isEqualByComparingTo("11000")
-        assertThat(result.first().netContributions).isEqualByComparingTo("10000")
-        assertThat(result.first().cumulativeDividends).isEqualByComparingTo("120")
-        // Synthesized anchor has zero cashflow (no flow occurred on this date).
-        assertThat(result.first().externalCashFlow).isEqualByComparingTo("0")
+            }
+        )
     }
 
-    @Test
-    fun `anchorToStartDate falls through when no pre-startDate snapshot exists`() {
-        // Edge case the outer caller guards against, but the helper must still
-        // return a sensible value when called with cached.first > startDate.
-        val now = LocalDate.now()
-        val startDate = now.minusMonths(3)
-        val cached =
-            listOf(
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(2),
-                    marketValue = BigDecimal("13000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                )
+    private fun boughtAMonthAgo() {
+        val bought =
+            Trn(
+                trnType = TrnType.BUY,
+                asset = testAsset,
+                tradeDate = LocalDate.now().minusMonths(1),
+                quantity = BigDecimal("100"),
+                tradeAmount = BigDecimal("15000")
             )
-
-        val result = PerformanceSnapshotCache(cacheService).anchorToStartDate(cached, startDate)
-
-        // No prior snapshot to carry forward; returns the onOrAfter subset
-        // without synthesising an anchor.
-        assertThat(result).hasSize(1)
-        assertThat(result.first().valuationDate).isEqualTo(now.minusMonths(2))
-    }
-
-    @Test
-    fun `cache hit synthesizes anchor at startDate when no exact match`() {
-        whenever(cacheService.isAvailable()).thenReturn(true)
-
-        // Cache populated for a 12-month window; snapshot dates land at the
-        // original window start (-12M), monthly first-of-month boundaries, and
-        // today. None fall exactly on -3M. The latest snapshot strictly before
-        // the requested -3M startDate is the -4M anchor.
-        val now = LocalDate.now()
-        val startDate = now.minusMonths(3)
-        val cachedSnapshots =
-            listOf(
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(12),
-                    marketValue = BigDecimal("10000"),
-                    externalCashFlow = BigDecimal("10000"),
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(10),
-                    marketValue = BigDecimal("10500"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(8),
-                    marketValue = BigDecimal("11000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(6),
-                    marketValue = BigDecimal("11500"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(4),
-                    marketValue = BigDecimal("12000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now.minusMonths(2),
-                    marketValue = BigDecimal("13500"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("10000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                ),
-                CachedSnapshot(
-                    valuationDate = now,
-                    marketValue = BigDecimal("15000"),
-                    externalCashFlow = BigDecimal.ZERO,
-                    netContributions = BigDecimal("12000"),
-                    cumulativeDividends = BigDecimal.ZERO
-                )
-            )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
-            .thenReturn(cachedSnapshots)
-
-        val result = performanceService.calculate(portfolio, 3)
-
-        // First data point must be the requested startDate (synthesized anchor),
-        // not the first cached snapshot that happens to fall after startDate.
-        assertThat(result.data.series).isNotEmpty()
-        assertThat(
-            result.data.series
-                .first()
-                .date
-        ).isEqualTo(startDate)
-        // Anchor mv and netContributions carry forward from the latest cached
-        // snapshot strictly before startDate (-4M).
-        assertThat(
-            result.data.series
-                .first()
-                .marketValue
-        ).isEqualByComparingTo(BigDecimal("12000"))
-        assertThat(
-            result.data.series
-                .first()
-                .netContributions
-        ).isEqualByComparingTo(BigDecimal("10000"))
+        whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY))).thenReturn(TrnResponse(listOf(bought)))
+        whenever(accumulator.accumulate(any(), any()))
+            .thenAnswer { it.getArgument<Positions>(1).getOrCreate(testAsset) }
+        whenever(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse(emptyMap()))
     }
 
     @Test
@@ -465,7 +347,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         val buyTrn =
@@ -498,7 +380,7 @@ class PerformanceServiceCacheTest {
 
         verify(trnService).query(any<Portfolio>(), any())
         verify(priceService).getBulkPrices(any(), any())
-        verify(cacheService).storeSnapshots(eq(portfolio.id), any())
+        verify(cacheService).storeSnapshots(argThat { portfolioId == portfolio.id }, any())
     }
 
     @Test
@@ -524,7 +406,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         // Request 24 months — cache doesn't cover this window, should recompute
@@ -560,8 +442,8 @@ class PerformanceServiceCacheTest {
     fun `cache hit with no in-window snapshots triggers recomputation`() {
         // Regression: kauri 2026-05-17. Cache held only snapshots from BEFORE
         // the requested window. Outer guard saw `earliestCached <= startDate`
-        // and HIT the cache; `anchorToStartDate` then returned a single
-        // synthesised anchor (onOrAfter was empty). Result: 1-point series,
+        // and HIT the cache, and served a single point carried forward
+        // from before the window. Result: 1-point series,
         // TWR = 0%, investmentGain = 0, even though portfolios had real
         // activity in the window. Cache must MISS when nothing in
         // `[startDate, endDate]`, regardless of how much pre-window history
@@ -586,7 +468,7 @@ class PerformanceServiceCacheTest {
                     cumulativeDividends = BigDecimal.ZERO
                 )
             )
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(cachedSnapshots)
 
         val buyTrn =
@@ -612,7 +494,7 @@ class PerformanceServiceCacheTest {
             .thenReturn(BulkFxResponse(emptyMap()))
 
         // Request 12 months — startDate = now - 12M. All cached snapshots are
-        // older than that. Must recompute, not return a single-anchor series.
+        // older than that. Must recompute, not return a single-point series.
         performanceService.calculate(portfolio, 12)
 
         verify(trnService).query(any<Portfolio>(), any())
@@ -633,7 +515,7 @@ class PerformanceServiceCacheTest {
         whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
             .thenReturn(TrnResponse(listOf(buyTrn)))
         whenever(cacheService.isAvailable()).thenReturn(true)
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenReturn(emptyList())
 
         whenever(accumulator.accumulate(any(), any()))
@@ -651,7 +533,7 @@ class PerformanceServiceCacheTest {
         performanceService.calculate(portfolio, 12)
 
         // Cache store should have been called
-        verify(cacheService).storeSnapshots(eq(portfolio.id), any())
+        verify(cacheService).storeSnapshots(argThat { portfolioId == portfolio.id }, any())
     }
 
     @Test
@@ -667,7 +549,7 @@ class PerformanceServiceCacheTest {
             )
         whenever(cacheService.isAvailable()).thenReturn(true)
         // Cache lookup throws exception
-        whenever(cacheService.findAllSnapshots(eq(portfolio.id)))
+        whenever(cacheService.findAllSnapshots(argThat { portfolioId == portfolio.id }))
             .thenThrow(DataAccessResourceFailureException("DB connection failed"))
         whenever(trnService.query(any<Portfolio>(), eq(DateUtils.TODAY)))
             .thenReturn(TrnResponse(listOf(buyTrn)))

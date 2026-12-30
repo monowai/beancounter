@@ -6,10 +6,10 @@ import org.junit.jupiter.api.Test
 import kotlin.reflect.full.memberProperties
 
 /**
- * Guards ValuationService.mergePositions against silently dropping Position
+ * Guards PortfolioConsolidation against silently dropping Position
  * state in the aggregated (multi-portfolio) view.
  *
- * mergePositions rebuilds the aggregate Position field by field, so every
+ * It rebuilds the aggregate Position field by field, so every
  * property added to Position must be consciously classified here: either it
  * is merged, or it is explicitly excluded with a reason. A new field that is
  * neither fails this test — which is exactly the bug that shipped when
@@ -17,22 +17,34 @@ import kotlin.reflect.full.memberProperties
  * leaving the aggregated sell dialog without broker holdings.
  */
 class MergePositionsCompletenessTest {
-    // Properties mergePositions carries into the aggregate.
+    // Properties it carries into the aggregate.
     private val merged =
         setOf(
-            "quantityValues", // mergeQuantities
-            "moneyValues", // mergeMoneyValues per bucket, FX-converted
+            "quantityValues", // summed
+            "moneyValues", // summed per bucket
             "periodicCashFlows", // the TRADE view of cashFlowsByCurrency
-            "cashFlowsByCurrency", // per currency, taken from the source view already in it
+            "cashFlowsByCurrency", // added up per currency
             "held", // per-broker quantities, summed by broker name
             "subAccounts", // per-sub-account balances, summed by code
-            "dateValues", // mergeDates (earliest firstTransaction/opened)
-            "earmarkedQuantity" // signed net PROPOSED cash-leg qty, summed in mergeQuantities
+            "dateValues", // adoptDates
+            "deals", // each portfolio's, one after the other
+            "splits", // each once, however many portfolios recorded it
+            "earmarkedQuantity" // signed net PROPOSED cash-leg qty, summed
         )
 
     // Properties intentionally not merged.
     private val excluded =
         setOf(
+            "moneyMovedOn", // read while a portfolio's own trns accumulate, done by then
+            "hasUnstatedPast", // likewise
+            "wasStated", // likewise
+            "isChangeUnpriced", // derived by the valuation that follows
+            "isChangeLeftOut", // likewise
+            "isDealtOnDay", // likewise
+            "restatedOnDay", // derived by the valuation that follows, from deals
+            "soldOutSpans", // read by adoptDates to find when the holdings together opened
+            "heldFrom", // likewise
+            "isHeld", // read off quantityValues and portfolioBreakdown
             "asset", // aggregate identity — positions are keyed by it
             "portfolioBreakdown" // derived AFTER merge by applyPortfolioBreakdown
         )
@@ -45,7 +57,7 @@ class MergePositionsCompletenessTest {
         assertThat(merged + excluded)
             .withFailMessage(
                 "Position properties changed. For each new property, either merge it in " +
-                    "ValuationService.mergePositions and add it to `merged`, or justify it in " +
+                    "PortfolioConsolidation and add it to `merged`, or justify it in " +
                     "`excluded`. Unclassified: %s — stale entries: %s",
                 properties - merged - excluded,
                 (merged + excluded) - properties

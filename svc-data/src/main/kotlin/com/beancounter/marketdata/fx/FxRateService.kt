@@ -99,7 +99,8 @@ class FxRateService(
     /**
      * The stored USD->X rates for [rateDate], fetching and caching them from the provider when the
      * date has none, else falling back to the most recent cached date. Comparison mode (an
-     * explicit [provider]) reads only that provider's rates.
+     * explicit [provider]) reads only that provider's rates. Whichever they come from, only those
+     * [usableOn] the date are given, so a currency can be without one.
      */
     private fun resolveRates(
         rateDate: String,
@@ -139,30 +140,24 @@ class FxRateService(
                 // committed - the in-memory `rates` below are the same values either way.
                 conflictTolerantWriter.saveAll(fxRateRepository, rates)
                 cacheInvalidationProducer?.sendFxEvent(dateToFind)
-                // Add in the base rate of 1 for USD
-                rates.add(baseCurrencyFxRate(provider))
             }
         }
+        val (base, others) = rates.usableOn(dateToFind).partition { it.isOfBase }
+        return others
+            .ifEmpty { mostRecentBefore(dateToFind) }
+            .plus(base.ifEmpty { listOf(baseCurrencyFxRate(provider)) })
+            .toMutableList()
+    }
 
+    /** What was stored last before [date], for when no provider has any. */
+    private fun mostRecentBefore(date: LocalDate): List<FxRate> {
+        val rates = fxRateRepository.findMostRecentBefore(date).usableOn(date).filterNot { it.isOfBase }
         if (rates.isEmpty()) {
-            // Both providers failed — try most recent cached rates
-            rates = fxRateRepository.findMostRecentBefore(dateToFind).toMutableList()
-            if (rates.isNotEmpty()) {
-                log.warn(
-                    "Using cached rates from {} for {} (providers unavailable)",
-                    rates.first().date,
-                    dateToFind
-                )
-                rates.add(baseCurrencyFxRate(provider))
-            } else {
-                val effectiveProvider = provider ?: fxProviderService.getDefaultProviderId()
-                throw SystemException(
-                    "No rates found from $effectiveProvider for $dateToFind (requested=$rateDate)"
-                )
-            }
+            log.warn("No rates for {}", date)
+        } else {
+            log.warn("Using cached rates from {} for {} (providers unavailable)", rates.first().date, date)
         }
-
-        return rates.toMutableList()
+        return rates
     }
 
     /**
@@ -178,21 +173,19 @@ class FxRateService(
     ): FxRate {
         val pair = IsoCurrencyPair(currencyService.getCode(from).code, currencyService.getCode(to).code)
         val rates = resolveRates(rateDate, null)
-        val baseCode = currencyService.currencyConfig.baseCurrency.code
-        if (rates.none { it.to.code == baseCode }) rates.add(baseCurrencyFxRate(null))
         // Base rates sit at 1900-01-01, so the latest date is the one the real rates are for.
         val ratesOn = rates.maxOf { it.date }
         return FxRateCalculator
             .compute(ratesOn.toString(), listOf(pair), rates.associateBy { it.to.code })
-            .rates
-            .getValue(pair)
+            .rates[pair] ?: throw SystemException("No rates found for $pair on $rateDate")
     }
 
     /**
      * Get FX rates for multiple dates in a single call (DB-only, no provider calls).
      * Only dates that already have cached rates are returned; dates with no prior
      * cached data are skipped entirely. When a date within the range has no exact
-     * match, `lastKnownRates` (the most recent prior cached date) provides the fallback.
+     * match, the most recent prior cached date provides the fallback when it is [usableOn] that
+     * date, and each rate says which date it is from in [FxRate.rateDate].
      */
     @Transactional
     fun getBulkRates(request: BulkFxRequest): BulkFxResponse {
@@ -205,7 +198,7 @@ class FxRateService(
                 // plus a small lookback so nearest-prior fallback (weekends, holidays)
                 // can resolve. Avoids the 10y all-rates load that OOM'd bc-data on the
                 // wealth-performance "ALL" chart (DATA-45, 2026-05-18).
-                val minDate = requestedDates.min().minusDays(FALLBACK_LOOKBACK_DAYS)
+                val minDate = requestedDates.min().minusDays(DateUtils.MAX_CARRIED_DAYS)
                 val maxDate = requestedDates.max()
                 minDate to maxDate
             } else {
@@ -237,19 +230,12 @@ class FxRateService(
         for (date in datesToResolve) {
             // Exact date, else the nearest stored date on or before it inside the loaded window
             val sourceDate = storedDates.lastOrNull { !it.isAfter(date) } ?: continue
-            val mappedRates = ratesByDate.getValue(sourceDate).associateBy { it.to.code }.toMutableMap()
+            val usable = ratesByDate.getValue(sourceDate).usableOn(date)
+            val mappedRates = usable.associateBy { it.to.code }.toMutableMap()
             if (baseRate != null) mappedRates.putIfAbsent(baseCurrency.code, baseRate)
 
-            // Compute per pair so one unsupported currency doesn't drop the others
-            val missing = mutableListOf<IsoCurrencyPair>()
-            val rates = mutableMapOf<IsoCurrencyPair, FxRate>()
-            for (pair in request.pairs) {
-                try {
-                    rates += FxRateCalculator.compute(date.toString(), listOf(pair), mappedRates).rates
-                } catch (_: IllegalArgumentException) {
-                    missing.add(pair)
-                }
-            }
+            val rates = FxRateCalculator.compute(date.toString(), request.pairs, mappedRates).rates
+            val missing = request.pairs - rates.keys
             if (missing.isNotEmpty()) {
                 log.warn("Missing FX rate data for {} on {}", missing, date)
             }
@@ -283,11 +269,13 @@ class FxRateService(
             marketService.getMarket("US"),
             dateUtils.isToday(date)
         )
-
-    private companion object {
-        // Lookback window prepended to the earliest requested date so the
-        // in-memory nearest-prior fallback can resolve weekend / holiday gaps.
-        // 10 days covers any plausible bank-holiday cluster in developed markets.
-        const val FALLBACK_LOOKBACK_DAYS = 10L
-    }
 }
+
+/**
+ * Those of these rates that are of [date], or near enough before it. An older one is no rate at all: a missing
+ * rate is never replaced by another. The base currency's rate to itself has no age: it is always 1.
+ */
+private fun List<FxRate>.usableOn(date: LocalDate): List<FxRate> =
+    filter { it.isOfBase || it.date >= date.minusDays(DateUtils.MAX_CARRIED_DAYS) }
+
+private val FxRate.isOfBase get() = from.code == to.code

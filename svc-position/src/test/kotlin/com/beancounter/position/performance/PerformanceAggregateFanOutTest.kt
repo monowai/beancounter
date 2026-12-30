@@ -4,6 +4,7 @@ import com.beancounter.auth.TokenService
 import com.beancounter.client.FxService
 import com.beancounter.client.services.PriceService
 import com.beancounter.client.services.TrnService
+import com.beancounter.common.contracts.BulkPriceRequest
 import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.EnsureHistoryRequest
 import com.beancounter.common.contracts.EnsureHistoryResponse
@@ -107,6 +108,21 @@ class PerformanceAggregateFanOutTest {
         val requests = argumentCaptor<EnsureHistoryRequest>()
         verify(priceService, times(1)).ensureHistory(requests.capture(), any())
         assertThat(requests.firstValue.assetIds).containsExactlyInAnyOrder(apple.id, msft.id)
+    }
+
+    @Test
+    fun `should ask for closes alone, which is all a chart needs of a price`() {
+        whenever(trnService.query(any<Portfolio>(), any())).thenAnswer { invocation ->
+            TrnResponse(listOf(buy(invocation.getArgument(0), asset("AAPL"))))
+        }
+        whenever(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse())
+        whenever(priceService.ensureHistory(any(), any())).thenReturn(EnsureHistoryResponse(scheduled = 1))
+
+        service.aggregate(listOf(portfolio("P1")), 12, USD)
+
+        val request = argumentCaptor<BulkPriceRequest>()
+        verify(priceService).getBulkPrices(request.capture(), any())
+        assertThat(request.firstValue.closesOnly).isTrue()
     }
 
     private fun portfolio(code: String) =

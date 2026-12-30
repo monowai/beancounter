@@ -7,15 +7,10 @@ import java.time.LocalDate
  * Not a Spring bean — instantiate directly when needed.
  */
 class NoOpPerformanceCacheService : PerformanceCacheService {
-    override fun findAllSnapshots(portfolioId: String): List<CachedSnapshot> = emptyList()
-
-    override fun findSnapshots(
-        portfolioId: String,
-        dates: List<LocalDate>
-    ): List<CachedSnapshot> = emptyList()
+    override fun findAllSnapshots(key: SeriesKey): List<CachedSnapshot> = emptyList()
 
     override fun storeSnapshots(
-        portfolioId: String,
+        key: SeriesKey,
         snapshots: List<CachedSnapshot>
     ) {
         // No-op

@@ -15,6 +15,8 @@ import com.beancounter.position.performance.SnapshotReplayer
 import com.beancounter.position.performance.TwrBoundary
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -104,7 +106,7 @@ class SameDayOrderTest {
     }
 
     @Test
-    fun `should order one day as split, dividends, purchases, cost, disposals, the rest, then balance`() {
+    fun `should order one day as split, dividends and income, purchases, cost, disposals, the rest, then balance`() {
         val stored =
             listOf(
                 TrnType.BALANCE,
@@ -118,17 +120,31 @@ class SameDayOrderTest {
                 TrnType.SPLIT
             ).map { trn(it, "1") }
 
-        assertThat(AccumulationOrder.of(stored).map { it.trnType }).containsExactly(
+        assertThat(AccumulationOrder.of(stored).map { it.trn.trnType }).containsExactly(
             TrnType.SPLIT,
+            TrnType.INCOME,
             TrnType.DIVI,
             TrnType.ADD,
             TrnType.BUY,
             TrnType.COST_ADJUST,
             TrnType.SELL,
             TrnType.REDUCE,
-            TrnType.INCOME,
             TrnType.BALANCE
         )
+    }
+
+    @ParameterizedTest
+    @EnumSource(TrnType::class, names = ["DIVI", "INCOME"])
+    fun `should count what a sold-out holding earned on the day of a rebuy for that holding`(earned: TrnType) {
+        val bought = trn(TrnType.BUY, "10", day.minusDays(30))
+        val sold = trn(TrnType.SELL, "10", day.minusDays(5))
+        val stored = listOf(bought, sold, trn(TrnType.BUY, "20"), trn(earned, "3"))
+
+        val position =
+            positionService.build(portfolio, PositionRequest(portfolio.id, stored)).data.getOrCreate(asset)
+
+        assertThat(position.periodicCashFlows.cashFlows.map { it.amount }).containsExactly(-20.0)
+        assertThat(position.periodicCashFlows.closedCycles.map { it.amount }).containsExactly(-10.0, 10.0, 3.0)
     }
 
     @Test
@@ -138,6 +154,6 @@ class SameDayOrderTest {
         val laterBuy = trn(TrnType.BUY, "1", day.plusDays(1))
         val stored = listOf(earlierSell, buy, laterBuy)
 
-        assertThat(AccumulationOrder.of(stored)).containsExactlyElementsOf(stored)
+        assertThat(AccumulationOrder.of(stored).map { it.trn }).containsExactlyElementsOf(stored)
     }
 }

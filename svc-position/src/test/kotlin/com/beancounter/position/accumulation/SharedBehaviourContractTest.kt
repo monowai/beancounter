@@ -60,10 +60,10 @@ class SharedBehaviourContractTest {
             getMoneyValues(Position.In.PORTFOLIO, NZD)
         )
 
-    private fun Position.field(read: (MoneyValues) -> BigDecimal): List<BigDecimal> = reported().map(read)
+    private fun Position.field(read: (MoneyValues) -> BigDecimal?): List<BigDecimal?> = reported().map(read)
 
     private fun assertAccrued(
-        actual: List<BigDecimal>,
+        actual: List<BigDecimal?>,
         tradeAmount: BigDecimal
     ) {
         assertThat(actual[0]).isEqualByComparingTo(tradeAmount)

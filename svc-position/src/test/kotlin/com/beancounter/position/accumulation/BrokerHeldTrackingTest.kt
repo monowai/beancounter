@@ -31,6 +31,7 @@ class BrokerHeldTrackingTest {
     private val brokerB = Broker(id = "broker-b", name = "Broker B", owner = owner)
     private val hundred = BigDecimal("100")
     private val fifty = BigDecimal("50")
+    private val sold = LocalDate.of(2026, 1, 1)
 
     @Test
     fun `should track broker quantity on buy`() {
@@ -333,5 +334,20 @@ class BrokerHeldTrackingTest {
 
         assertThat(position.quantityValues.getTotal()).isEqualByComparingTo("500")
         assertThat(position.held["Broker A"]).isEqualByComparingTo("500")
+    }
+
+    @Test
+    fun `should show units sold at a broker that does not hold them as negative, splits included`() {
+        val positions = Positions()
+        listOf(
+            Trn(trnType = TrnType.BUY, asset = asset, quantity = hundred, broker = brokerA, tradeDate = sold),
+            Trn(trnType = TrnType.SELL, asset = asset, quantity = fifty, broker = brokerB, tradeDate = sold),
+            Trn(trnType = TrnType.SPLIT, asset = asset, quantity = BigDecimal("2"), tradeDate = sold.plusDays(1))
+        ).forEach { accumulator.accumulate(it, positions) }
+
+        val held = positions.getOrThrow(asset).held
+
+        assertThat(held["Broker A"]).isEqualByComparingTo("200")
+        assertThat(held["Broker B"]).isEqualByComparingTo("-100")
     }
 }

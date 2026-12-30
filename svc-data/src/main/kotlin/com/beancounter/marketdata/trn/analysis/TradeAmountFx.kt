@@ -72,7 +72,7 @@ class TradeAmountsIn(
 
 /**
  * The rate stamped on the trn at trade date, when [targetCurrency] is one it records.
- * A stamp of exactly 1 between different currencies means the rate was never computed.
+ * A stamp of zero, or of exactly 1 between different currencies, means the rate was never computed.
  */
 private fun recordedRate(
     trn: Trn,
@@ -84,5 +84,5 @@ private fun recordedRate(
             trn.portfolio.base.code -> trn.tradeBaseRate
             else -> null
         }
-    return rate?.takeUnless { it.compareTo(BigDecimal.ONE) == 0 }
+    return rate?.takeUnless { it.signum() == 0 || it.compareTo(BigDecimal.ONE) == 0 }
 }

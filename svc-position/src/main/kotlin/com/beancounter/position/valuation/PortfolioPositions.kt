@@ -9,8 +9,8 @@ import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.holdings.PositionService
-import com.beancounter.position.networth.FlowsOnDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.slf4j.LoggerFactory
@@ -27,7 +27,7 @@ class PortfolioPositions(
     private val positionService: PositionService,
     private val earmarkService: EarmarkService,
     private val tokenService: TokenService,
-    private val flowsOnDay: FlowsOnDay
+    private val tradeDayRates: TradeDayRates
 ) {
     /** Positions from an ad hoc trn query, dated at the query's trade date. */
     fun of(trnQuery: TrustedTrnQuery): Positions {
@@ -36,8 +36,7 @@ class PortfolioPositions(
             accumulate(
                 trnQuery.portfolio,
                 trnService.query(trnQuery).data.toTrns(),
-                proposedLegs(trnQuery.portfolio, valuationDate),
-                valuationDate
+                proposedLegs(trnQuery.portfolio, valuationDate)
             )
         return dated(positions, valuationDate)
     }
@@ -47,20 +46,27 @@ class PortfolioPositions(
         valuationDate: String
     ): Positions {
         val reads = read(listOf(portfolio), valuationDate).single()
-        return dated(accumulate(portfolio, reads.trns, reads.proposedLegs, valuationDate), valuationDate)
+        return dated(accumulate(portfolio, reads.trns, reads.proposedLegs), valuationDate)
     }
 
     /**
-     * Each portfolio's positions, accumulated on its own. A portfolio with no trns
-     * is left out.
+     * Each portfolio's positions, accumulated on its own in [context]'s currency and base. A portfolio
+     * with no trns is left out.
      */
     fun each(
         portfolios: Collection<Portfolio>,
-        valuationDate: String
-    ): List<Pair<Portfolio, Positions>> =
-        read(portfolios, valuationDate)
-            .filter { it.trns.isNotEmpty() }
-            .map { it.portfolio to accumulate(it.portfolio, it.trns, it.proposedLegs, valuationDate) }
+        valuationDate: String,
+        context: Portfolio
+    ): List<Pair<Portfolio, Positions>> {
+        val held = read(portfolios, valuationDate).filter { it.trns.isNotEmpty() }
+        val inContext =
+            tradeDayRates.restateEach(
+                held.map { it.portfolio.copy(currency = context.currency, base = context.base) to it.trns }
+            )
+        return held.zip(inContext) { own, (view, trns) ->
+            own.portfolio to accumulate(view, trns, own.proposedLegs)
+        }
+    }
 
     /**
      * Reads each portfolio's trns and proposed cash legs from bc-data, [READ_CONCURRENCY]
@@ -98,18 +104,14 @@ class PortfolioPositions(
     /**
      * [trns] accumulated into positions, with [legs]' earmarked cash-ccy quantity stamped
      * BEFORE market value runs so MarketValue can mint MoneyValues.earmarked per bucket.
-     * The external cash flows among [trns] dated [valuationDate] ride along on the positions,
-     * read from the same trns rather than another bc-data call.
      */
     private fun accumulate(
         portfolio: Portfolio,
         trns: List<Trn>,
-        legs: List<Trn>,
-        valuationDate: String
+        legs: List<Trn>
     ): Positions {
         val positions = positionService.build(portfolio, PositionRequest(portfolio.id, trns)).data
         earmarkService.stamp(positions, legs)
-        positions.flowsOnDay = flowsOnDay.of(portfolio, trns, valuationDate)
         return positions
     }
 

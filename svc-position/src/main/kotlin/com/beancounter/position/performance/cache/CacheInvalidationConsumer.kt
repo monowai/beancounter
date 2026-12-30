@@ -2,6 +2,7 @@ package com.beancounter.position.performance.cache
 
 import com.beancounter.common.contracts.CacheChangeType
 import com.beancounter.common.contracts.CacheInvalidationEvent
+import com.beancounter.position.accumulation.PastRates
 import com.beancounter.position.schedule.PortfolioRevaluationTrigger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -12,7 +13,8 @@ import java.util.function.Consumer
 
 @Configuration
 class CacheInvalidationConsumer(
-    private val cacheService: PerformanceCacheService
+    private val cacheService: PerformanceCacheService,
+    private val pastRates: PastRates
 ) {
     // Event-driven revaluation trigger, present only when
     // `revaluation.trigger.enabled=true`. Optional so unit tests and the
@@ -28,6 +30,7 @@ class CacheInvalidationConsumer(
     fun performanceCacheInvalidation(): Consumer<CacheInvalidationEvent> =
         Consumer { event ->
             log.debug("Received cache invalidation event: {}", event)
+            if (event.changeType == CacheChangeType.FX) pastRates.forget(event.fromDate)
             try {
                 when (event.changeType) {
                     CacheChangeType.TRANSACTION -> {

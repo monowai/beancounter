@@ -15,6 +15,7 @@ import com.beancounter.common.contracts.TrnResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.CallerRef
 import com.beancounter.common.model.FxRate
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.Portfolio
@@ -42,6 +43,8 @@ import org.assertj.core.data.Offset
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
@@ -140,10 +143,8 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should value units added in specie before the window at the closest rate held`() {
-        // An NZD fund moved into a USD portfolio 14 months ago. The 12 month window
-        // fetches prices and rates for its own dates only, so the day the units
-        // arrived has neither: the units go in at cost, at the closest rate held.
+    fun `should value units added in specie before the window at the price and rate of that day`() {
+        // Cost 5 each and worth 20 on the day they arrived, 14 months ago: before anything the chart shows.
         val nzFund =
             Asset(code = "NZFUND", id = "NZFUND-id", name = "NZ Fund", market = Market("NZX", currencyId = NZD.code))
         givenTrns(
@@ -155,6 +156,7 @@ class PerformanceInKindTransferTest {
                 price = BigDecimal("5"),
                 tradeAmount = BigDecimal("50"),
                 tradeCurrency = NZD,
+                tradePortfolioRate = BigDecimal("0.6"),
                 portfolio = portfolio
             )
         )
@@ -183,7 +185,7 @@ class PerformanceInKindTransferTest {
                 .data.series
                 .last()
 
-        assertThat(last.netContributions).isEqualByComparingTo("30")
+        assertThat(last.netContributions).isEqualByComparingTo("120")
         assertThat(last.marketValue).isEqualByComparingTo("120")
     }
 
@@ -299,9 +301,7 @@ class PerformanceInKindTransferTest {
     }
 
     @Test
-    fun `should value an in-specie reduce of an unpriced asset at the cost it was carried at`() {
-        // No market price: the snapshot carries the units at average cost. Reducing to
-        // zero clears that cost, so the flow must use the value held before the reduce.
+    fun `should not know what units came to that moved in or out without ever having a price`() {
         givenTrns(
             deposit(today.minusMonths(6), "1000"),
             inKind(TrnType.ADD, today.minusMonths(4), quantity = "10", price = "20"),
@@ -309,21 +309,41 @@ class PerformanceInKindTransferTest {
         )
         lenient().`when`(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse(emptyMap()))
 
+        val series = performanceService.calculate(portfolio, 12).data.series
+
+        // What they cost says nothing of what they were worth.
+        assertThat(series.last { it.date < today.minusMonths(4) }.netContributions).isEqualByComparingTo("1000")
+        assertThat(series.last().marketValue).isEqualByComparingTo("1000")
+        assertThat(series.last().netContributions).isNull()
+        assertThat(series.last().cumulativeReturn).isNull()
+    }
+
+    @Test
+    fun `should not value units moved in at the price of another day`() {
+        val arrived = today.minusMonths(3)
+        givenTrns(
+            trade(TrnType.BUY, today.minusMonths(6), quantity = "10", price = "20"),
+            inKind(TrnType.ADD, arrived, quantity = "10", price = "20")
+        )
+        lenient().`when`(priceService.getBulkPrices(any(), any())).thenAnswer { invocation ->
+            val dates = invocation.getArgument<BulkPriceRequest>(0).dates.filter { it != arrived.toString() }
+            BulkPriceResponse(closes = dates.associateWith { mapOf(fund.id to BigDecimal("30")) })
+        }
+
         val last =
             performanceService
                 .calculate(portfolio, 12)
                 .data.series
                 .last()
 
-        assertThat(last.marketValue).isEqualByComparingTo("1000")
-        assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
-        assertThat(last.netContributions).isEqualByComparingTo("1000")
+        assertThat(last.marketValue).isEqualByComparingTo("600")
+        assertThat(last.netContributions).isNull()
+        assertThat(last.growthOf1000).isNull()
     }
 
     @Test
-    fun `should value an in-specie reduce at its trade amount when the asset has no price or cost`() {
-        // Added at no cost and never priced: the units carry no value, so the reduce's
-        // own amount is the only measure of what left the portfolio.
+    fun `should leave units moved in without an amount out of growth, and what they later leave at`() {
+        // What they cost is not known, so growth measures the other holdings alone, on every day.
         givenTrns(
             deposit(today.minusMonths(6), "1000"),
             inKind(TrnType.ADD, today.minusMonths(4), quantity = "10", price = "0"),
@@ -331,13 +351,11 @@ class PerformanceInKindTransferTest {
         )
         lenient().`when`(priceService.getBulkPrices(any(), any())).thenReturn(BulkPriceResponse(emptyMap()))
 
-        val last =
-            performanceService
-                .calculate(portfolio, 12)
-                .data.series
-                .last()
+        val data = performanceService.calculate(portfolio, 12).data
 
-        assertThat(last.netContributions).isEqualByComparingTo("700")
+        assertThat(data.leftOut.map { it.reason }).containsExactly(LeftOut.Reason.NO_COST)
+        assertThat(data.series.last().netContributions).isEqualByComparingTo("1000")
+        assertThat(data.series.last().cumulativeReturn).isEqualByComparingTo("0")
     }
 
     @Test
@@ -374,6 +392,40 @@ class PerformanceInKindTransferTest {
         assertThat(last.marketValue).isEqualByComparingTo("1200")
         assertThat(last.cumulativeReturn).isEqualByComparingTo("0")
         assertThat(last.netContributions).isEqualByComparingTo("1200")
+    }
+
+    @ParameterizedTest
+    @CsvSource("BUY, 3, false", "BUY, 3, true", "BUY, 12, false", "ADD, 3, false", "ADD, 12, false")
+    fun `should not know the growth of units that were the first holding and cost nothing`(
+        type: TrnType,
+        monthsAgo: Long,
+        settledInPortfolio: Boolean
+    ) {
+        val date = today.minusMonths(monthsAgo)
+        givenTrns(trade(type, date, quantity = "10", price = "0", settledInPortfolio = settledInPortfolio))
+        givenPrices { "20" }
+
+        val series = performanceService.calculate(portfolio, 12).data.series
+        val combined = performanceService.aggregate(listOf(portfolio), 12, USD).data.series
+
+        assertThat(series.last().marketValue).isEqualByComparingTo("200")
+        assertThat(series.last().growthOf1000).isNull()
+        assertThat(combined.last().growthOf1000).isNull()
+    }
+
+    @Test
+    fun `should not draw a chart differently for an entry that is ignored`() {
+        val bought = trade(TrnType.BUY, today.minusMonths(3), quantity = "10", price = "20")
+        val ignored = trade(TrnType.IGNORE, today.minusMonths(5), quantity = "7", price = "20")
+        givenPrices { "20" }
+
+        val charts =
+            listOf(arrayOf(bought), arrayOf(ignored, bought)).map {
+                givenTrns(*it)
+                performanceService.calculate(portfolio, 12).data
+            }
+
+        assertThat(charts.last()).isEqualTo(charts.first())
     }
 
     @Test

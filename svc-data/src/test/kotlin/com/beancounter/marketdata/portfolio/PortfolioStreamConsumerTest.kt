@@ -1,5 +1,6 @@
 package com.beancounter.marketdata.portfolio
 
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -7,6 +8,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.math.BigDecimal
@@ -39,6 +41,9 @@ class PortfolioStreamConsumerTest {
                 name = "Stale Name",
                 marketValue = BigDecimal.TEN,
                 irr = BigDecimal.ONE,
+                gainOnDay = BigDecimal("2"),
+                gainOnDayValue = BigDecimal("8"),
+                leftOut = listOf(LeftOut("id", "FUND", "Fund", LeftOut.Reason.NO_PRICE)),
                 cashPortfolioId = null
             )
 
@@ -55,7 +60,16 @@ class PortfolioStreamConsumerTest {
         // Valuation comes from the stream.
         assertThat(saved.marketValue).isEqualTo(BigDecimal.TEN)
         assertThat(saved.irr).isEqualTo(BigDecimal.ONE)
+        assertThat(saved.gainOnDay).isEqualTo(BigDecimal("2"))
+        assertThat(saved.gainOnDayValue).isEqualTo(BigDecimal("8"))
+        assertThat(saved.leftOut?.map { it.code to it.reason }).containsExactly("FUND" to LeftOut.Reason.NO_PRICE)
         assertThat(saved.lastUpdated).isNotNull()
+
+        // The next one has every price.
+        whenever(portfolioService.findOrNull("1")).thenReturn(saved)
+        consumer.portfolioConsumer().accept(incoming.copy(leftOut = null))
+        verify(portfolioService, times(2)).maintain(captor.capture())
+        assertThat(captor.lastValue.leftOut).isNull()
     }
 
     @Test

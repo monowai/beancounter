@@ -71,8 +71,14 @@ fun percentOf(
         value.multiply(HUNDRED).divide(total, POINTS_SCALE, RoundingMode.HALF_UP)
     }
 
-/** A day's [change] against the value before it, [current] less the change, in percentage points. */
+/** [value] as a share of [total], as [percentOf]. Null when [total] is zero or less: nothing is a share of that. */
+fun shareOf(
+    value: BigDecimal,
+    total: BigDecimal
+): BigDecimal? = if (total.signum() <= 0) null else percentOf(value, total)
+
+/** A day's [change] against the value before it, [current] less the change, as [shareOf]. */
 fun changePercent(
     change: BigDecimal,
     current: BigDecimal
-): BigDecimal = percentOf(change, current.subtract(change))
+): BigDecimal? = shareOf(change, current.subtract(change))

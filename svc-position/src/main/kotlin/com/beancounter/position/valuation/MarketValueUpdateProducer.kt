@@ -3,7 +3,7 @@ package com.beancounter.position.valuation
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
-import com.beancounter.common.model.isUnpriced
+import com.beancounter.common.model.marketValueIn
 import com.beancounter.common.model.setMarketValue
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.common.utils.MathUtils.Companion.toMoney
@@ -30,9 +30,9 @@ class MarketValueUpdateProducer(
 
     /**
      * Publishes [valued]'s market value when it is today's valuation; a historical
-     * one is never published. A holding no price was found for is left out of all of it and
-     * named in the log; when that is every holding, nothing is known and the value stored
-     * before stays, with its date. Only a single portfolio's closing valuation,
+     * one is never published. One that leaves out holdings names them, unless
+     * nothing is known or what it leaves out is a debt: the value stored before then
+     * stays, with its date. Only a single portfolio's closing valuation,
      * built from its own transactions, reaches here: an aggregate belongs to no
      * portfolio, a live (delayed-quote) valuation is display only, and positions sent
      * by a caller are not known to be the portfolio's.
@@ -41,30 +41,31 @@ class MarketValueUpdateProducer(
      */
     fun publish(valued: Positions) {
         if (!dateUtils.isToday(valued.asAt)) return
-        if (valued.unpriced.isNotEmpty()) {
-            val known = valued.positions.values.any { it.quantityValues.hasPosition() && !valued.isUnpriced(it) }
+        val marketValue = valued.marketValueIn(Position.In.BASE)
+        if (marketValue == null) {
             log.warn(
-                "Market value of portfolio {} {}, no price for: {}",
+                "Market value of portfolio {} not updated, not known: {}",
                 valued.portfolio.code,
-                if (known) "is of its other holdings" else "not updated",
-                valued.unpriced.map { it.code }
+                valued.totals[Position.In.BASE]?.leftOut
             )
-            if (!known) return
+            return
         }
         // Best effort, like the send: a payload that cannot be built never fails the valuation.
-        runCatching { payload(valued) }
+        runCatching { payload(valued, toMoney(marketValue)) }
             .onSuccess(::sendMessage)
             .onFailure { log.error("Market value update for portfolio {} not built", valued.portfolio.code, it) }
     }
 
     /** [valued]'s market value as the portfolio update bc-data stores, in portfolio.base. */
-    private fun payload(valued: Positions): Portfolio {
+    private fun payload(
+        valued: Positions,
+        marketValue: BigDecimal
+    ): Portfolio {
         val portfolio = valued.portfolio
         val baseTotals = valued.totals[Position.In.BASE]
-        val marketValue = toMoney(baseTotals?.marketValue ?: BigDecimal.ZERO)
         val irr =
             baseTotals?.irr?.takeIf { it.precision() - it.scale() <= STORED_IRR_DIGITS }
-        val gainOnDay = toMoney(valued.gainOnDay(Position.In.BASE))
+        val gainOnDay = valued.gainOnDay(Position.In.BASE)?.let(::toMoney)
         val valuedAt = dateUtils.getDate(valued.asAt)
 
         log.trace(
@@ -75,7 +76,12 @@ class MarketValueUpdateProducer(
             gainOnDay,
             valuedAt
         )
-        return portfolio.setMarketValue(marketValue, irr, gainOnDay, assetClassification(valued), valuedAt)
+        return portfolio
+            .setMarketValue(marketValue, irr, gainOnDay, assetClassification(valued), valuedAt)
+            .copy(
+                gainOnDayValue = valued.gainOnDayValue(Position.In.BASE)?.let(::toMoney),
+                leftOut = baseTotals?.leftOut?.ifEmpty { null }
+            )
     }
 
     fun sendMessage(payload: Portfolio) {
@@ -92,14 +98,10 @@ class MarketValueUpdateProducer(
         }
     }
 
-    /** BASE market value summed by each position's effectiveReportCategory. */
+    /** BASE market value summed by each position's effectiveReportCategory, of those that have one. */
     private fun assetClassification(positions: Positions): Map<String, BigDecimal> =
         positions.positions.values
-            .filterNot(positions::isUnpriced)
-            .groupBy { it.asset.effectiveReportCategory }
-            .mapValues { (_, positionsInCategory) ->
-                positionsInCategory
-                    .mapNotNull { it.moneyValues[Position.In.BASE]?.marketValue }
-                    .fold(BigDecimal.ZERO) { acc, value -> acc.add(value) }
-            }
+            .mapNotNull { held -> held.moneyValues[Position.In.BASE]?.marketValue?.let { held to it } }
+            .groupBy({ (held, _) -> held.asset.effectiveReportCategory }, { (_, value) -> value })
+            .mapValues { (_, values) -> values.fold(BigDecimal.ZERO, BigDecimal::add) }
 }

@@ -7,6 +7,7 @@ import com.beancounter.common.contracts.BulkPriceResponse
 import com.beancounter.common.contracts.PriceAsset
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.contracts.SplitEvent
 import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
@@ -19,6 +20,7 @@ import com.beancounter.marketdata.assets.figi.FigiProxy
 import com.beancounter.marketdata.price.MarketDataRepo
 import com.beancounter.marketdata.price.MarketDataService
 import com.beancounter.marketdata.utils.BcMvcHelper
+import com.beancounter.marketdata.utils.RegistrationUtils.registerUser
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -134,6 +136,74 @@ class PriceRequestUnresolvedAssetTest {
         assertThat(pricedForDate).isNotNull
         assertThat(pricedForDate).hasSize(1)
         assertThat(pricedForDate!!.first().asset.id).isEqualTo(cashAsset.id)
+    }
+
+    @Test
+    fun `should answer with the closes alone when that is all that is asked for`() {
+        val asset = bcMvcHelper.asset(AssetRequest(AssetInput.toCash(USD, "CLOSES-ONLY-CASH")))
+        val priceDate = LocalDate.now()
+        marketDataRepo.save(MarketData(asset = asset, priceDate = priceDate, close = BigDecimal("1.23")))
+        val request =
+            BulkPriceRequest(
+                dates = listOf(priceDate.toString()),
+                assets = listOf(PriceAsset(assetId = asset.id)),
+                closesOnly = true
+            )
+
+        val json =
+            mockMvc
+                .perform(
+                    MockMvcRequestBuilders
+                        .post("/prices/bulk")
+                        .with(SecurityMockMvcRequestPostProcessors.jwt().jwt(bcMvcHelper.token))
+                        .content(objectMapper.writeValueAsBytes(request))
+                        .contentType(MediaType.APPLICATION_JSON)
+                ).andExpect(MockMvcResultMatchers.status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        val response = objectMapper.readValue(json, BulkPriceResponse::class.java)
+        assertThat(response.closes.getValue(priceDate.toString()).getValue(asset.id)).isEqualByComparingTo("1.23")
+        assertThat(response.data).isEmpty()
+    }
+
+    @Test
+    fun `should give the last price from before a split per share of after it when the caller knows of one`() {
+        val owner = registerUser(mockMvc, bcMvcHelper.token).id
+        val asset =
+            bcMvcHelper.asset(
+                AssetRequest(AssetInput.toRealEstate(USD, "SPLIT-UNITS", "Units", owner.orEmpty()))
+            )
+        val today = LocalDate.now()
+        marketDataRepo.save(MarketData(asset = asset, priceDate = today.minusDays(3), close = BigDecimal("500")))
+        val request =
+            PriceRequest(
+                assets = listOf(PriceAsset(assetId = asset.id)),
+                splits = mapOf(asset.id to listOf(SplitEvent(today.minusDays(1), BigDecimal("4"))))
+            )
+
+        val closes =
+            listOf(request, request.copy(splits = emptyMap())).map { asked ->
+                val json =
+                    mockMvc
+                        .perform(
+                            MockMvcRequestBuilders
+                                .post("/prices")
+                                .with(SecurityMockMvcRequestPostProcessors.jwt().jwt(bcMvcHelper.token))
+                                .content(objectMapper.writeValueAsBytes(asked))
+                                .contentType(MediaType.APPLICATION_JSON)
+                        ).andExpect(MockMvcResultMatchers.status().isOk)
+                        .andReturn()
+                        .response.contentAsString
+                objectMapper
+                    .readValue(json, PriceResponse::class.java)
+                    .data
+                    .single()
+                    .close
+            }
+
+        assertThat(closes[0]).isEqualByComparingTo("125")
+        assertThat(closes[1]).isEqualByComparingTo("500")
     }
 
     @Test

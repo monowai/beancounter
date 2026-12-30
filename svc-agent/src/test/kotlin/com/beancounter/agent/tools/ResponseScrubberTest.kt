@@ -208,6 +208,21 @@ class ResponseScrubberTest {
     }
 
     @Test
+    fun `should measure the day change of what has a value and name what is left out`() {
+        val unpriced = held("GONE", "0", "0", "0")
+        unpriced.getMoneyValues(Position.In.PORTFOLIO).apply {
+            marketValue = null
+            gainOnDay = null
+            priceData = PriceData.unknown()
+        }
+
+        val result = scrubbed(held("UP", "10500", "500", "0.05"), unpriced)
+
+        assertThat(result.dayChangePercent).isCloseTo(0.05, within(0.000001))
+        assertThat(result.leftOut).containsExactly("GONE")
+    }
+
+    @Test
     fun `day change is unknown when no position moved`() {
         assertThat(scrubbed(held("SHUT", "10000", "0", "0")).dayChangePercent).isNull()
     }

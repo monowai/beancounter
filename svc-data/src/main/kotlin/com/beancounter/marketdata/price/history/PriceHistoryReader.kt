@@ -54,7 +54,8 @@ class PriceHistoryReader(
      * the caller has trns for; stored rows that never recorded one are rebased by them.
      *
      * Implementation note: a single window query loads every row for the requested assets
-     * between [min(dates) - FALLBACK_LOOKBACK_DAYS] and [max(dates)]. Exact + nearest-prior
+     * between [min(dates) - FALLBACK_LOOKBACK_DAYS] and [max(dates)]; assets without one by
+     * the first date add the last row they had before, in one more query. Exact + nearest-prior
      * resolution then runs in memory. The prior implementation issued a per-(asset, date)
      * `findTop1...` fallback query for every weekend/holiday slot, which timed out under
      * the wealth-performance "ALL" chart load (assets × ~50 monthly dates → hundreds of DB
@@ -82,8 +83,7 @@ class PriceHistoryReader(
         // charts don't span split dates with raw pre-split closes (the DB stores raw
         // closes for any provider that doesn't carry split coefficients on each row,
         // e.g. Alpha TIME_SERIES_DAILY).
-        val stored = window.groupBy { it.asset.id }.toMutableMap()
-        topUpMissingPrivateAssets(assets, stored, maxDate)
+        val stored = (rowsBefore(window, assets, minDate) + window).groupBy { it.asset.id }
         val splits =
             stored
                 .mapValues { (id, series) ->
@@ -105,6 +105,27 @@ class PriceHistoryReader(
         logBulkTiming(assets.size, dates.size, window.size, started)
         return BulkPriceResponse(result, splitFactors(splits, dates))
     }
+
+    /**
+     * [prices] per share as it is after [knownSplits], by asset id. A split after the last stored close, or
+     * after the date that was asked for, leaves that close per share of before it.
+     */
+    fun afterSplits(
+        prices: Collection<MarketData>,
+        knownSplits: Map<String, List<SplitEvent>>
+    ): Collection<MarketData> =
+        if (knownSplits.isEmpty()) {
+            prices
+        } else {
+            prices.map { price ->
+                val splits =
+                    SplitAdjuster.splitEvents(
+                        listOf(PricePoint.from(price)),
+                        knownSplits[price.asset.id].orEmpty()
+                    )
+                adjustSeriesForSplits(listOf(price), splits).single()
+            }
+        }
 
     /** By date, then asset id, what one share held that day has since become; one is left out. */
     private fun splitFactors(
@@ -136,29 +157,24 @@ class PriceHistoryReader(
     }
 
     /**
-     * PRIVATE-market assets (user-entered prices for real estate, art, etc.) can go
-     * months between updates — the FALLBACK_LOOKBACK_DAYS window that suits listed
-     * markets is far too narrow to reach their single price row. Top up any PRIVATE
-     * asset that came back empty from the windowed load with its single latest
-     * on-or-before-maxDate row, so the existing [nearestOnOrBefore] resolution below
-     * picks it up for every requested date instead of silently omitting the asset
-     * (which pushed svc-position back onto its purchase-cost fallback, see #1045).
-     * One extra query per missing PRIVATE asset — they are rare (typically 1-2 per
-     * user) so this doesn't reintroduce the N+1 pattern the window query replaced.
+     * The last row before the window of each asset that has none in it by [minDate]: a share that has not
+     * traded for long, or a PRIVATE asset, whose owner can go months between updates (#1045). A close stands
+     * until there is a later one, however old, as it does where holdings are valued for a single day.
      */
-    private fun topUpMissingPrivateAssets(
+    private fun rowsBefore(
+        window: List<MarketData>,
         assets: Collection<Asset>,
-        stored: MutableMap<String, List<MarketData>>,
-        maxDate: LocalDate
-    ) {
-        assets
-            .asSequence()
-            .filter { it.market.code == PrivateMarketDataProvider.ID && stored[it.id].isNullOrEmpty() }
-            .forEach { asset ->
-                marketDataRepo
-                    .findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(asset, maxDate)
-                    .ifPresent { latest -> stored[asset.id] = listOf(latest) }
+        minDate: LocalDate
+    ): List<MarketData> {
+        val covered = window.filterNot { it.priceDate.isAfter(minDate) }.map { it.asset.id }.toSet()
+        val missing = assets.filterNot { it.id in covered }
+        val (private, listed) = missing.partition { it.market.code == PrivateMarketDataProvider.ID }
+        val ofPrivate =
+            private.mapNotNull {
+                marketDataRepo.findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(it, minDate).orElse(null)
             }
+        if (listed.isEmpty()) return ofPrivate
+        return ofPrivate + marketDataRepo.findLatestByAssetInAndPriceDateLessThanEqual(listed, minDate)
     }
 
     /**
@@ -211,19 +227,15 @@ class PriceHistoryReader(
     }
 
     /**
-     * Find the latest entry with `priceDate <= target` in an ascending-sorted series.
-     * Linear scan from the end — series is typically short (the FALLBACK_LOOKBACK_DAYS
-     * window keeps it bounded) so a binary-search complication isn't worth it.
+     * The latest entry with `priceDate <= target` in an ascending-sorted series. A chart asks for
+     * hundreds of dates over years of rows, so each is searched for rather than scanned to.
      */
     private fun nearestOnOrBefore(
         seriesAsc: List<MarketData>,
         target: LocalDate
     ): MarketData? {
-        for (i in seriesAsc.indices.reversed()) {
-            val md = seriesAsc[i]
-            if (!md.priceDate.isAfter(target)) return md
-        }
-        return null
+        val firstAfter = seriesAsc.binarySearch { if (it.priceDate.isAfter(target)) 1 else -1 }.inv()
+        return seriesAsc.getOrNull(firstAfter - 1)
     }
 
     /**

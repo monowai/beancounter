@@ -1,6 +1,8 @@
 package com.beancounter.position.marketvalue
 
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.utils.minusKnown
+import com.beancounter.common.utils.plusKnown
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
@@ -18,16 +20,13 @@ class Gains {
     ) {
         moneyValues.unrealisedGain =
             if (total.signum() != 0) {
-                moneyValues.marketValue.subtract(moneyValues.costValue)
+                moneyValues.marketValue minusKnown moneyValues.costValue
             } else {
                 // Closed position - no unrealised gain possible
                 BigDecimal.ZERO
             }
         moneyValues.totalGain =
-            moneyValues.unrealisedGain
-                .add(moneyValues.dividends)
-                .add(moneyValues.realisedGain)
-                .subtract(moneyValues.expenses)
-                .takeIf { moneyValues.gainKnown }
+            moneyValues.unrealisedGain plusKnown moneyValues.dividends plusKnown moneyValues.realisedGain minusKnown
+            moneyValues.expenses
     }
 }

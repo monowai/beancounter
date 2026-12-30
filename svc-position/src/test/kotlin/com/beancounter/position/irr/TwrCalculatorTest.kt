@@ -245,6 +245,123 @@ class TwrCalculatorTest {
         assertThat(growth("0" to "0", "900" to "1000", "990" to "0")).containsExactly(1000.0, 1000.0, 1100.0)
     }
 
+    @Test
+    fun `should start at the close of the first day whose value is known, also when money moved on it`() {
+        // 300 is bought on a day without a price; a year later 300 more, when both are worth 510.
+        val held = ValuationSnapshot(LocalDate.of(2024, 1, 1), null, BigDecimal("300"), true, BigDecimal.ZERO)
+        val more =
+            ValuationSnapshot(LocalDate.of(2025, 1, 1), BigDecimal("510"), BigDecimal("300"), true, BigDecimal("255"))
+
+        listOf(listOf(held, more), listOf(more)).forEach { days ->
+            assertThat(growth(days).last()).isEqualTo(1000.0)
+        }
+    }
+
+    @Test
+    fun `should start at the close of the first known day when no money moved on it`() {
+        // 400 of its income was taken back that day; what came before it is not known.
+        val start = snapshots("40000" to "0")[0].copy(valueBeforeFlow = BigDecimal("40400"))
+
+        assertThat(growth(listOf(start))).containsExactly(1000.0)
+    }
+
+    @Test
+    fun `should start at the close of the first day whose value is known, never at an older price`() {
+        // Money moves on a day without a price, when what is held had one before; the next day has its own.
+        val unpriced =
+            ValuationSnapshot(
+                LocalDate.of(2024, 1, 2),
+                null,
+                BigDecimal("100"),
+                holdsUnits = true,
+                valueBeforeFlow = BigDecimal("500"),
+                growthValue = BigDecimal("600")
+            )
+        val known = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("660"), holdsUnits = true)
+        val later = ValuationSnapshot(LocalDate.of(2024, 1, 4), BigDecimal("726"), holdsUnits = true)
+
+        assertThat(growth(listOf(unpriced, known, later))).containsExactly(null, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should wait for money on a day without a price as on any other`() {
+        // Shares bought with borrowed money: 0 before, 150 above the debt later, and then 100 comes in.
+        val held =
+            ValuationSnapshot(LocalDate.of(2024, 1, 2), null, holdsUnits = true, valueBeforeFlow = BigDecimal.ZERO)
+        val priced = ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("150"), holdsUnits = true)
+        val paid = priced.copy(LocalDate.of(2024, 1, 4), BigDecimal("250"), BigDecimal("100"))
+        val unpaid = listOf(held, priced).map { it.copy(funding = Funding(isUnpaid = true)) }
+
+        assertThat(growth(unpaid + paid)).containsExactly(null, null, 1000.0)
+        assertThat(growth(snapshots("0" to "0") + held + priced + paid)).containsExactly(1000.0, null, null, 1000.0)
+    }
+
+    @Test
+    fun `should start growth when the money for a first purchase arrives`() {
+        // Shares bought for 100, paid for two days later, when they are worth 103.
+        val unpaid =
+            snapshots("0" to "0", "3" to "0", "103" to "100", "106.09" to "0").map { it.copy(holdsUnits = true) }
+
+        assertThat(growth(unpaid)).containsExactly(null, null, 1000.0, 1030.0)
+        assertThat(calculator.calculate(unpaid)).isEqualByComparingTo("0.03")
+    }
+
+    @Test
+    fun `should go on from what it grew to when a purchase after all was taken out is paid for later`() {
+        val days =
+            snapshots(
+                "1000" to "0",
+                "1500" to "0",
+                "0" to "-1500",
+                "0" to "0",
+                "3" to "0",
+                "103" to "100",
+                "106.09" to "0"
+            ).mapIndexed { day, snapshot -> snapshot.copy(holdsUnits = day != 2) }
+
+        assertThat(growth(days)).containsExactly(1000.0, 1500.0, 1500.0, null, null, 1500.0, 1545.0)
+    }
+
+    @Test
+    fun `should not count what shares did before they were paid for`() {
+        listOf("-3" to "97", "4" to "104").forEach { (before, close) ->
+            val days = snapshots("0" to "0", "2" to "0", close to "100").map { it.copy(holdsUnits = true) }
+            val paid = days.last().copy(valueBeforeFlow = BigDecimal(before))
+
+            assertThat(growth(days.dropLast(1) + paid)).containsExactly(null, null, 1000.0)
+            // The chart has no date between the empty day and the one the money comes in.
+            assertThat(growth(listOf(days[0].copy(holdsUnits = false), paid))).containsExactly(1000.0, 1000.0)
+        }
+    }
+
+    @Test
+    fun `should not start growth without money coming in`() {
+        val never = snapshots("0" to "0", "3" to "0", "6" to "0").map { it.copy(holdsUnits = true) }
+
+        assertThat(growth(never)).containsExactly(null, null, null)
+        assertThat(calculator.calculate(never)).isNull()
+    }
+
+    @Test
+    fun `should not grow from nothing without money put in`() {
+        val nothing = snapshots("0" to "0")[0].copy(valueBeforeFlow = BigDecimal.ZERO)
+        val dividend = snapshots("100" to "0", "150" to "0")
+
+        assertThat(growth("0" to "0", "100" to "0", "150" to "0")).containsExactly(1000.0, null, null)
+        // Paid on the first day of all, and drawn at once.
+        assertThat(growth(listOf(dividend[0].copy(valueBeforeFlow = BigDecimal.ZERO), dividend[1])))
+            .containsExactly(null, null)
+        // Paid between two days of the chart, before the money of the second: growth starts with that.
+        val paidSince = snapshots("9600" to "9000")[0].copy(valueBeforeFlow = BigDecimal("600"))
+        assertThat(growth(listOf(nothing, paidSince))).containsExactly(1000.0, 1000.0)
+        // All of it taken out the day it came: nothing is left that growth would have to explain.
+        assertThat(
+            growth(listOf(nothing, nothing.copy(externalCashFlow = BigDecimal("-100"))))
+        ).containsExactly(1000.0, 1000.0)
+        // Money that comes in for shares without a price is put in all the same.
+        assertThat(growthWithGaps("0" to "0", null to "100", "150" to "0")).containsExactly(1000.0, null, 1000.0)
+    }
+
     /** 1000 held; that day's flow leaves [close], and what was held is worth [before]. */
     private fun growthAcrossFlow(
         before: String,
@@ -288,6 +405,15 @@ class TwrCalculatorTest {
     }
 
     @Test
+    fun `should have no growth from money that only repays what was owed`() {
+        // A fee of 551.58 on an empty account, given back later.
+        assertThat(growthWithGaps("0" to "0", "-551.58" to "-551.58", "0" to "551.58"))
+            .containsExactly(1000.0, null, null)
+        assertThat(growthWithGaps("-551.58" to "0", null to "551.58", "0" to "0"))
+            .containsExactly(null, null, null)
+    }
+
+    @Test
     fun `should have no growth while holdings add up to nothing`() {
         // Shares worth 1000 bought from a cash account that shows -1000.
         val days = snapshots("0" to "0", "0" to "0", "100" to "0")
@@ -297,39 +423,10 @@ class TwrCalculatorTest {
     }
 
     @Test
-    fun `should start growth when the money for a first purchase arrives`() {
-        // Shares bought for 100, paid for two days later, when they are worth 103.
-        val unpaid =
-            snapshots("0" to "0", "3" to "0", "103" to "100", "106.09" to "0").map { it.copy(holdsUnits = true) }
+    fun `should lose everything when the price of all that is held falls to nothing`() {
+        val held = snapshots("1000" to "0", "0" to "0", "0" to "0", "500" to "500").map { it.copy(holdsUnits = true) }
 
-        assertThat(growth(unpaid)).containsExactly(null, null, 1000.0, 1030.0)
-        assertThat(calculator.calculate(unpaid)).isEqualByComparingTo("0.03")
-    }
-
-    @Test
-    fun `should go on from what it grew to when a purchase after all was taken out is paid for later`() {
-        val days =
-            snapshots(
-                "1000" to "0",
-                "1500" to "0",
-                "0" to "-1500",
-                "0" to "0",
-                "3" to "0",
-                "103" to "100",
-                "106.09" to "0"
-            ).mapIndexed { day, valued -> valued.copy(holdsUnits = day != 2) }
-
-        assertThat(growth(days)).containsExactly(1000.0, 1500.0, 1500.0, null, null, 1500.0, 1545.0)
-    }
-
-    @Test
-    fun `should not count what shares did before they were paid for`() {
-        listOf("-3" to "97", "4" to "104").forEach { (before, close) ->
-            val days = snapshots("0" to "0", "2" to "0", close to "100").map { it.copy(holdsUnits = true) }
-            val paid = days.last().copy(valueBeforeFlow = BigDecimal(before))
-
-            assertThat(growth(days.dropLast(1) + paid)).containsExactly(null, null, 1000.0)
-        }
+        assertThat(growth(held)).containsExactly(1000.0, 0.0, 0.0, 0.0)
     }
 
     @Test
@@ -342,18 +439,69 @@ class TwrCalculatorTest {
     }
 
     @Test
-    fun `should not start growth without money coming in`() {
-        val never = snapshots("0" to "0", "3" to "0", "6" to "0").map { it.copy(holdsUnits = true) }
-
-        assertThat(growth(never)).containsExactly(null, null, null)
-        assertThat(calculator.calculate(never)).isNull()
-    }
-
-    @Test
     fun `should stay at nothing after a total loss`() {
         val days = arrayOf("1000" to "0", "0" to "0", "500" to "500", "600" to "0")
 
         assertThat(growth(*days)).containsExactly(1000.0, 0.0, 0.0, 0.0)
         assertThat(calculator.calculate(snapshots(*days))).isEqualByComparingTo("-1")
+    }
+
+    /** One snapshot a day; a null value is not known. */
+    private fun growthWithGaps(vararg days: Pair<String?, String>) =
+        growth(
+            days.mapIndexed { day, (value, flow) ->
+                ValuationSnapshot(
+                    LocalDate.of(2024, 1, 1).plusDays(day.toLong()),
+                    value?.let(::BigDecimal),
+                    BigDecimal(flow)
+                )
+            }
+        )
+
+    @Test
+    fun `should show no growth on a day whose value is not known and pick it up on the next`() {
+        assertThat(growthWithGaps("1000" to "0", null to "0", "1200" to "0")).containsExactly(1000.0, null, 1200.0)
+    }
+
+    @Test
+    fun `should start growth on the first day whose value is known`() {
+        assertThat(growthWithGaps(null to "500", null to "0", "900" to "0", "990" to "0"))
+            .containsExactly(null, null, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should count money that moved on a day whose value is not known from the day before it`() {
+        // 1,000 comes in beside 1,000, and the two are worth 2,200 when next known.
+        assertThat(growthWithGaps("1000" to "0", null to "1000", "2200" to "0")).containsExactly(1000.0, null, 1100.0)
+        // 500 leaves, and what stays is worth 600.
+        assertThat(growthWithGaps("1000" to "0", null to "-500", "600" to "0")).containsExactly(1000.0, null, 1100.0)
+        // The first money of all grows from the first close that is known.
+        assertThat(growthWithGaps("0" to "0", null to "1000", "1100" to "0", "1210" to "0"))
+            .containsExactly(1000.0, null, 1000.0, 1100.0)
+    }
+
+    @Test
+    fun `should have no growth once money moved whose amount is not known`() {
+        val days =
+            listOf(
+                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("1000")),
+                ValuationSnapshot(LocalDate.of(2024, 1, 2), BigDecimal("2000"), null),
+                ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("2200"))
+            )
+
+        assertThat(growth(days)).containsExactly(1000.0, null, null)
+    }
+
+    @Test
+    fun `should link growth to the value before a flow when only the value after it is not known`() {
+        // The 1,000 held is worth 1,100 when 900 comes in; together they are worth 2,200 when next known.
+        val days =
+            listOf(
+                ValuationSnapshot(LocalDate.of(2024, 1, 1), BigDecimal("1000")),
+                ValuationSnapshot(LocalDate.of(2024, 1, 2), null, BigDecimal("900"), true, BigDecimal("1100")),
+                ValuationSnapshot(LocalDate.of(2024, 1, 3), BigDecimal("2200"))
+            )
+
+        assertThat(growth(days)).containsExactly(1000.0, null, 1210.0)
     }
 }

@@ -36,7 +36,8 @@ interface TrnBrokerRepository {
             "left join fetch t.cashCurrency " +
             "where t.broker.id = ?1 " +
             "and t.portfolio.owner = ?2 " +
-            "and t.status = ?3 " +
+            "and t.tradeDate <= ?3 " +
+            "and t.status = ?4 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -45,12 +46,13 @@ interface TrnBrokerRepository {
     fun findByBrokerIdAndOwner(
         brokerId: String,
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 
     /**
      * Find settled trades (BUY/SELL/ADD/REDUCE etc.) for a specific broker for position
-     * building, up to a given date. Note: SPLIT corporate actions carry no broker and
+     * building, up to a given date. Note: SPLIT corporate actions
      * are NOT returned here — callers must also fetch [findBrokerSplits] and merge, or
      * the Accumulator builds split-unadjusted (negative) quantities.
      * Excludes PRIVATE market assets as they don't have brokers.
@@ -67,6 +69,7 @@ interface TrnBrokerRepository {
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate <= ?3 " +
             "and t.status = ?4 " +
+            "and t.trnType <> 'SPLIT' " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
             "order by t.tradeDate, t.asset.code, t.createdAt"
@@ -79,12 +82,10 @@ interface TrnBrokerRepository {
     ): Collection<Trn>
 
     /**
-     * Find broker-null SPLIT corporate actions that apply to the (portfolio, asset)
-     * combinations a broker actually trades. Split rows carry no broker, so the
-     * broker-scoped queries silently drop them — leaving a sold-out holding negative
-     * because the split that grew it was never applied. The EXISTS clause scopes each
-     * split to a portfolio+asset where this broker holds the asset, so a split in an
-     * unrelated portfolio is not pulled in.
+     * The splits of every (portfolio, asset) this broker trades, whichever broker they were recorded at, if
+     * any: a split scales the whole portfolio's holding. The trade queries leave splits out, so callers
+     * must merge these, or a sold-out holding reads negative. [TrnBrokerService.NO_BROKER] finds those of
+     * units held at no broker.
      */
     @Query(
         "select t from Trn t " +
@@ -93,14 +94,16 @@ interface TrnBrokerRepository {
             "join fetch t.portfolio " +
             "left join fetch t.cashAsset " +
             "left join fetch t.cashCurrency " +
-            "where t.broker is null " +
-            "and t.trnType = 'SPLIT' " +
+            "where t.trnType = 'SPLIT' " +
             "and t.portfolio.owner = ?2 " +
             "and t.tradeDate <= ?3 " +
             "and t.status = ?4 " +
             "and exists (" +
             "select 1 from Trn b " +
-            "where b.broker.id = ?1 " +
+            "where coalesce(b.broker.id, '" + TrnBrokerService.NO_BROKER + "') = ?1 " +
+            "and b.trnType <> 'SPLIT' " +
+            "and b.tradeDate <= ?3 " +
+            "and b.status = ?4 " +
             "and b.portfolio = t.portfolio " +
             "and b.asset = t.asset" +
             ") " +
@@ -128,7 +131,8 @@ interface TrnBrokerRepository {
             "left join fetch t.cashCurrency " +
             "where t.broker is null " +
             "and t.portfolio.owner = ?1 " +
-            "and t.status = ?2 " +
+            "and t.tradeDate <= ?2 " +
+            "and t.status = ?3 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -136,12 +140,13 @@ interface TrnBrokerRepository {
     )
     fun findWithNoBroker(
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 
     /**
      * Find ALL settled transactions with no broker assigned for position building.
-     * Includes all transaction types (BUY, SELL, SPLIT, DIVI, etc.) up to a given date.
+     * Includes all transaction types but SPLIT, up to a given date; see [findBrokerSplits].
      * Used by svc-position to build holdings with correct split-adjusted quantities.
      * Excludes PRIVATE and CASH market assets.
      * Excludes cash assets (CASH, ACCOUNT, TRADE, BANK ACCOUNT categories).
@@ -157,6 +162,7 @@ interface TrnBrokerRepository {
             "and t.portfolio.owner = ?1 " +
             "and t.tradeDate <= ?2 " +
             "and t.status = ?3 " +
+            "and t.trnType <> 'SPLIT' " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
             "order by t.tradeDate, t.asset.code, t.createdAt"
@@ -237,7 +243,8 @@ interface TrnBrokerRepository {
             "where t.asset.id = ?1 " +
             "and t.broker is not null " +
             "and t.portfolio.owner = ?2 " +
-            "and t.status = ?3 " +
+            "and t.tradeDate <= ?3 " +
+            "and t.status = ?4 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -246,6 +253,7 @@ interface TrnBrokerRepository {
     fun findByAssetAndOwner(
         assetId: String,
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 
@@ -264,7 +272,8 @@ interface TrnBrokerRepository {
             "where t.asset.id = ?1 " +
             "and t.broker is null " +
             "and t.portfolio.owner = ?2 " +
-            "and t.status = ?3 " +
+            "and t.tradeDate <= ?3 " +
+            "and t.status = ?4 " +
             "and t.trnType in ('BUY', 'SELL', 'ADD', 'REDUCE') " +
             "and t.asset.marketCode not in (" + EXCLUDED_MARKET_CODES + ") " +
             "and t.asset.category not in ('CASH', 'ACCOUNT', 'TRADE', 'BANK ACCOUNT') " +
@@ -273,6 +282,7 @@ interface TrnBrokerRepository {
     fun findWithNoBrokerByAssetAndOwner(
         assetId: String,
         owner: SystemUser,
+        tradeDate: LocalDate,
         status: TrnStatus
     ): Collection<Trn>
 

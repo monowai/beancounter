@@ -17,26 +17,33 @@ import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Trn
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.AccumulationOrder
 import com.beancounter.position.accumulation.Accumulator
 import com.beancounter.position.accumulation.BalanceBehaviour
 import com.beancounter.position.accumulation.BuyBehaviour
 import com.beancounter.position.accumulation.CashAccumulator
+import com.beancounter.position.accumulation.CostAdjustBehaviour
 import com.beancounter.position.accumulation.CurrencyResolver
 import com.beancounter.position.accumulation.DeductionBehaviour
 import com.beancounter.position.accumulation.DepositBehaviour
 import com.beancounter.position.accumulation.DividendBehaviour
 import com.beancounter.position.accumulation.ExpenseBehaviour
+import com.beancounter.position.accumulation.FxBuyBehaviour
 import com.beancounter.position.accumulation.IncomeBehaviour
 import com.beancounter.position.accumulation.ReduceBehaviour
 import com.beancounter.position.accumulation.SellBehaviour
 import com.beancounter.position.accumulation.TrnBehaviourFactory
 import com.beancounter.position.accumulation.WithdrawalBehaviour
+import com.beancounter.position.accumulation.expecting
+import com.beancounter.position.accumulation.withSameDayReversalsRated
 import com.beancounter.position.marketvalue.FxUtils
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
 import com.beancounter.position.marketvalue.PositionCalculationSupport
 import com.beancounter.position.marketvalue.PositionValuationService
 import com.beancounter.position.marketvalue.ValuationDataSource
+import com.beancounter.position.performance.EdgeCrossings
+import com.beancounter.position.valuation.PortfolioConsolidation
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -45,40 +52,74 @@ import java.time.LocalDate
 
 internal val VALUED_ON: LocalDate = LocalDate.of(2026, 1, 2)
 
-/** [trns] accumulated and valued on [VALUED_ON] at [closes] and [rates], as a request for them is. */
+/**
+ * [trns] accumulated and valued on [VALUED_ON] at [closes] of [pricedOn] and [rates], as a request for them
+ * is. A price has not moved since the day before.
+ */
 internal fun valued(
     portfolio: Portfolio,
     trns: List<Trn>,
     closes: Map<Asset, String>,
-    rates: Map<Pair<Currency, Currency>, String> = emptyMap()
+    rates: Map<Pair<Currency, Currency>, String> = emptyMap(),
+    pricedOn: LocalDate = VALUED_ON
+): Positions = valuation(closes, rates, pricedOn).value(accumulated(portfolio, trns), listOf(mock()))
+
+/** The holdings that portfolios of [portfolio]'s currencies with each of [perPortfolio] have together. */
+internal fun valuedTogether(
+    portfolio: Portfolio,
+    perPortfolio: List<List<Trn>>,
+    closes: Map<Asset, String>
 ): Positions {
-    val positions = Positions(portfolio, asAt = VALUED_ON.toString())
+    val each = perPortfolio.map { portfolio to accumulated(portfolio, it) }
+    val together = PortfolioConsolidation(mock()).consolidate(portfolio, each)
+    return valuation(closes, emptyMap()).value(together.apply { asAt = VALUED_ON.toString() }, listOf(mock()))
+}
+
+/** [recorded] as a request for them accumulates them, not yet valued. */
+internal fun accumulated(
+    portfolio: Portfolio,
+    recorded: List<Trn>
+): Positions {
+    val trns = recorded.withSameDayReversalsRated()
+    val positions = Positions(portfolio, asAt = VALUED_ON.toString()).expecting(trns)
+    val edge = EdgeCrossings(fullAccumulator())
+    AccumulationOrder.of(trns).forEach { edge.record(it, positions) }
+    return positions
+}
+
+/** An accumulator that knows every type of entry a holding or an account can have. */
+internal fun fullAccumulator(): Accumulator {
     val cashAccumulator = CashAccumulator(CurrencyResolver())
-    val behaviours =
-        listOf(
-            BuyBehaviour(),
-            BalanceBehaviour(CurrencyResolver()),
-            SellBehaviour(),
-            ReduceBehaviour(),
-            ExpenseBehaviour(),
-            DividendBehaviour(),
-            IncomeBehaviour(),
-            DeductionBehaviour(cashAccumulator),
-            DepositBehaviour(cashAccumulator),
-            WithdrawalBehaviour(cashAccumulator)
+    return Accumulator(
+        TrnBehaviourFactory(
+            listOf(
+                BalanceBehaviour(CurrencyResolver()),
+                BuyBehaviour(),
+                SellBehaviour(),
+                ReduceBehaviour(),
+                ExpenseBehaviour(),
+                DividendBehaviour(),
+                IncomeBehaviour(),
+                CostAdjustBehaviour(),
+                DeductionBehaviour(cashAccumulator),
+                DepositBehaviour(cashAccumulator),
+                WithdrawalBehaviour(cashAccumulator),
+                FxBuyBehaviour(CurrencyResolver())
+            )
         )
-    val accumulator = Accumulator(TrnBehaviourFactory(behaviours))
-    trns.forEach { accumulator.accumulate(it, positions) }
-    return valuation(closes, rates).value(positions, listOf(mock()))
+    )
 }
 
 private fun valuation(
     closes: Map<Asset, String>,
-    rates: Map<Pair<Currency, Currency>, String>
+    rates: Map<Pair<Currency, Currency>, String>,
+    pricedOn: LocalDate = VALUED_ON
 ): PositionValuationService {
     val prices =
         PriceResponse(
-            closes.map { (asset, close) -> MarketData(asset, priceDate = VALUED_ON, close = BigDecimal(close)) }
+            closes.mapValues { (_, close) -> BigDecimal(close) }.map { (asset, close) ->
+                MarketData(asset, priceDate = pricedOn, close = close, previousClose = close)
+            }
         )
     val fx =
         FxResponse(

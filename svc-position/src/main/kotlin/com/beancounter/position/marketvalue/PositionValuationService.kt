@@ -7,16 +7,28 @@ import com.beancounter.common.input.AssetInput
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
+import com.beancounter.common.model.KnownPart
+import com.beancounter.common.model.LeftOut
+import com.beancounter.common.model.LeftOut.Reason.NO_COST
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.PriceData
 import com.beancounter.common.model.Totals
+import com.beancounter.common.model.isBlankIn
+import com.beancounter.common.model.knownIn
+import com.beancounter.common.model.merged
+import com.beancounter.common.model.withKnownChange
+import com.beancounter.common.model.withKnownCost
 import com.beancounter.common.telemetry.runBlockingTraced
 import com.beancounter.common.utils.AssetKeyUtils.Companion.toKey
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.common.utils.sumKnown
 import com.beancounter.position.irr.PooledReturns
 import com.beancounter.position.irr.PositionIrr
+import com.beancounter.position.valuation.gainOnDay
+import com.beancounter.position.valuation.gainOnDayValue
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -24,12 +36,61 @@ import java.time.LocalDate
 
 private fun Positions.totalsFor(key: Position.In): Totals = requireNotNull(totals[key]) { "Missing totals for $key" }
 
-private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> {
+private fun Positions.heldWithoutPrice(prices: PriceResponse): List<Asset> =
+    withoutPrice(prices).filter { it.isHeld }.map { it.asset }
+
+private fun Positions.soldOutWithoutPrice(prices: PriceResponse): List<Position> =
+    withoutPrice(prices).filterNot { it.quantityValues.hasPosition() }
+
+private fun Positions.withoutPrice(prices: PriceResponse): List<Position> {
     val priced = prices.data.map { toKey(it.asset) }.toSet()
-    return positions.values
-        .filter { it.quantityValues.hasPosition() }
-        .map { it.asset }
-        .filterNot { toKey(it) in priced }
+    return positions.values.filterNot { toKey(it.asset) in priced }
+}
+
+/** What needs the price of one of [assets] is not known: an earlier or empty value never stands in for it. */
+private fun Positions.forgetValues(assets: List<Asset>) {
+    assets.map(::getOrCreate).forEach { position ->
+        position.moneyValues.values.forEach { it.priceData = PriceData.unknown() }
+        if (position.quantityValues.hasPosition()) position.forgetValue()
+    }
+}
+
+private fun Position.forgetValue() {
+    val isCash = CashUtils().isCash(asset)
+    moneyValues.values.forEach { values ->
+        values.marketValue = null
+        if (!isCash) values.gainOnDay = null
+    }
+}
+
+/** The change on the day of a holding whose balance was stated on it is not known; see [Position.restatedOnDay]. */
+private fun Position.forgetChangeWhenRestatedOn(date: LocalDate) {
+    restatedOnDay = deals.any { it.date == date && it.isMixed }
+    if (restatedOnDay) moneyValues.values.forEach { it.gainOnDay = null }
+}
+
+/**
+ * What was earned, by what has no value too: it came at the rate of its own day, so it needs no price. That there
+ * was none is known of cash when it is all that is held. Beside holdings with an income that is not known, it says
+ * nothing of them.
+ */
+private fun income(
+    all: KnownPart<Position>,
+    investments: KnownPart<Position>,
+    cash: KnownPart<Position>,
+    dividends: (Position) -> BigDecimal?
+): BigDecimal? {
+    val known =
+        all.parts
+            .mapNotNull(dividends)
+            .takeIf { it.isNotEmpty() }
+            ?.sumKnown()
+    val isCashAlone = investments.isEmpty && cash.parts.all { dividends(it)?.signum() == 0 }
+    return when {
+        isCashAlone -> BigDecimal.ZERO
+        known?.signum() == 0 && investments.parts.all { dividends(it) == null } -> null
+        else -> known
+    }
 }
 
 /**
@@ -70,33 +131,14 @@ class PositionValuationService(
             }
 
         val tradeCurrency = tradeCurrency(positions)
-        val baseTotals = Totals(positions.portfolio.base)
-        val pfTotals = Totals(positions.portfolio.currency)
-        val tradeTotals = Totals(tradeCurrency)
-
-        positions.setTotal(
-            Position.In.BASE,
-            baseTotals
-        )
-        positions.setTotal(
-            Position.In.PORTFOLIO,
-            pfTotals
-        )
-        positions.setTotal(
-            Position.In.TRADE,
-            tradeTotals
-        )
-
+        val asAtDate = dateUtils.getDate(positions.asAt)
+        positions.crossings = positions.crossings.filter { it.date == asAtDate }
+        positions.forgetValues(positions.heldWithoutPrice(priceResponse))
         // Calculate market values only if we have prices
         // For sold-out positions (zero quantity), prices are filtered out but we still need
         // to calculate gains from realized gains and historical cash flows
         if (priceResponse.data.isNotEmpty()) {
-            calculateMarketValues(
-                positions,
-                priceResponse,
-                fxResponse,
-                tradeCurrency
-            )
+            priceResponse.data.forEach { marketValue.value(positions, it, fxResponse.data.rates, asAtDate) }
         } else {
             logger.debug(
                 "No prices found on date {} - calculating gains from realized values only",
@@ -104,12 +146,27 @@ class PositionValuationService(
             )
         }
 
-        positions.unpriced = positions.heldWithoutPrice(priceResponse)
+        positions.soldOutWithoutPrice(priceResponse).forEach {
+            marketValue.valueSoldOut(positions, it, fxResponse.data.rates, asAtDate)
+        }
+        positions.positions.values.forEach {
+            it.forgetChangeWhenRestatedOn(asAtDate)
+            it.isDealtOnDay = it.deals.any { deal -> deal.date == asAtDate }
+            // Nothing reads them once it is valued, and what is valued can be cached.
+            it.deals.clear()
+        }
 
         // Ensure gains are calculated for ALL positions, including those without market data
         // (e.g., closed positions where quantity = 0)
         calculateGainsForAllPositions(positions)
 
+        positions.setTotal(Position.In.BASE, total(positions, Position.In.BASE, positions.portfolio.base))
+        positions.setTotal(Position.In.PORTFOLIO, total(positions, Position.In.PORTFOLIO, positions.portfolio.currency))
+        // TRADE totals can mix trade currencies, so they carry no change on day.
+        positions.setTotal(
+            Position.In.TRADE,
+            total(positions, Position.In.TRADE, tradeCurrency).copy(gainOnDay = BigDecimal.ZERO)
+        )
         weightsAndGains(positions)
         totalReturns(positions)
         classify(positions, classifications)
@@ -187,70 +244,53 @@ class PositionValuationService(
         }
     }
 
-    private fun calculateMarketValues(
+    /** What [positions] come to in [view], which is in [currency]. */
+    private fun total(
         positions: Positions,
-        priceResponse: PriceResponse,
-        fxResponse: FxResponse,
-        tradeCurrency: Currency
-    ) {
-        val baseTotals = positions.totalsFor(Position.In.BASE)
-        val refTotals = positions.totalsFor(Position.In.PORTFOLIO)
-        val tradeTotals = positions.totalsFor(Position.In.TRADE)
-        for (marketData in priceResponse.data) {
-            val position =
-                marketValue.value(
-                    positions,
-                    marketData,
-                    fxResponse.data.rates
-                )
-
-            val baseMoneyValues =
-                position.getMoneyValues(
-                    Position.In.BASE,
-                    positions.portfolio.base
-                )
-            val refMoneyValues =
-                position.getMoneyValues(
-                    Position.In.PORTFOLIO,
-                    // PORTFOLIO bucket denominates value in the portfolio's
-                    // reporting currency (mirrors MarketValue.value()). Using
-                    // asset.market.currency leaked the PRIVATE market's
-                    // placeholder USD into composite POLICY positions whose
-                    // accountingType is SGD, double-counting the FX rate.
-                    positions.portfolio.currency
-                )
-            val tradeMoneyValues =
-                position.getMoneyValues(
-                    Position.In.TRADE,
-                    tradeCurrency
-                )
-
-            baseTotals.marketValue = baseTotals.marketValue.add(baseMoneyValues.marketValue)
-            refTotals.marketValue = refTotals.marketValue.add(refMoneyValues.marketValue)
-            tradeTotals.marketValue = tradeTotals.marketValue.add(tradeMoneyValues.marketValue)
-            // TRADE totals can mix trade currencies, so they carry no change on day.
-            baseTotals.gainOnDay = baseTotals.gainOnDay.add(baseMoneyValues.gainOnDay)
-            refTotals.gainOnDay = refTotals.gainOnDay.add(refMoneyValues.gainOnDay)
-        }
+        view: Position.In,
+        currency: Currency
+    ): Totals {
+        positions.positions.values.forEach { it.getMoneyValues(view, currency) }
+        val holdings = positions.positions.values.filterNot { it.isBlankIn(view) }
+        val (cash, investments) =
+            holdings.partition { cashUtils.isCash(it.asset) }.let { (cash, others) ->
+                cash.knownIn(view) to others.knownIn(view)
+            }
+        val all = holdings.knownIn(view)
+        val measured = investments.withKnownCost(view)
+        val dividends = { holding: Position -> holding.getMoneyValues(view).dividends }
+        return Totals(
+            currency,
+            marketValue = all.total,
+            // What was paid in is known without what came back, which the gain needs too.
+            purchases =
+                investments.sumOfKnown { holding ->
+                    holding.getMoneyValues(view).takeIf(MoneyValues::isPaidInKnown)?.purchases
+                },
+            sales = investments.sumOfKnown { it.getMoneyValues(view).sales },
+            cash = cash.total,
+            income = income(all, investments, cash, dividends),
+            gain = measured.sum { it.getMoneyValues(view).totalGain },
+            gainOnDay = positions.gainOnDay(view),
+            gainOnDayValue = positions.gainOnDayValue(view),
+            leftOut =
+                (
+                    all.leftOut + measured.leftOut + investments.withKnownChange(view).leftOut +
+                        cash.counted.filter { dividends(it) == null }.map { LeftOut.of(it.asset, NO_COST) }
+                ).merged()
+        )
     }
 
     private fun weightsAndGains(positions: Positions) {
-        val baseTotals = positions.totalsFor(Position.In.BASE)
-        val refTotals = positions.totalsFor(Position.In.PORTFOLIO)
-        val tradeTotals = positions.totalsFor(Position.In.TRADE)
         val asAtDate = dateUtils.getDate(positions.asAt)
 
-        val totalsGroup = TotalsGroup(tradeTotals, baseTotals, refTotals)
         for (position in positions.positions.values) {
             val positionContext = PositionContext(position, positions, asAtDate)
-            processPositionWeightsAndGains(positionContext, totalsGroup)
+            processPositionWeightsAndGains(positionContext)
         }
     }
 
-    private fun processPositionWeightsAndGains(
-        positionContext: PositionContext,
-        totalsGroup: TotalsGroup
-    ) {
+    private fun processPositionWeightsAndGains(positionContext: PositionContext) {
         val tradeMoneyValues = calculationSupport.calculateTradeMoneyValues(positionContext.position)
         val baseMoneyValues =
             calculationSupport.calculateBaseMoneyValues(
@@ -264,46 +304,43 @@ class PositionValuationService(
             )
 
         val moneyValuesGroup = MoneyValuesGroup(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues)
-        calculationSupport.assignWeights(moneyValuesGroup, totalsGroup.baseTotals)
+        calculationSupport.assignWeights(moneyValuesGroup, positionContext.positions)
 
         if (!cashUtils.isCash(positionContext.position.asset)) {
-            processNonCashPosition(positionContext, totalsGroup, moneyValuesGroup)
-        } else {
-            calculationSupport.updateCashTotals(totalsGroup, moneyValuesGroup)
+            processNonCashPosition(positionContext, moneyValuesGroup)
         }
     }
 
     private fun processNonCashPosition(
         positionContext: PositionContext,
-        totalsGroup: TotalsGroup,
         moneyValuesGroup: MoneyValuesGroup
     ) {
         val position = positionContext.position
         val irrs = mutableMapOf<String, HoldingIrr>()
         listOf(
-            Triple(Position.In.TRADE, moneyValuesGroup.tradeMoneyValues, totalsGroup.tradeTotals),
-            Triple(Position.In.BASE, moneyValuesGroup.baseMoneyValues, totalsGroup.baseTotals),
-            Triple(Position.In.PORTFOLIO, moneyValuesGroup.portfolioMoneyValues, totalsGroup.refTotals)
-        ).forEach { (bucket, moneyValues, totals) ->
+            Position.In.TRADE to moneyValuesGroup.tradeMoneyValues,
+            Position.In.BASE to moneyValuesGroup.baseMoneyValues,
+            Position.In.PORTFOLIO to moneyValuesGroup.portfolioMoneyValues
+        ).forEach { (bucket, moneyValues) ->
             val roi = calculationSupport.calculateRoi(moneyValues)
             val irr =
                 irrs.getOrPut(position.getMoneyValues(bucket).currency.code) {
-                    holdingIrr(position, bucket, moneyValues, positionContext.asAtDate)
+                    holdingIrr(position, bucket, positionContext.asAtDate)
                 }
             moneyValues.lifetimeIrr = irr.lifetime
-            calculationSupport.updateTotals(totals, moneyValues, roi, irr.current)
+            calculationSupport.recordReturns(moneyValues, roi, irr.current)
         }
     }
 
     private fun holdingIrr(
         position: Position,
         bucket: Position.In,
-        moneyValues: MoneyValues,
         asAtDate: LocalDate
     ): HoldingIrr {
-        positionIrr.anchorOpeningCostBasis(position, moneyValues, bucket)
         position.cashFlowsIn(bucket).add(position, asAtDate, bucket)
-        if (!moneyValues.gainKnown) return HoldingIrr(current = null, lifetime = null)
+        val isWorthUnknown =
+            position.quantityValues.hasPosition() && position.getMoneyValues(bucket).marketValue == null
+        if (isWorthUnknown) return HoldingIrr(current = null, lifetime = null)
         val current = positionIrr.ofPosition(position, bucket)
         val heldOnce = position.cashFlowsIn(bucket).closedCycles.isEmpty()
         return HoldingIrr(current, lifetime = if (heldOnce) current else positionIrr.lifetime(position, bucket))

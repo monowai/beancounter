@@ -1,20 +1,19 @@
 package com.beancounter.position.valuation
 
-import com.beancounter.auth.TokenService
-import com.beancounter.client.FxService
 import com.beancounter.client.services.StaticService
-import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.exception.BusinessException
-import com.beancounter.common.model.Currency
-import com.beancounter.common.model.DayFlows
-import com.beancounter.common.model.FxRate
-import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.Crossing
+import com.beancounter.common.model.HeldSpan
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
-import com.beancounter.common.utils.MathUtils
+import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.recordCrossing
+import com.beancounter.common.model.spanTo
+import com.beancounter.common.utils.plusKnown
 import com.beancounter.position.marketvalue.AverageCost
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -32,198 +31,39 @@ import java.time.LocalDate
  */
 @Component
 class PortfolioConsolidation(
-    private val fxRateService: FxService,
-    private val tokenService: TokenService,
     private val staticService: StaticService
 ) {
     private val averageCost = AverageCost()
 
+    /** The portfolio [request]'s aggregate reports as: every portfolio is accumulated in its currencies. */
+    fun context(request: AggregateValuationRequest): Portfolio =
+        request.contextPortfolio { code ->
+            staticService.getCurrency(code) ?: throw BusinessException("Unknown currency $code")
+        }
+
     /**
-     * [perPortfolio] summed as [request]'s context portfolio, each aggregated position
-     * carrying the quantity every contributing portfolio holds.
+     * [perPortfolio], each accumulated in [context]'s currencies, summed as [context]. Each aggregated
+     * position carries the quantity every contributing portfolio holds. Quantities, cost and cash-flow
+     * history add directly. Market value, gains and IRR are (re)derived later by valuation.
      */
     fun consolidate(
-        request: AggregateValuationRequest,
+        context: Portfolio,
         perPortfolio: List<Pair<Portfolio, Positions>>
     ): Positions {
-        val contextPortfolio =
-            request.contextPortfolio { code ->
-                staticService.getCurrency(code) ?: throw BusinessException("Unknown currency $code")
+        val sources = perPortfolio.map { it.second }
+        val aggregated = Positions(context)
+        sources.flatMap { it.positions.entries }.groupBy({ it.key }, { it.value }).values.forEach { holdings ->
+            val target = aggregated.getOrCreate(holdings.first().asset)
+            holdings.forEach { target.addHolding(it) }
+            target.addCycles(holdings)
+            // Restate unit cost from the summed basis so display stays consistent.
+            target.moneyValues.values.forEach {
+                it.averageCost = averageCost.value(it.costBasis, target.quantityValues.getTotal())
             }
-        // The cost buckets are accumulated in each source portfolio's own
-        // currency. When the aggregate reports in a different currency (or
-        // spans portfolios with differing currencies) those costs must be
-        // FX-converted before summing, otherwise a raw foreign figure sits
-        // under the reporting-currency label. Market value is (re)priced
-        // later against the target rate; this keeps cost consistent with it.
-        val sourcePositions = perPortfolio.map { it.second }
-        val rates = aggregationRates(contextPortfolio, sourcePositions, request.valuationDate)
-        val aggregated = mergePositions(contextPortfolio, sourcePositions, rates)
-        aggregated.flowsOnDay = mergeFlowsOnDay(contextPortfolio, sourcePositions, rates)
+        }
+        sources.crossingsTogether().forEach(aggregated::recordCrossing)
         applyPortfolioBreakdown(aggregated, perPortfolio)
         return aggregated
-    }
-
-    /**
-     * Sum independently-accumulated per-portfolio positions into a single
-     * aggregate keyed by asset. Quantities, cost and cash-flow history add
-     * directly; TRADE and BASE buckets share a currency across a user's
-     * portfolios so they sum exactly. The PORTFOLIO bucket adopts the
-     * context (reporting) currency — exact when [sourceView] finds it.
-     * Market value, gains and IRR are (re)derived later by valuation.
-     */
-    private fun mergePositions(
-        contextPortfolio: Portfolio,
-        perPortfolio: List<Positions>,
-        rates: Map<IsoCurrencyPair, FxRate>
-    ): Positions {
-        val aggregated = Positions(contextPortfolio)
-        perPortfolio.forEach { positions ->
-            positions.positions.values.forEach { source ->
-                val target = aggregated.getOrCreate(source.asset)
-                target.addQuantities(source)
-                source.moneyValues.keys.forEach { bucket ->
-                    val from = sourceView(source, bucket, contextPortfolio)
-                    val sourceMv = source.getMoneyValues(from.bucket)
-                    target
-                        .getMoneyValues(bucket, from.targetCurrency)
-                        .addConverted(sourceMv, conversionRate(sourceMv.currency, from.targetCurrency, rates))
-                }
-                target.distinctCurrencies().forEach { bucket ->
-                    val from = sourceView(source, bucket, contextPortfolio)
-                    val rate = conversionRate(source.getMoneyValues(from.bucket).currency, from.targetCurrency, rates)
-                    target.cashFlowsIn(bucket).addConverted(source.cashFlowsIn(from.bucket), rate)
-                }
-                // Per-broker holdings survive aggregation so the UI can cap
-                // a sell at what the chosen broker actually holds.
-                source.held.forEach { (broker, qty) ->
-                    target.held.merge(broker, qty, BigDecimal::add)
-                }
-                source.subAccounts.forEach { (code, balance) ->
-                    target.subAccounts.merge(code, balance, BigDecimal::add)
-                }
-                target.adoptEarliestDates(source)
-            }
-        }
-        // Restate unit cost from the summed basis so display stays consistent.
-        aggregated.positions.values.forEach { position ->
-            val total = position.quantityValues.getTotal()
-            position.moneyValues.values.forEach { mv ->
-                mv.averageCost = averageCost.value(mv.costBasis, total)
-            }
-        }
-        return aggregated
-    }
-
-    /**
-     * Each portfolio's external cash flows on the day, converted from its own currency into
-     * the context (reporting) currency at the same spot rates as the PORTFOLIO bucket.
-     */
-    private fun mergeFlowsOnDay(
-        contextPortfolio: Portfolio,
-        perPortfolio: List<Positions>,
-        rates: Map<IsoCurrencyPair, FxRate>
-    ): DayFlows =
-        perPortfolio
-            .filterNot { it.flowsOnDay.isZero() }
-            .fold(DayFlows.NONE) { acc, positions ->
-                acc +
-                    positions.flowsOnDay.times(
-                        conversionRate(positions.portfolio.currency, contextPortfolio.currency, rates)
-                    )
-            }
-
-    /**
-     * Where [bucket]'s figures come from in [source]. A view of the source already in the target
-     * currency holds them at the rate of each trade's day, so it is used before converting
-     * [bucket]'s own view at today's rate. When BASE and PORTFOLIO both report in one currency they
-     * share their cash flows, so both are then converted from the PORTFOLIO view.
-     */
-    private fun sourceView(
-        source: Position,
-        bucket: Position.In,
-        context: Portfolio
-    ): SourceView {
-        val own = source.getMoneyValues(bucket).currency
-        val target = targetBucketCurrency(bucket, own, context)
-        val exact =
-            if (own.code == target.code) {
-                bucket
-            } else {
-                source.moneyValues.entries
-                    .firstOrNull { it.value.currency.code == target.code }
-                    ?.key
-            }
-        val sharesFlows = bucket == Position.In.BASE && context.base.code == context.currency.code
-        return SourceView(exact ?: if (sharesFlows) Position.In.PORTFOLIO else bucket, target)
-    }
-
-    private class SourceView(
-        val bucket: Position.In,
-        val targetCurrency: Currency
-    )
-
-    /**
-     * The currency each aggregated bucket is denominated in. TRADE stays in
-     * the asset's own trade currency (shared across a user's portfolios);
-     * PORTFOLIO adopts the context (reporting) currency and BASE the context
-     * base, so summed cost lands in the same currency as the (re)priced
-     * market value.
-     */
-    private fun targetBucketCurrency(
-        bucket: Position.In,
-        sourceCurrency: Currency,
-        context: Portfolio
-    ): Currency =
-        when (bucket) {
-            Position.In.TRADE -> sourceCurrency
-            Position.In.PORTFOLIO -> context.currency
-            Position.In.BASE -> context.base
-        }
-
-    /**
-     * Fetch the spot FX rates needed to convert each source bucket's cost
-     * into its aggregated (reporting) currency. A bucket [sourceView] finds
-     * in that currency needs no rate; when that is every bucket the
-     * request is skipped entirely (the common single-currency case).
-     *
-     * Cost basis is accumulated at many historical rates, so a single spot
-     * rate is an approximation — mirroring how market value is priced and
-     * how the frontend flags CUSTOM-currency cost as approximate.
-     */
-    private fun aggregationRates(
-        contextPortfolio: Portfolio,
-        perPortfolio: List<Positions>,
-        valuationDate: String
-    ): Map<IsoCurrencyPair, FxRate> {
-        val pairs =
-            perPortfolio
-                .flatMap { it.positions.values }
-                .flatMap { position ->
-                    position.moneyValues.keys.mapNotNull { bucket ->
-                        val from = sourceView(position, bucket, contextPortfolio)
-                        IsoCurrencyPair.toPair(position.getMoneyValues(from.bucket).currency, from.targetCurrency)
-                    }
-                }.plus(
-                    perPortfolio
-                        .filterNot { it.flowsOnDay.isZero() }
-                        .mapNotNull { IsoCurrencyPair.toPair(it.portfolio.currency, contextPortfolio.currency) }
-                ).toSet()
-        if (pairs.isEmpty()) return emptyMap()
-
-        val fxRequest = FxRequest(rateDate = valuationDate)
-        pairs.forEach { fxRequest.add(it) }
-        return fxRateService.getRates(fxRequest, tokenService.bearerToken).data.rates
-    }
-
-    private fun conversionRate(
-        from: Currency,
-        to: Currency,
-        rates: Map<IsoCurrencyPair, FxRate>
-    ): BigDecimal {
-        if (from.code == to.code) return BigDecimal.ONE
-        val pair = IsoCurrencyPair(from.code, to.code)
-        return rates[pair]?.rate ?: throw BusinessException("No FX rate for $pair while aggregating")
     }
 
     /**
@@ -262,40 +102,98 @@ class PortfolioConsolidation(
     }
 }
 
-private fun Position.addQuantities(source: Position) {
+/** What crossed the edge of them all: cash that one moved to settle a trade of another stayed inside. */
+private fun List<Positions>.crossingsTogether(): List<Crossing> {
+    val funded = flatMap { positions -> positions.crossings.mapNotNull { it.funds }.distinct() }
+    val inside =
+        funded
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+    return flatMap { it.crossings }.filterNot { it.funds in inside }
+}
+
+private fun Position.addHolding(source: Position) {
     quantityValues.add(source.quantityValues)
     earmarkedQuantity = earmarkedQuantity.add(source.earmarkedQuantity)
+    deals.addAll(source.deals)
+    splits.addAll(source.splits)
+    source.moneyValues.forEach { (bucket, values) -> getMoneyValues(bucket, values.currency).add(values) }
+    // Per-broker holdings survive aggregation so the UI can cap
+    // a sell at what the chosen broker actually holds.
+    source.held.forEach(::addHeld)
+    source.subAccounts.forEach { (code, balance) -> subAccounts.merge(code, balance, BigDecimal::add) }
 }
 
-/** Adds [source]'s cost and flow totals, converted at [rate]. */
-private fun MoneyValues.addConverted(
-    source: MoneyValues,
-    rate: BigDecimal
-) {
-    costValue = costValue.add(source.costValue.convertedAt(rate))
-    costBasis = costBasis.add(source.costBasis.convertedAt(rate))
-    purchases = purchases.add(source.purchases.convertedAt(rate))
-    sales = sales.add(source.sales.convertedAt(rate))
-    dividends = dividends.add(source.dividends.convertedAt(rate))
-    fees = fees.add(source.fees.convertedAt(rate))
-    expenses = expenses.add(source.expenses.convertedAt(rate))
-    realisedGain = realisedGain.add(source.realisedGain.convertedAt(rate))
-    gainKnown = gainKnown && source.gainKnown
+/** Adds [source]'s cost and flow totals, in the same currency. */
+private fun MoneyValues.add(source: MoneyValues) {
+    costValue = costValue plusKnown source.costValue
+    costBasis = costBasis plusKnown source.costBasis
+    purchases = purchases plusKnown source.purchases
+    sales = sales plusKnown source.sales
+    dividends = dividends plusKnown source.dividends
+    expenses = expenses plusKnown source.expenses
+    realisedGain = realisedGain plusKnown source.realisedGain
 }
 
-private fun BigDecimal.convertedAt(rate: BigDecimal): BigDecimal = MathUtils.convert(this, rate)
-
-private fun Position.adoptEarliestDates(source: Position) {
-    dateValues.firstTransaction = earliest(dateValues.firstTransaction, source.dateValues.firstTransaction)
-    dateValues.opened = earliest(dateValues.opened, source.dateValues.opened)
-}
-
-private fun earliest(
-    a: LocalDate?,
-    b: LocalDate?
-): LocalDate? =
-    when {
-        a == null -> b
-        b == null -> a
-        else -> if (a.isBefore(b)) a else b
+/**
+ * The dates and cash flows of [holdings] together. What one portfolio sold out of is still the holding
+ * they have together while another keeps its units, so their current cycle opens when none of them held any.
+ * What one of them earned or paid while it held none itself is of the cycle they were in together then.
+ */
+private fun Position.addCycles(holdings: List<Position>) {
+    dateValues.firstTransaction = holdings.mapNotNull { it.dateValues.firstTransaction }.minOrNull()
+    val spans = holdings.flatMap { it.spans() }.sortedWith(compareBy({ it.held.from }, { it.held.to }))
+    val before = currentCycle(spans)
+    val current = spans.drop(before)
+    val first = current.firstOrNull()?.held
+    dateValues.opened = first?.opened
+    holdings.forEach { source ->
+        val cyclesBefore = spans.take(before).count { it.holding === source }
+        val isClosed = { entry: PeriodicCashFlows.Entry ->
+            if (holdings.size > 1 && entry.isUnheld && first != null) {
+                before > 0 && entry.isBefore(first.from)
+            } else {
+                entry.cycle < cyclesBefore
+            }
+        }
+        distinctCurrencies().forEach { cashFlowsIn(it).add(source.cashFlowsIn(it), isClosed) }
     }
+}
+
+/** What is earned on the day of a purchase was earned by what was held before it; see [TrnType.sameDayOrder]. */
+private fun PeriodicCashFlows.Entry.isBefore(opened: LocalDate) = date < opened || (date == opened && isIncome)
+
+/** One time that [holding] was held. */
+private class Span(
+    val holding: Position,
+    val held: HeldSpan
+)
+
+/** Each time it was held: none when all it had was a dividend or a cost. */
+private fun Position.spans(): List<Span> {
+    if (quantityValues.getTotal().signum() == 0 && quantityValues.sold.signum() == 0 && dateValues.closed == null) {
+        return emptyList()
+    }
+    val end = if (quantityValues.hasPosition()) LocalDate.MAX else dateValues.closed ?: dateValues.last
+    return (soldOutSpans + listOfNotNull(spanTo(end))).map { Span(this, it) }
+}
+
+/**
+ * Which of [spans], in date order, starts the last unbroken run of them. One that starts on the day the others
+ * end carries on when another portfolio held or bought that day, and starts anew when the same one bought again.
+ */
+private fun currentCycle(spans: List<Span>): Int {
+    var start = 0
+    var end = LocalDate.MIN
+    spans.forEachIndexed { index, span ->
+        val (_, from, to) = span.held
+        if (from > end || (from == end && spans.areOfOneHoldingOn(end))) start = index
+        end = maxOf(end, to)
+    }
+    return start
+}
+
+private fun List<Span>.areOfOneHoldingOn(day: LocalDate) =
+    filter { day in it.held.from..it.held.to }.distinctBy { it.holding }.size == 1

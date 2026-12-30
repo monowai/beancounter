@@ -155,9 +155,10 @@ class IncomeAnalysisServiceTest {
         assertThat(report("EUR").totalIncome).isEqualByComparingTo("90")
     }
 
-    @Test
-    fun `should use todays rate when the recorded rate was never stamped`() {
-        held(income("100", usd, portfolioRate = "1"))
+    @ParameterizedTest
+    @ValueSource(strings = ["1", "0"])
+    fun `should use todays rate when the recorded rate was never stamped`(unstamped: String) {
+        held(income("100", usd, portfolioRate = unstamped))
         todayRate(usd, sgd, "1.25")
 
         assertThat(report("SGD").totalIncome).isEqualByComparingTo("125")

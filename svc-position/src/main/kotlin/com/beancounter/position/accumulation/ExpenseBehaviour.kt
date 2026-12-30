@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service
 @Service
 class ExpenseBehaviour(
     currencyResolver: CurrencyResolver = CurrencyResolver()
-) : AmountBehaviour(currencyResolver, MoneyValues::expenses, { it.returned.negate() }) {
+) : AmountBehaviour(currencyResolver, MoneyValues::expenses, { it.returned?.negate() }) {
     override val supportedType: TrnType
         get() = TrnType.EXPENSE
 }

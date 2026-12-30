@@ -262,6 +262,30 @@ interface TrnRepository :
     ): Collection<Trn>
 
     /**
+     * Trns of the days [from] one [to] another that were recorded without one of their rates. One of type
+     * [unrated] needs none.
+     */
+    @Query(
+        "select t from Trn t " +
+            "join fetch t.asset " +
+            "join fetch t.tradeCurrency " +
+            "join fetch t.portfolio " +
+            "left join fetch t.cashAsset " +
+            "left join fetch t.cashCurrency " +
+            "where t.status = :status " +
+            "and t.trnType <> :unrated " +
+            "and t.tradeDate between :from and :to " +
+            "and (t.tradePortfolioRate = 0 or t.tradeBaseRate = 0 or t.tradeCashRate = 0) " +
+            "order by t.tradeDate asc, t.createdAt asc"
+    )
+    fun findWithoutRates(
+        status: TrnStatus,
+        unrated: TrnType,
+        from: LocalDate,
+        to: LocalDate
+    ): Collection<Trn>
+
+    /**
      * Find transactions with a specific status for portfolios owned by the given user, bounded to
      * those whose tradeDate is on or before [asAt]. Used for the cross-portfolio proposed-review
      * view — `asAt` defaults to today at the controller, so not-yet-due (future-dated) proposed

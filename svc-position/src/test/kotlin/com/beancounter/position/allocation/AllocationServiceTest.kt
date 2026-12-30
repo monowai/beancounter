@@ -10,8 +10,10 @@ import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.position.composite.AssetConfigClient
 import com.beancounter.position.composite.PrivateAssetConfigDto
@@ -21,6 +23,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
@@ -30,7 +34,7 @@ import org.mockito.kotlin.whenever
 import java.math.BigDecimal
 
 /**
- * Unit tests for [AllocationService.convertPositionsToCurrency].
+ * Unit tests for [AllocationService].
  */
 @ExtendWith(MockitoExtension::class)
 class AllocationServiceTest {
@@ -47,107 +51,7 @@ class AllocationServiceTest {
 
     @BeforeEach
     fun setUp() {
-        allocationService = AllocationService(tokenService, fxService, assetConfigClient)
-    }
-
-    @Test
-    fun `convertPositionsToCurrency applies FX rate to PORTFOLIO view`() {
-        val usd = Currency("USD")
-        val sgd = Currency("SGD")
-        val portfolio = TestHelpers.createTestPortfolio(currencyCode = "USD")
-        val position = TestHelpers.createTestPosition(portfolio = portfolio)
-        val portfolioValues = MoneyValues(usd).apply { marketValue = BigDecimal("1000") }
-        val baseValues = MoneyValues(usd).apply { marketValue = BigDecimal("1000") }
-        val tradeValues = MoneyValues(usd).apply { marketValue = BigDecimal("1000") }
-        position.moneyValues[Position.In.PORTFOLIO] = portfolioValues
-        position.moneyValues[Position.In.BASE] = baseValues
-        position.moneyValues[Position.In.TRADE] = tradeValues
-
-        val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
-        positions.totals[Position.In.PORTFOLIO] =
-            Totals(currency = usd, marketValue = BigDecimal("1000"), gainOnDay = BigDecimal("10"))
-
-        val pair = IsoCurrencyPair(from = "USD", to = "SGD")
-        val rate = BigDecimal("1.35")
-        whenever(tokenService.bearerToken).thenReturn("bearer")
-        whenever(fxService.getRates(any<FxRequest>(), eq("bearer"))).thenReturn(
-            FxResponse(
-                FxPairResults(rates = mapOf(pair to FxRate(from = usd, to = sgd, rate = rate)))
-            )
-        )
-
-        val result = allocationService.convertPositionsToCurrency(positions, "SGD", "2024-01-15")
-
-        val converted =
-            result.positions.values
-                .first()
-                .moneyValues[Position.In.PORTFOLIO]!!
-        assertThat(converted.currency.code).isEqualTo("SGD")
-        assertThat(converted.marketValue).isEqualByComparingTo("1350")
-        assertThat(result.totals.getValue(Position.In.PORTFOLIO).gainOnDay).isEqualByComparingTo("13.5")
-        // TRADE and BASE views should not be touched
-        assertThat(
-            result.positions.values
-                .first()
-                .moneyValues[Position.In.BASE]!!
-                .currency.code
-        ).isEqualTo("USD")
-        assertThat(
-            result.positions.values
-                .first()
-                .moneyValues[Position.In.TRADE]!!
-                .currency.code
-        ).isEqualTo("USD")
-        assertThat(result.totals[Position.In.PORTFOLIO]!!.currency.code).isEqualTo("SGD")
-        assertThat(result.totals[Position.In.PORTFOLIO]!!.marketValue).isEqualByComparingTo("1350")
-    }
-
-    @Test
-    fun `convertPositionsToCurrency is a no-op when source equals target`() {
-        val usd = Currency("USD")
-        val portfolio = TestHelpers.createTestPortfolio(currencyCode = "USD")
-        val position = TestHelpers.createTestPosition(portfolio = portfolio)
-        position.moneyValues[Position.In.PORTFOLIO] =
-            MoneyValues(usd).apply { marketValue = BigDecimal("1000") }
-        val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
-        positions.totals[Position.In.PORTFOLIO] =
-            Totals(currency = usd, marketValue = BigDecimal("1000"))
-
-        val result = allocationService.convertPositionsToCurrency(positions, "USD", "2024-01-15")
-
-        assertThat(
-            result.positions.values
-                .first()
-                .moneyValues[Position.In.PORTFOLIO]!!
-                .marketValue
-        ).isEqualByComparingTo("1000")
-        verify(fxService, org.mockito.kotlin.never()).getRates(any<FxRequest>(), any())
-    }
-
-    @Test
-    fun `convertPositionsToCurrency returns positions unchanged when no FX rate resolves`() {
-        val usd = Currency("USD")
-        val portfolio = TestHelpers.createTestPortfolio(currencyCode = "USD")
-        val position = TestHelpers.createTestPosition(portfolio = portfolio)
-        position.moneyValues[Position.In.PORTFOLIO] =
-            MoneyValues(usd).apply { marketValue = BigDecimal("1000") }
-        val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
-        positions.totals[Position.In.PORTFOLIO] =
-            Totals(currency = usd, marketValue = BigDecimal("1000"))
-
-        whenever(tokenService.bearerToken).thenReturn("bearer")
-        whenever(fxService.getRates(any<FxRequest>(), eq("bearer")))
-            .thenReturn(FxResponse(FxPairResults(rates = emptyMap())))
-
-        val result = allocationService.convertPositionsToCurrency(positions, "SGD", "2024-01-15")
-
-        assertThat(
-            result.positions.values
-                .first()
-                .moneyValues[Position.In.PORTFOLIO]!!
-                .currency.code
-        ).isEqualTo("USD")
-        assertThat(result.totals[Position.In.PORTFOLIO]!!.marketValue).isEqualByComparingTo("1000")
+        allocationService = AllocationService(tokenService, assetConfigClient)
     }
 
     @Test
@@ -301,6 +205,92 @@ class AllocationServiceTest {
         verify(assetConfigClient, org.mockito.kotlin.never()).find(any())
     }
 
+    private val nzd = Currency("NZD")
+    private val nzdPortfolio = TestHelpers.createTestPortfolio(currencyCode = "NZD", baseCurrency = "NZD")
+
+    /** Shares worth 1,000 beside a cash account that holds [cash]. */
+    private fun sharesAnd(cash: String): Positions {
+        val shares = TestHelpers.createTestAsset(code = "AAA", marketCode = "US")
+        val account =
+            TestHelpers.createTestAsset(code = "NZD", marketCode = "CASH").apply {
+                assetCategory = AssetCategory(AssetCategory.CASH, "Cash")
+            }
+        val held =
+            listOf(shares to BigDecimal("1000"), account to BigDecimal(cash)).map { (asset, value) ->
+                Position(asset, nzdPortfolio).apply {
+                    moneyValues[Position.In.PORTFOLIO] = MoneyValues(nzd).apply { marketValue = value }
+                }
+            }
+        return TestHelpers.createTestPositions(nzdPortfolio, held).apply {
+            totals[Position.In.PORTFOLIO] = Totals(nzd, marketValue = BigDecimal("1000") + BigDecimal(cash))
+        }
+    }
+
+    @Test
+    fun `should have no shares when an overdrawn account without a rate is left out`() {
+        val positions = sharesAnd(cash = "0")
+        val account = positions.positions.values.single { it.asset.code == "NZD" }
+        account.moneyValues[Position.In.TRADE] = MoneyValues(nzd).apply { marketValue = BigDecimal("-200") }
+        account.getMoneyValues(Position.In.PORTFOLIO).marketValue = null
+        positions.totals[Position.In.PORTFOLIO] =
+            Totals(nzd, marketValue = null, leftOut = listOf(LeftOut.of(account)))
+
+        val data = allocationService.calculateAllocation(positions)
+
+        assertThat(listOf(data.totalValue, data.cashAllocation, data.equityAllocation, data.housingAllocation))
+            .containsOnlyNulls()
+        assertThat(data.categoryBreakdown.values.map { it.percentage }).containsOnlyNulls()
+        assertThat(data.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY).marketValue)
+            .isEqualByComparingTo("1000")
+        assertThat(data.leftOut).singleElement().matches { it.debt }
+    }
+
+    @Test
+    fun `should count an overdrawn account against the rest, so the parts add up`() {
+        val data = allocationService.calculateAllocation(sharesAnd(cash = "-200"))
+
+        val shares = data.categoryBreakdown.getValue(AssetCategory.REPORT_EQUITY)
+        val cash = data.categoryBreakdown.getValue(AssetCategory.REPORT_CASH)
+        assertThat(data.totalValue).isEqualByComparingTo("800")
+        assertThat(shares.percentage).isEqualByComparingTo("125")
+        assertThat(cash.marketValue).isEqualByComparingTo("-200")
+        assertThat(cash.percentage).isEqualByComparingTo("-25")
+        assertThat(data.cashAllocation).isEqualByComparingTo("-25")
+    }
+
+    @Test
+    fun `should not name an account stated at zero as held`() {
+        val data = allocationService.calculateAllocation(sharesAnd(cash = "0"))
+
+        assertThat(data.heldAssetIds).containsExactly("AAA")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["-1000", "-1500"])
+    fun `should show values but no percentages when they add up to nothing or less`(overdrawn: String) {
+        val data = allocationService.calculateAllocation(sharesAnd(overdrawn))
+
+        assertThat(data.categoryBreakdown.values.map { it.marketValue?.toInt() })
+            .containsExactlyInAnyOrder(1000, overdrawn.toInt())
+        assertThat(data.categoryBreakdown.values.map { it.percentage }).containsOnlyNulls()
+        assertThat(listOf(data.cashAllocation, data.equityAllocation, data.housingAllocation)).containsOnlyNulls()
+        assertThat(data.heldAssetIds).hasSize(2)
+    }
+
+    @Test
+    fun `should convert the parts of an allocation that adds up to nothing`() {
+        val pair = IsoCurrencyPair("NZD", "SGD")
+        whenever(tokenService.bearerToken).thenReturn("token")
+        whenever(fxService.getRates(any(), any()))
+            .thenReturn(FxResponse(FxPairResults(mapOf(pair to FxRate(nzd, Currency("SGD"), BigDecimal("0.8"))))))
+
+        val data = allocationService.calculateAllocation(sharesAnd(cash = "-1000"))
+        val converted = allocationService.convertCurrency(data, "SGD", fxService)
+
+        assertThat(converted.categoryBreakdown.getValue(AssetCategory.REPORT_CASH).marketValue)
+            .isEqualByComparingTo("-800")
+    }
+
     @Test
     fun `convertCurrency FX-scales compositeLiquid and compositeNonLiquid`() {
         // Allocation originally USD; user requests SGD. The composite-split
@@ -333,5 +323,17 @@ class AllocationServiceTest {
         assertThat(result.compositeLiquid).isEqualByComparingTo(BigDecimal("223912.96"))
         assertThat(result.compositeNonLiquid).isEqualByComparingTo(BigDecimal("58237.45"))
         assertThat(result.heldWrapperValue).isEqualByComparingTo(BigDecimal("12873.00"))
+    }
+
+    @Test
+    fun `should not know an allocation in a currency that has no rate`() {
+        whenever(tokenService.bearerToken).thenReturn("bearer")
+        whenever(fxService.getRates(any<FxRequest>(), eq("bearer"))).thenReturn(FxResponse(FxPairResults()))
+        val inUsd = AllocationData(totalValue = BigDecimal("1000"), currency = "USD", compositeLiquid = BigDecimal.ZERO)
+
+        val inSgd = allocationService.convertCurrency(inUsd, "SGD", fxService, "2024-01-15")
+
+        assertThat(inSgd.totalValue).isNull()
+        assertThat(inSgd.compositeLiquid).isEqualByComparingTo("0")
     }
 }

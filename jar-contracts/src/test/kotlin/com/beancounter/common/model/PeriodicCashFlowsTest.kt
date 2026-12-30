@@ -111,6 +111,20 @@ class PeriodicCashFlowsTest {
     }
 
     @Test
+    fun `should keep no trace of an entry reversed the same day, whichever comes first`() {
+        val entry = add(null).copy(trnType = TrnType.EXPENSE, tradeAmount = BigDecimal("40"))
+        val reversal = entry.copy(tradeAmount = BigDecimal("-40"))
+        val dividend = entry.copy(trnType = TrnType.DIVI)
+
+        listOf(listOf(entry, reversal), listOf(reversal, entry)).forEach { pair ->
+            assertThat(PeriodicCashFlows().apply { pair.forEach { add(it) } }.cashFlows).isEmpty()
+        }
+        assertThat(PeriodicCashFlows().apply { listOf(entry, dividend).forEach { add(it) } }.cashFlows).hasSize(2)
+        val later = reversal.copy(tradeDate = entry.tradeDate.plusDays(1))
+        assertThat(PeriodicCashFlows().apply { listOf(entry, later).forEach { add(it) } }.cashFlows).hasSize(2)
+    }
+
+    @Test
     fun `should keep a reversed dividend as money paid back`() {
         assertThat(flowOf(TrnType.DIVI, "-25")).isEqualTo(-25.0)
     }

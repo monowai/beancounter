@@ -93,11 +93,12 @@ class ValuationService
             }
 
         private fun computeAggregatedPositions(request: AggregateValuationRequest): PositionResponse {
-            val perPortfolio = portfolioPositions.each(request.portfolios, request.valuationDate)
+            val context = portfolioConsolidation.context(request)
+            val perPortfolio = portfolioPositions.each(request.portfolios, request.valuationDate, context)
             if (perPortfolio.isEmpty()) {
                 return PositionResponse()
             }
-            val aggregated = portfolioConsolidation.consolidate(request, perPortfolio)
+            val aggregated = portfolioConsolidation.consolidate(context, perPortfolio)
             if (!request.valuationDate.equals(DateUtils.TODAY, ignoreCase = true)) {
                 aggregated.asAt = request.valuationDate
             }

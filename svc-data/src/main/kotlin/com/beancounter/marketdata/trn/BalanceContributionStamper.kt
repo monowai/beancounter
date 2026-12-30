@@ -15,16 +15,12 @@ import java.time.temporal.ChronoUnit
  * Read-time enrichment for BALANCE snapshots of contribution-driven private
  * assets (CPF, pensions).
  *
- * A BALANCE is a point-in-time snapshot of an account whose balance grows
- * mostly from FRESH CONTRIBUTIONS, with interest on top. Without separating
- * the two, svc-position can only treat every balance increase as either all
- * gain (absurd growth) or all principal (no gain). This stamps each non-first
- * snapshot with the contribution recognised since the prior snapshot — derived
- * from the asset's [PrivateAssetConfig.monthlyContribution] — so svc-position
- * can grow cost basis by contributions and surface only interest as gain.
+ * Stamps each non-first snapshot with the contribution planned since the prior
+ * snapshot, derived from the asset's [PrivateAssetConfig.monthlyContribution].
  *
- * The value is an ESTIMATE (the configured contribution, not recorded actuals)
- * and is never persisted — [Trn.contribution] is `@Transient`.
+ * The value is an ESTIMATE (the configured contribution, not recorded actuals):
+ * svc-position counts only recorded money as paid in and reads none of it. It
+ * is never persisted — [Trn.contribution] is `@Transient`.
  */
 @Component
 class BalanceContributionStamper(
@@ -45,8 +41,7 @@ class BalanceContributionStamper(
             .forEach { (key, series) ->
                 val monthly = monthlyEquivalent(configByAsset[key.second]) ?: return@forEach
                 val ordered = series.sortedWith(compareBy({ it.tradeDate }, { it.createdAt }))
-                // First snapshot is the starting principal — leave contribution
-                // null so svc-position pins cost at that balance (gain 0).
+                // First snapshot is the starting principal: nothing was planned before it.
                 for (i in 1 until ordered.size) {
                     val months =
                         ChronoUnit.MONTHS

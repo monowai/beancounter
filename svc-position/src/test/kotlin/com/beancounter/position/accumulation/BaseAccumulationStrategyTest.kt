@@ -77,7 +77,7 @@ internal class BaseAccumulationStrategyTest {
 
         // When applying multi-currency update
         var updateCallCount = 0
-        val expectedRates = mutableListOf<BigDecimal>()
+        val expectedRates = mutableListOf<BigDecimal?>()
         testStrategy.applyMultiCurrencyUpdate(context, trn) { moneyValues, rate ->
             updateCallCount++
             expectedRates.add(rate)
@@ -200,7 +200,7 @@ internal class BaseAccumulationStrategyTest {
         override fun applyMultiCurrencyUpdate(
             context: CurrencyContext,
             trn: Trn,
-            updateFunction: (com.beancounter.common.model.MoneyValues, BigDecimal) -> Unit
+            updateFunction: (com.beancounter.common.model.MoneyValues, BigDecimal?) -> Unit
         ) {
             super.applyMultiCurrencyUpdate(context, trn, updateFunction)
         }

@@ -115,6 +115,23 @@ class PrivateMarketDataProviderBatchTest {
     }
 
     @Test
+    fun `should leave out an asset nobody has priced`() {
+        val unpriced = privateAsset("DATA6G-PRIV-UNKNOWN", AssetCategory.RE)
+        val account = privateAsset("DATA6G-SETTLEMENT", AssetCategory.TRADE)
+
+        val result = provider.getMarketData(PriceRequest(assets = listOf(unpriced, account).map { PriceAsset(it) }))
+
+        assertThat(result.map { it.asset.id to it.close.toInt() }).containsExactly(account.id to 1)
+    }
+
+    private fun privateAsset(
+        code: String,
+        category: String
+    ) = assetRepository.save(
+        Asset(code = code, market = privateMarket, marketCode = privateMarket.code, category = category)
+    )
+
+    @Test
     fun `getMarketData still prices ACCOUNT assets at 1 without consulting stored rows`() {
         val account =
             assetRepository.save(

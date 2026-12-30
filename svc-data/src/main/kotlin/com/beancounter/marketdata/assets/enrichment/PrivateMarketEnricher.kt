@@ -70,7 +70,8 @@ class PrivateMarketEnricher(
             accountingType = accountingType,
             systemUser = systemUser,
             institutionId = institutionService.resolveLink(assetInput.institutionId, null, systemUser),
-            status = assetInput.status ?: Status.Active
+            status = assetInput.status ?: Status.Active,
+            expectedReturnRate = assetInput.expectedReturnRate?.orElse(null)
         )
     }
 

@@ -94,56 +94,79 @@ class IrrCalculator(
         val amounts = flows.values.map { it.toDouble() }.toDoubleArray()
         val times = flows.keys.map { ChronoUnit.DAYS.between(first, it).toDouble() / span }.toDoubleArray()
         val signChanges = amounts.asSequence().zipWithNext().count { (one, next) -> one * next < 0 }
-        return solve(amounts, times, side = gain, step = if (signChanges == 1) COARSE else FINE)
+        return bracket(PresentValue(amounts, times), side = gain, firstStep = if (signChanges == 1) COARSE else FINE)
     }
 
     /**
      * The root nearest zero growth on the gain's [side], as several rates can fit flows that change
-     * sign more than once, and on the other side only when there is none.
+     * sign more than once. One on the other side alone calls a loss a gain, or a gain a loss: no return.
+     *
+     * Walks away from zero in widening steps until the present value changes sign, and solves there. A step
+     * can also go over two rates that both fit: the value then turns back towards where it came from, so
+     * its turning point tells.
      */
-    private fun solve(
-        amounts: DoubleArray,
-        times: DoubleArray,
-        side: Int,
-        step: Double
-    ): Double? {
-        // Discounted to the first flow for a gain and to the last for a loss: the same sign and roots, and
-        // the largest term never leaves the range of a Double.
-        val presentValue =
-            UnivariateFunction { growth ->
-                val from = if (growth < 0) times.last() else times.first()
-                amounts.indices.sumOf { amounts[it] * exp(growth * (from - times[it])) }
-            }
-        return bracket(presentValue, side, step) ?: bracket(presentValue, -side, step)
-    }
-
-    /** Walks away from zero in widening steps until [presentValue] changes sign, and solves there. */
     private fun bracket(
-        presentValue: UnivariateFunction,
+        worth: PresentValue,
         side: Int,
         firstStep: Double
     ): Double? {
+        val direction = if (worth.at(0.0, side) < 0) -1 else 1
+        val height = UnivariateFunction { direction * worth.at(it, side) }
+        val slope = UnivariateFunction { direction * worth.slopeAt(it, side) }
         var near = 0.0
         var step = firstStep
-        val atZero = presentValue.value(near)
         while (near < WIDEST) {
             val far = near + step
-            if (presentValue.value(side * far) * atZero <= 0) {
-                // A solver keeps the solve it is on in fields, so each solve has its own.
-                return BrentSolver(ACCURACY).solve(
-                    MAX_EVALUATIONS,
-                    presentValue,
-                    minOf(side * near, side * far),
-                    maxOf(
-                        side * near,
-                        side * far
-                    )
-                )
+            val low =
+                when {
+                    height.value(far) <= 0 -> far
+                    slope.value(near) < 0 && slope.value(far) > 0 -> solve(slope, near, far)
+                    else -> null
+                }
+            if (low != null && height.value(low) <= 0) {
+                return side * solve(height, near, low)
             }
             near = far
             step *= WIDEN
         }
         return null
+    }
+
+    /**
+     * Where [function] is nothing between [from] and [to]. A solver keeps the solve it is on in fields, so
+     * each solve has its own.
+     */
+    private fun solve(
+        function: UnivariateFunction,
+        from: Double,
+        to: Double
+    ): Double = BrentSolver(ACCURACY).solve(MAX_EVALUATIONS, function, from, to)
+
+    /**
+     * What flows of [amounts] at [times] are worth at the start, at a log growth so far from zero on one
+     * side. Discounted to the first flow for a gain and to the last for a loss: the same sign and roots,
+     * and the largest term never leaves the range of a Double.
+     */
+    private class PresentValue(
+        private val amounts: DoubleArray,
+        private val times: DoubleArray
+    ) {
+        fun at(
+            distance: Double,
+            side: Int
+        ) = amounts.indices.sumOf { amounts[it] * exp(-distance * lag(it, side)) }
+
+        /** How fast [at] rises with the distance. */
+        fun slopeAt(
+            distance: Double,
+            side: Int
+        ) = amounts.indices.sumOf { -lag(it, side) * amounts[it] * exp(-distance * lag(it, side)) }
+
+        /** How far a flow is from the one it is discounted to: never less than nothing. */
+        private fun lag(
+            index: Int,
+            side: Int
+        ) = if (side > 0) times[index] - times.first() else times.last() - times[index]
     }
 
     companion object {

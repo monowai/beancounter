@@ -1,6 +1,7 @@
 package com.beancounter.position.networth
 
 import com.beancounter.auth.TokenService
+import com.beancounter.client.Assets
 import com.beancounter.client.FxService
 import com.beancounter.client.services.PriceService
 import com.beancounter.common.contracts.FxPairResults
@@ -12,16 +13,19 @@ import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.exception.BusinessException
 import com.beancounter.common.model.AssetCategory
+import com.beancounter.common.model.Crossing
 import com.beancounter.common.model.Currency
-import com.beancounter.common.model.DayFlows
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MarketData
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.PriceData
+import com.beancounter.common.model.QuantityValues
 import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants
@@ -33,7 +37,6 @@ import com.beancounter.position.utils.TestHelpers
 import com.beancounter.position.valuation.AggregateValuationRequest
 import com.beancounter.position.valuation.Valuation
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -73,6 +76,9 @@ class NetWorthServiceTest {
     @Mock
     private lateinit var priceService: PriceService
 
+    @Mock
+    private lateinit var assets: Assets
+
     private lateinit var netWorthService: NetWorthService
 
     private val usd = Currency("USD")
@@ -87,7 +93,8 @@ class NetWorthServiceTest {
                 assetConfigClient,
                 fxService,
                 tokenService,
-                HoldingsChange(priceService, fxService, tokenService, DateUtils())
+                HoldingsChange(priceService, fxService, tokenService, DateUtils()),
+                assets
             )
     }
 
@@ -107,7 +114,7 @@ class NetWorthServiceTest {
         assertThat(result.standaloneCompositeValue).isEqualByComparingTo("0")
         assertThat(result.healthcareReserve).isEqualByComparingTo("0")
         assertThat(result.gainOnDay).isEqualByComparingTo("0")
-        assertThat(result.gainOnDayPercent).isEqualByComparingTo("0")
+        assertThat(result.gainOnDayPercent).isNull()
         assertThat(result.portfolioCount).isZero()
         assertThat(result.classificationBreakdown).isEmpty()
         assertThat(result.portfolios).isEmpty()
@@ -142,7 +149,7 @@ class NetWorthServiceTest {
         val portfolio = portfolio("p1", "SGD", marketValue = "37000")
         val positions =
             positions(portfolio, "SGD", totalMarketValue = "37000").apply {
-                flowsOnDay = DayFlows(BigDecimal("100.004"), BigDecimal("-30.555"))
+                crossings = moved("100.004", "-30.555")
             }
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
@@ -155,12 +162,67 @@ class NetWorthServiceTest {
         verify(fxService, never()).getRates(any(), any())
     }
 
+    private fun moved(vararg amounts: String): List<Crossing> =
+        amounts.map {
+            val money = BigDecimal(it)
+            Crossing(TestHelpers.createTestAsset("USD", "CASH"), LocalDate.now(), money, isIn = money.signum() > 0)
+        }
+
+    @Test
+    fun `should name an account whose balance was stated again today, and count its value`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "37000")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "37000", *shares(portfolio to "37000"))
+        val restated = positions.positions.values.single()
+        restated.restatedOnDay = true
+        restated.getMoneyValues(Position.In.PORTFOLIO).gainOnDay = null
+        stubAggregated(listOf(portfolio), positions, "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        val named = LeftOut.of(restated.asset, LeftOut.Reason.NO_COST)
+        assertThat(result.totalValue).isEqualByComparingTo("37000")
+        assertThat(result.gainOnDay).isNull()
+        assertThat(result.leftOut).containsExactly(named)
+        assertThat(result.portfolios.single().value).isEqualByComparingTo("37000")
+        assertThat(result.portfolios.single().leftOut).containsExactly(named)
+    }
+
+    @Test
+    fun `should measure the day's change without a balance stated again today`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "37000", gainOnDay = "20")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "37000", *shares(portfolio to "36000"))
+        positions.positions.values
+            .single()
+            .restatedOnDay = true
+        val moved =
+            position(TestHelpers.createTestAsset("moved"), portfolio, "SGD", marketValue = "1000").apply {
+                quantityValues = QuantityValues(purchased = BigDecimal.ONE)
+                getMoneyValues(Position.In.PORTFOLIO).gainOnDay = BigDecimal("20")
+                portfolioBreakdown = listOf(PortfolioBreakdown("p1", "P1", "Portfolio p1", BigDecimal.ONE))
+            }
+        positions.add(moved)
+        positions.totals.getValue(Position.In.PORTFOLIO).gainOnDayValue = BigDecimal("1000")
+        stubAggregated(listOf(portfolio), positions, "SGD")
+        val account = config("cpf", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("500")))
+        whenever(assetConfigClient.findAll()).thenReturn(listOf(account))
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(result.totalValue).isEqualByComparingTo("37500")
+        assertThat(result.gainOnDayValue).isEqualByComparingTo("1500")
+        assertThat(result.gainOnDayPercent).isEqualByComparingTo("1.35")
+        val row = result.portfolios.single()
+        assertThat(row.gainOnDayValue).isEqualByComparingTo("1000")
+        assertThat(row.gainOnDayPercent).isEqualByComparingTo("2.04")
+    }
+
     @Test
     fun `should convert today's cash flows when the aggregate reports in another currency`() {
         val portfolio = portfolio("p1", "USD", marketValue = "0")
         val positions =
             positions(portfolio, "USD", totalMarketValue = "0").apply {
-                flowsOnDay = DayFlows(BigDecimal("100"), BigDecimal("-10"))
+                crossings = moved("100", "-10")
             }
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
@@ -196,6 +258,23 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should subtract an overdrawn account that is kept outside the portfolios`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "37000")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "37000"), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(
+            listOf(
+                config("owing", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("-500"))),
+                config("saving", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("200")))
+            )
+        )
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(result.standaloneCompositeValue).isEqualByComparingTo("-300")
+        assertThat(result.totalValue).isEqualByComparingTo("36700")
+    }
+
+    @Test
     fun `should not add composite balances whose parent asset is held`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "276000")
         val cpfAsset =
@@ -222,6 +301,21 @@ class NetWorthServiceTest {
         // The parent position already carries the balance via CompositeValuation.
         assertThat(result.standaloneCompositeValue).isEqualByComparingTo("0")
         assertThat(result.totalValue).isEqualByComparingTo("276000")
+    }
+
+    @Test
+    fun `should count the outside balance of an account a portfolio states at zero`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "1000")
+        val empty = position(TestHelpers.createTestAsset("cpf-empty"), portfolio, "SGD", marketValue = "0")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "1000", empty), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(
+            listOf(config("cpf-empty", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("4167"))))
+        )
+
+        val result = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(result.standaloneCompositeValue).isEqualByComparingTo("4167")
+        assertThat(result.totalValue).isEqualByComparingTo("5167")
     }
 
     @Test
@@ -276,25 +370,105 @@ class NetWorthServiceTest {
     }
 
     @Test
-    fun `should fail when a required fx rate is missing`() {
-        val portfolio = portfolio("p1", "SGD", marketValue = "0")
-        val positions = positions(portfolio, "SGD", totalMarketValue = "0")
+    fun `should count what has an fx rate and name the account that has none`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "700")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "700", *shares(portfolio to "700"))
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(
             listOf(config("thb-policy", "THB", SubAccountDto(code = "POL", balance = BigDecimal("500"))))
         )
         stubRates(emptyMap())
+        val policy = TestHelpers.createTestAsset("THB-POLICY", "PRIVATE").copy(id = "thb-policy")
+        whenever(assets.find("thb-policy")).thenReturn(policy)
 
-        assertThatThrownBy { netWorthService.calculate(listOf(portfolio), asAt, "SGD") }
-            .isInstanceOf(BusinessException::class.java)
-            .hasMessageContaining("THB:SGD")
+        val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(netWorth.standaloneCompositeValue).isNull()
+        assertThat(netWorth.totalValue).isEqualByComparingTo("700")
+        assertThat(netWorth.leftOut).containsExactly(LeftOut.of(policy, LeftOut.Reason.NO_RATE))
+        assertThat(netWorth.holdingsValue).isEqualByComparingTo("700")
+        assertThat(netWorth.healthcareReserve).isEqualByComparingTo("0")
+        assertThat(netWorth.portfolios.single().value).isEqualByComparingTo("700")
+        assertThat(netWorth.portfolios.single().percentage).isEqualByComparingTo("100")
+    }
+
+    @Test
+    fun `should not know net worth beside an overdrawn account outside the portfolios that has no rate`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "700")
+        val positions = positions(portfolio, "SGD", totalMarketValue = "700", *shares(portfolio to "700"))
+        stubAggregated(listOf(portfolio), positions, "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(
+            listOf(config("thb-policy", "THB", SubAccountDto(code = "POL", balance = BigDecimal("-500"))))
+        )
+        stubRates(emptyMap())
+        val policy = TestHelpers.createTestAsset("THB-POLICY", "PRIVATE").copy(id = "thb-policy")
+        whenever(assets.find("thb-policy")).thenReturn(policy)
+
+        val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(listOf(netWorth.totalValue, netWorth.standaloneCompositeValue)).containsOnlyNulls()
+        assertThat(netWorth.holdingsValue).isEqualByComparingTo("700")
+        assertThat(netWorth.leftOut).containsExactly(LeftOut.of(policy, LeftOut.Reason.NO_RATE, debt = true))
+        assertThat(netWorth.portfolios.single().percentage).isNull()
+    }
+
+    @Test
+    fun `should add up what an account outside the portfolios is made of before telling whether it is a debt`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "700")
+        stubAggregated(
+            listOf(portfolio),
+            positions(portfolio, "SGD", totalMarketValue = "700", *shares(portfolio to "700")),
+            "SGD"
+        )
+        val parts = arrayOf("-500", "600").map { SubAccountDto(code = "P$it", balance = BigDecimal(it)) }
+        whenever(assetConfigClient.findAll()).thenReturn(listOf(config("mixed", "THB", *parts.toTypedArray())))
+        stubRates(emptyMap())
+        whenever(assets.find("mixed")).thenReturn(TestHelpers.createTestAsset("MIXED", "PRIVATE"))
+
+        val netWorth = netWorthService.calculate(listOf(portfolio), asAt, "SGD")
+
+        assertThat(netWorth.leftOut).singleElement().matches { !it.debt }
+        assertThat(netWorth.totalValue).isEqualByComparingTo("700")
+    }
+
+    @Test
+    fun `should not know net worth, nor the row, that an overdrawn account without a rate is left out of`() {
+        val owing = portfolio("p1", "SGD", marketValue = "700", irr = "0.1", gainOnDay = "7")
+        val other = portfolio("p2", "SGD", marketValue = "300", gainOnDay = "3")
+        val positions =
+            positions(owing, "SGD", totalMarketValue = "0", *shares(owing to "700", other to "300"))
+        val overdrawn =
+            position(TestHelpers.createTestAsset("EUR", "CASH"), owing, "SGD", marketValue = "0").apply {
+                quantityValues = QuantityValues(sold = BigDecimal("-50"))
+                moneyValues[Position.In.TRADE] = MoneyValues(Currency("EUR")).apply { marketValue = BigDecimal("-50") }
+                getMoneyValues(Position.In.PORTFOLIO).marketValue = null
+                portfolioBreakdown = listOf(PortfolioBreakdown("p1", "P1", "Portfolio p1", BigDecimal("-50")))
+            }
+        positions.add(overdrawn)
+        positions.totals[Position.In.PORTFOLIO] =
+            Totals(Currency("SGD"), marketValue = null, leftOut = listOf(LeftOut.of(overdrawn)))
+        stubAggregated(listOf(owing, other), positions, "SGD")
+        val account = config("cpf", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("500")))
+        whenever(assetConfigClient.findAll()).thenReturn(listOf(account))
+
+        val result = netWorthService.calculate(listOf(owing, other), asAt, "SGD")
+
+        assertThat(listOf(result.totalValue, result.holdingsValue, result.gainOnDayPercent, result.gainOnDayValue))
+            .containsOnlyNulls()
+        assertThat(result.standaloneCompositeValue).isEqualByComparingTo("500")
+        assertThat(result.leftOut).singleElement().matches { it.debt }
+        assertThat(result.portfolios.map { it.percentage } + result.classificationBreakdown.map { it.percentage })
+            .containsOnlyNulls()
+        val (row, otherRow) = result.portfolios
+        assertThat(listOf(row.value, row.irr, row.gainOnDayPercent, row.gainOnDayValue)).containsOnlyNulls()
+        assertThat(otherRow.value).isEqualByComparingTo("300")
+        assertThat(otherRow.gainOnDay).isEqualByComparingTo("3")
     }
 
     @Test
     fun `should sum gain on day over every position, as the published portfolio figure does`() {
-        // MarketValue sets gainOnDay only for a priced, non-cash position with a previous
-        // close, so an unpriced position carries zero. A price whose changePercent reads zero
-        // still moved by close - previousClose; that move counts, as it does in the totals.
+        // Cash carries zero. A price whose changePercent reads zero still moved by
+        // close - previousClose; that move counts, as it does in the totals.
         val portfolio = portfolio("p1", "SGD", marketValue = "3000")
         val priced =
             position(TestHelpers.createTestAsset("priced"), portfolio, "SGD", marketValue = "1000").apply {
@@ -302,13 +476,13 @@ class NetWorthServiceTest {
                 moneyValues[Position.In.PORTFOLIO]!!.priceData =
                     PriceData().apply { changePercent = BigDecimal("0.025") }
             }
-        val unpriced = position(TestHelpers.createTestAsset("unpriced"), portfolio, "SGD", marketValue = "1000")
+        val unmoved = position(TestHelpers.createTestAsset("unmoved"), portfolio, "SGD", marketValue = "1000")
         val noReportedChange =
             position(TestHelpers.createTestAsset("flat"), portfolio, "SGD", marketValue = "1000").apply {
                 moneyValues[Position.In.PORTFOLIO]!!.gainOnDay = BigDecimal("7")
                 moneyValues[Position.In.PORTFOLIO]!!.priceData = PriceData().apply { changePercent = BigDecimal.ZERO }
             }
-        val positions = positions(portfolio, "SGD", totalMarketValue = "3000", priced, unpriced, noReportedChange)
+        val positions = positions(portfolio, "SGD", totalMarketValue = "3000", priced, unmoved, noReportedChange)
         stubAggregated(listOf(portfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
 
@@ -531,6 +705,28 @@ class NetWorthServiceTest {
     }
 
     @Test
+    fun `should need no rate of a week before for what is worth nothing now or had no close then`() {
+        val portfolio = portfolio("p1", "SGD", marketValue = "1150")
+        val pounds = MoneyValues(Currency("GBP")).apply { priceData = PriceData().apply { close = BigDecimal("50") } }
+        val abroad = { code: String, value: String ->
+            held(code, portfolio, value, closeNow = "50").apply { moneyValues[Position.In.TRADE] = pounds }
+        }
+        val priced = held("still-held", portfolio, marketValue = "1100", closeNow = "110")
+        val sold = abroad("sold-out", "0")
+        val newer = abroad("listed-since", "50")
+        stubAggregated(
+            listOf(portfolio),
+            positions(portfolio, "SGD", totalMarketValue = "1150", priced, sold, newer),
+            "SGD"
+        )
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubWeekAgoCloses(priced to "100", sold to "40")
+        stubRateOn(WEEK_AGO, "1")
+
+        assertThat(netWorthService.calculate(listOf(portfolio), asAt, "SGD").weekChange).isEqualByComparingTo("100.00")
+    }
+
+    @Test
     fun `should report the 7 day change as unknown when the week ago prices cannot be read`() {
         val portfolio = portfolio("p1", "SGD", marketValue = "1100")
         val position = held("week-outage", portfolio, marketValue = "1100", closeNow = "110")
@@ -688,11 +884,12 @@ class NetWorthServiceTest {
     }
 
     @Test
-    fun `should convert portfolio rows from base currency and compute percentage of total`() {
+    fun `should value each portfolio's row by its part of the holdings and compute percentage of total`() {
         val sgdPortfolio = portfolio("p-sgd", "SGD", marketValue = "37000", irr = "0.05")
+        // Its value was stored in dollars: converted again, it is not the 51,199.10 the holdings come to.
         val usdPortfolio = portfolio("p-usd", "USD", marketValue = "40000", irr = "0.10")
-        // Aggregated total already in SGD: 37000 + 40000 * 1.28
-        val positions = positions(sgdPortfolio, "SGD", totalMarketValue = "88200")
+        val portfolios = arrayOf(sgdPortfolio to "37000", usdPortfolio to "51199.10")
+        val positions = positions(sgdPortfolio, "SGD", totalMarketValue = "88199.10", *shares(*portfolios))
         stubAggregated(listOf(sgdPortfolio, usdPortfolio), positions, "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
@@ -700,14 +897,14 @@ class NetWorthServiceTest {
         val result = netWorthService.calculate(listOf(sgdPortfolio, usdPortfolio), asAt, "SGD")
 
         assertThat(result.portfolioCount).isEqualTo(2)
-        assertThat(result.totalValue).isEqualByComparingTo("88200")
+        assertThat(result.totalValue).isEqualByComparingTo("88199.10")
         val rows = result.portfolios.associateBy { it.id }
         assertThat(rows["p-sgd"]!!.code).isEqualTo("P-SGD")
         assertThat(rows["p-sgd"]!!.name).isEqualTo("Portfolio p-sgd")
         assertThat(rows["p-sgd"]!!.value).isEqualByComparingTo("37000.00")
         assertThat(rows["p-sgd"]!!.percentage).isEqualByComparingTo("41.95")
         assertThat(rows["p-sgd"]!!.irr).isEqualByComparingTo("0.05")
-        assertThat(rows["p-usd"]!!.value).isEqualByComparingTo("51200.00")
+        assertThat(rows["p-usd"]!!.value).isEqualByComparingTo("51199.10")
         assertThat(rows["p-usd"]!!.percentage).isEqualByComparingTo("58.05")
         assertThat(rows["p-usd"]!!.irr).isEqualByComparingTo("0.10")
         val captor = argumentCaptor<FxRequest>()
@@ -721,7 +918,8 @@ class NetWorthServiceTest {
         val usdPortfolio = portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
         val unvalued = portfolio("p-new", "SGD", marketValue = "0")
         val portfolios = listOf(sgdPortfolio, usdPortfolio, unvalued)
-        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200"), "SGD")
+        val shares = shares(sgdPortfolio to "37000", usdPortfolio to "51200")
+        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200", *shares), "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
 
@@ -738,7 +936,8 @@ class NetWorthServiceTest {
         val usdPortfolio = portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
         val unvalued = portfolio("p-new", "SGD", marketValue = "0")
         val portfolios = listOf(sgdPortfolio, usdPortfolio, unvalued)
-        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200"), "SGD")
+        val shares = shares(sgdPortfolio to "37000", usdPortfolio to "51200")
+        stubAggregated(portfolios, positions(sgdPortfolio, "SGD", totalMarketValue = "88200", *shares), "SGD")
         whenever(assetConfigClient.findAll()).thenReturn(emptyList())
         stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
 
@@ -747,7 +946,72 @@ class NetWorthServiceTest {
         // -150 / (37000 + 150) and 320 / (51200 - 320), in percentage points.
         assertThat(rows["p-sgd"]!!.gainOnDayPercent).isEqualByComparingTo("-0.40")
         assertThat(rows["p-usd"]!!.gainOnDayPercent).isEqualByComparingTo("0.63")
-        assertThat(rows["p-new"]!!.gainOnDayPercent).isEqualByComparingTo("0")
+        assertThat(rows["p-new"]!!.gainOnDayPercent).isNull()
+    }
+
+    @Test
+    fun `should divide a portfolio's stored change by the value stored with it`() {
+        val portfolio =
+            portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
+                .copy(gainOnDayValue = BigDecimal("10250"))
+        val shares = shares(portfolio to "51200")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "51200", *shares), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "SGD").portfolios.single()
+
+        assertThat(row.gainOnDayValue).isEqualByComparingTo("13120")
+        assertThat(row.gainOnDayPercent).isEqualByComparingTo("2.5")
+    }
+
+    @Test
+    fun `should not name a holding at the return when only its price was old`() {
+        val old = LeftOut.of(TestHelpers.createTestAsset("only-p-usd"), LeftOut.Reason.NO_CHANGE)
+        val portfolio = portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "0").copy(leftOut = listOf(old))
+        val shares = shares(portfolio to "40000")
+        stubAggregated(listOf(portfolio), positions(portfolio, "USD", totalMarketValue = "40000", *shares), "USD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "USD").portfolios.single()
+
+        assertThat(row.leftOut).containsExactly(old)
+    }
+
+    @Test
+    fun `should not know a portfolio's change when it was valued without one`() {
+        val portfolio =
+            portfolio("p-usd", "USD", marketValue = "40000").copy(
+                valuedAt = LocalDate.of(2026, 3, 6),
+                leftOut = listOf(LeftOut.of(TestHelpers.createTestAsset("only-p-usd"), LeftOut.Reason.NO_CHANGE))
+            )
+        val shares = shares(portfolio to "40000")
+        stubAggregated(listOf(portfolio), positions(portfolio, "USD", totalMarketValue = "40000", *shares), "USD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "USD").portfolios.single()
+
+        assertThat(row.value).isEqualByComparingTo("40000")
+        assertThat(listOf(row.gainOnDay, row.gainOnDayPercent)).containsOnlyNulls()
+    }
+
+    @Test
+    fun `should show the stored change without a holding that is left out of it, and name it`() {
+        val named = LeftOut.of(TestHelpers.createTestAsset("only-p-usd"), LeftOut.Reason.NO_PRICE)
+        val portfolio =
+            portfolio("p-usd", "USD", marketValue = "40000", gainOnDay = "250")
+                .copy(gainOnDayValue = BigDecimal("10250"), leftOut = listOf(named))
+        val shares = shares(portfolio to "51200")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "51200", *shares), "SGD")
+        whenever(assetConfigClient.findAll()).thenReturn(emptyList())
+        stubRates(mapOf(IsoCurrencyPair("USD", "SGD") to "1.28"))
+
+        val row = netWorthService.calculate(listOf(portfolio), asAt, "SGD").portfolios.single()
+
+        // It has a price again, and is in the value; the change was stored without it.
+        assertThat(row.value).isEqualByComparingTo("51200")
+        assertThat(row.gainOnDay).isEqualByComparingTo("320")
+        assertThat(row.leftOut).containsExactly(named.copy(reason = LeftOut.Reason.NO_COST))
     }
 
     @Test
@@ -773,7 +1037,8 @@ class NetWorthServiceTest {
     fun `should keep total value equal to the sum of its rounded components`() {
         // money(0.005) + money(0.005) = 0.02, but money(0.005 + 0.005) = 0.01.
         val portfolio = portfolio("p1", "SGD", marketValue = "0.01")
-        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "0.005"), "SGD")
+        val share = shares(portfolio to "0.005")
+        stubAggregated(listOf(portfolio), positions(portfolio, "SGD", totalMarketValue = "0.005", *share), "SGD")
         whenever(assetConfigClient.findAll())
             .thenReturn(listOf(config("cpf", "SGD", SubAccountDto(code = "OA", balance = BigDecimal("0.005")))))
 
@@ -781,7 +1046,7 @@ class NetWorthServiceTest {
 
         assertThat(result.holdingsValue).isEqualByComparingTo("0.01")
         assertThat(result.standaloneCompositeValue).isEqualByComparingTo("0.01")
-        assertThat(result.totalValue).isEqualByComparingTo(result.holdingsValue.add(result.standaloneCompositeValue))
+        assertThat(result.totalValue).isEqualByComparingTo(result.holdingsValue!!.add(result.standaloneCompositeValue))
         assertThat(result.portfolios.single().percentage).isEqualByComparingTo("50.00")
     }
 
@@ -814,6 +1079,17 @@ class NetWorthServiceTest {
             moneyValues[Position.In.PORTFOLIO] =
                 MoneyValues(Currency(currencyCode)).apply { this.marketValue = BigDecimal(marketValue) }
         }
+
+    /** One holding for each portfolio, all of it that portfolio's. */
+    private fun shares(vararg values: Pair<Portfolio, String>): Array<Position> =
+        values
+            .map { (portfolio, value) ->
+                position(TestHelpers.createTestAsset("only-${portfolio.id}"), portfolio, "SGD", value).apply {
+                    quantityValues = QuantityValues(purchased = BigDecimal.TEN)
+                    portfolioBreakdown =
+                        listOf(PortfolioBreakdown(portfolio.id, portfolio.code, portfolio.name, BigDecimal.TEN))
+                }
+            }.toTypedArray()
 
     private fun positions(
         portfolio: Portfolio,

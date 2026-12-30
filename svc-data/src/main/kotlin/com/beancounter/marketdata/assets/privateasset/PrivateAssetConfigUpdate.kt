@@ -21,7 +21,8 @@ class PrivateAssetConfigUpdate(
 
     /**
      * The request's values over [existing]'s, dated [today]. A field the request omits keeps
-     * its current value; sub-accounts are replaced when the request carries them.
+     * its current value, and so does one sent as null, but for the return rate, which that clears;
+     * sub-accounts are replaced when the request carries them.
      */
     fun applyTo(
         existing: PrivateAssetConfig,
@@ -37,7 +38,7 @@ class PrivateAssetConfigUpdate(
                     updatedDate = today
                 ).mergeExpenses(request)
                 .mergePropertyFlags(request)
-                .mergeTransactionSettings(request)
+                .mergeCreditAccountAndReturn(request)
                 .mergePensionSettings(request)
                 .mergeCpfSettings(request)
                 .mergeUsUkPolicySettings(request)
@@ -138,12 +139,10 @@ private fun PrivateAssetConfig.mergePropertyFlags(request: PrivateAssetConfigReq
         liquidationPriority = request.liquidationPriority ?: liquidationPriority
     )
 
-private fun PrivateAssetConfig.mergeTransactionSettings(request: PrivateAssetConfigRequest) =
+private fun PrivateAssetConfig.mergeCreditAccountAndReturn(request: PrivateAssetConfigRequest) =
     copy(
-        transactionDayOfMonth = request.transactionDayOfMonth ?: transactionDayOfMonth,
         creditAccountId = request.creditAccountId ?: creditAccountId,
-        autoGenerateTransactions = request.autoGenerateTransactions ?: autoGenerateTransactions,
-        expectedReturnRate = request.expectedReturnRate ?: expectedReturnRate
+        expectedReturnRate = request.expectedReturnRate.let { if (it == null) expectedReturnRate else it.orElse(null) }
     )
 
 private fun PrivateAssetConfig.mergePensionSettings(request: PrivateAssetConfigRequest) =

@@ -6,18 +6,10 @@ import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.common.utils.PercentUtils
+import com.beancounter.common.utils.bothKnown
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.LocalDate
-
-/**
- * Data class to group totals for different currency contexts.
- */
-data class TotalsGroup(
-    val tradeTotals: Totals,
-    val baseTotals: Totals,
-    val refTotals: Totals
-)
 
 /**
  * Data class to group money values for different currency contexts.
@@ -68,30 +60,49 @@ class PositionCalculationSupport {
     ): MoneyValues = position.getMoneyValues(Position.In.PORTFOLIO, portfolioCurrency)
 
     /**
-     * A weight is dimensionless: the fraction of the portfolio a position
-     * represents is the same number whichever currency you value it in. So it
-     * is computed once — in the base currency, the one currency every position
-     * converts to — and stamped on every bucket.
-     *
-     * Both sides of the ratio must share a currency. A trade-currency market
-     * value over the trade-currency totals is not a ratio at all: those totals
-     * sum values across every trade currency the portfolio holds, so the
-     * denominator has no currency. A foreign holding weighed that way comes out
-     * wrong by its own FX rate.
+     * The position's share of what is known, the same number in every view: it is worked out once, in base, as
+     * a share has no currency. A view that leaves out other holdings than the base view does, cash included,
+     * for want of an exchange rate has shares of its own total instead, so that they still add up to all of it.
+     * A trade total can add up several currencies, which nothing is a share of; without a share in base either,
+     * it serves when all that is worth anything is in one. Null when the total is zero or
+     * less: nothing is a share of that.
      */
     fun assignWeights(
         moneyValuesGroup: MoneyValuesGroup,
-        baseTotals: Totals
+        positions: Positions
     ) {
-        val weight =
-            percentUtils.percent(
-                moneyValuesGroup.baseMoneyValues.marketValue,
-                baseTotals.marketValue
-            )
-        moneyValuesGroup.tradeMoneyValues.weight = weight
-        moneyValuesGroup.baseMoneyValues.weight = weight
-        moneyValuesGroup.portfolioMoneyValues.weight = weight
+        val (trade, base, portfolio) = moneyValuesGroup
+        val baseTotals = positions.totals[Position.In.BASE]
+        val inBase = base.weightIn(baseTotals)
+
+        fun MoneyValues.weigh(totals: Totals?) {
+            weight = if (totals.withoutValue() == baseTotals.withoutValue()) inBase else weightIn(totals)
+        }
+        base.weight = inBase
+        portfolio.weigh(positions.totals[Position.In.PORTFOLIO])
+        val isMixed = positions.isMixedCurrencies && (inBase != null || !positions.isWorthOneCurrency())
+        if (isMixed) trade.weight = inBase else trade.weigh(positions.totals[Position.In.TRADE])
     }
+
+    private fun Positions.isWorthOneCurrency(): Boolean =
+        positions.values
+            .mapNotNull { it.moneyValues[Position.In.TRADE] }
+            .filter { it.marketValue?.signum() != 0 }
+            .distinctBy { it.currency.code }
+            .size == 1
+
+    private fun Totals?.withoutValue(): Set<String> =
+        this
+            ?.leftOut
+            .orEmpty()
+            .filter { it.reason.hidesValue }
+            .map { it.assetId }
+            .toSet()
+
+    private fun MoneyValues.weightIn(totals: Totals?): BigDecimal? =
+        bothKnown(marketValue, totals?.marketValue) { value, total ->
+            total.takeIf { it.signum() > 0 }?.let { percentUtils.percent(value, it) }
+        }
 
     /**
      * Calculates ROI for a given money values object.
@@ -113,32 +124,13 @@ class PositionCalculationSupport {
         return roiCalculator.calculateROI(moneyValues)
     }
 
-    /**
-     * Updates totals with money values, ROI, and IRR.
-     */
-    fun updateTotals(
-        totals: Totals,
+    /** Records a holding's [roi] and [irr] in one view. */
+    fun recordReturns(
         moneyValues: MoneyValues,
         roi: BigDecimal?,
         irr: BigDecimal?
     ) {
         moneyValues.roi = roi
         moneyValues.irr = irr
-        totals.purchases = totals.purchases.add(moneyValues.purchases)
-        totals.sales = totals.sales.add(moneyValues.sales)
-        totals.income = totals.income.add(moneyValues.dividends)
-        totals.gain = moneyValues.totalGain?.let { totals.gain?.add(it) }
-    }
-
-    /**
-     * Updates cash totals for all currency types.
-     */
-    fun updateCashTotals(
-        totalsGroup: TotalsGroup,
-        moneyValuesGroup: MoneyValuesGroup
-    ) {
-        totalsGroup.tradeTotals.cash = totalsGroup.tradeTotals.cash.add(moneyValuesGroup.tradeMoneyValues.marketValue)
-        totalsGroup.baseTotals.cash = totalsGroup.baseTotals.cash.add(moneyValuesGroup.baseMoneyValues.marketValue)
-        totalsGroup.refTotals.cash = totalsGroup.refTotals.cash.add(moneyValuesGroup.portfolioMoneyValues.marketValue)
     }
 }

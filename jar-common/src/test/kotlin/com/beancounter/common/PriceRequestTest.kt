@@ -2,8 +2,10 @@ package com.beancounter.common
 
 import com.beancounter.common.contracts.PriceRequest
 import com.beancounter.common.input.AssetInput
+import com.beancounter.common.model.DayDeal
 import com.beancounter.common.model.Market
 import com.beancounter.common.model.Portfolio
+import com.beancounter.common.model.PortfolioBreakdown
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
@@ -13,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
  * Unit tests for Price Contracts.
@@ -101,5 +104,32 @@ class PriceRequestTest {
             .hasSize(2)
             .extracting("code")
             .containsExactlyInAnyOrder("AAPL", "SOLD")
+    }
+
+    @Test
+    fun `should ask for the price of what several portfolios hold though it cancels out`() {
+        val positions = Positions(Portfolio("TEST"))
+        val owed = Position(AssetUtils.getTestAsset(Market("NASDAQ"), "OWED"), positions.portfolio)
+        owed.portfolioBreakdown =
+            listOf("ONE" to "-5", "TWO" to "5").map { (code, units) ->
+                PortfolioBreakdown(code, code, code, BigDecimal(units))
+            }
+        positions.add(owed)
+
+        assertThat(PriceRequest.of(DateUtils.TODAY, positions).assets.map { it.code }).containsExactly("OWED")
+    }
+
+    @Test
+    fun `should ask for the price of what was sold out in the ten days before`() {
+        val day = LocalDate.of(2024, 5, 15)
+        val positions = Positions(Portfolio("TEST"))
+        listOf(0L, 10L, 11L).forEach { daysAgo ->
+            val sold = Position(AssetUtils.getTestAsset(Market("NASDAQ"), "SOLD$daysAgo"), positions.portfolio)
+            sold.deals.add(DayDeal(day.minusDays(daysAgo), BigDecimal("-1"), BigDecimal("-100")))
+            positions.add(sold)
+        }
+
+        assertThat(PriceRequest.of(day.toString(), positions).assets.map { it.code })
+            .containsExactlyInAnyOrder("SOLD0", "SOLD10")
     }
 }

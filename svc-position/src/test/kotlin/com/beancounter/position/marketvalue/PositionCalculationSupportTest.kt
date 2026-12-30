@@ -1,6 +1,10 @@
 package com.beancounter.position.marketvalue
 
+import com.beancounter.common.model.Currency
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.MoneyValues
+import com.beancounter.common.model.Position
+import com.beancounter.common.model.Positions
 import com.beancounter.common.model.Totals
 import com.beancounter.position.Constants.Companion.SGD
 import com.beancounter.position.Constants.Companion.USD
@@ -77,45 +81,83 @@ class PositionCalculationSupportTest {
         // the portfolio holds, so it is not a currency at all and cannot be a
         // denominator.
         val moneyValues = foreignHolding()
-        val baseTotals = Totals(SGD, marketValue = BigDecimal("248065.03"))
 
         // When
-        calculationSupport.assignWeights(moneyValues, baseTotals)
+        calculationSupport.assignWeights(moneyValues, totals(trade = "245867.22").apply { isMixedCurrencies = true })
 
         // Then — 4,462.53 / 248,065.03 SGD, not 3,482 USD / 245,867.22 "SGD".
-        assertThat(moneyValues.baseMoneyValues.weight)
-            .isEqualByComparingTo(BigDecimal("0.017989"))
+        assertThat(moneyValues.weights()).containsOnly(BigDecimal("0.017989"))
+    }
+
+    @Test
+    fun `should weigh in the one trade currency anything is worth something in when base is not known`() {
+        val moneyValues = foreignHolding().also { it.baseMoneyValues.marketValue = null }
+        val positions = totals(trade = "6964.00", base = null).apply { isMixedCurrencies = true }
+        positions.totals.getValue(Position.In.BASE).leftOut =
+            listOf(LeftOut("VOO", "VOO", null, LeftOut.Reason.NO_RATE))
+        val holding = { code: String, worth: String? ->
+            TestHelpers.createTestPosition(TestHelpers.createTestAsset(code, "US")).also {
+                it.moneyValues[Position.In.TRADE] =
+                    MoneyValues(Currency(code)).apply { marketValue = worth?.let(::BigDecimal) }
+            }
+        }
+        positions.positions["held"] = holding("USD", "6964.00")
+        positions.positions["sold"] = holding("EUR", "0")
+
+        calculationSupport.assignWeights(moneyValues, positions)
+        assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo("0.5")
+
+        positions.positions["other"] = holding("GBP", "10")
+        calculationSupport.assignWeights(moneyValues, positions)
+        assertThat(moneyValues.tradeMoneyValues.weight).isNull()
+    }
+
+    @Test
+    fun `should give no weight in holdings that add up to nothing or less`() {
+        listOf("0", "-250").forEach { total ->
+            val moneyValues = foreignHolding()
+
+            calculationSupport.assignWeights(moneyValues, totals(base = total))
+
+            assertThat(moneyValues.weights()).containsOnlyNulls()
+        }
     }
 
     @Test
     fun `every bucket carries the same weight because a weight is dimensionless`() {
-        // Given
         val moneyValues = foreignHolding()
-        val baseTotals = Totals(SGD, marketValue = BigDecimal("248065.03"))
 
-        // When
-        calculationSupport.assignWeights(moneyValues, baseTotals)
+        // Each view's own rounding would make them differ.
+        calculationSupport.assignWeights(moneyValues, totals(trade = "193557.28", portfolio = "248060.00"))
 
-        // Then — viewing the position in USD does not change what fraction of
-        // the portfolio it is.
-        assertThat(moneyValues.tradeMoneyValues.weight)
-            .isEqualByComparingTo(moneyValues.baseMoneyValues.weight)
-        assertThat(moneyValues.portfolioMoneyValues.weight)
-            .isEqualByComparingTo(moneyValues.baseMoneyValues.weight)
+        assertThat(moneyValues.weights()).containsOnly(BigDecimal("0.017989"))
     }
 
     @Test
-    fun `an empty portfolio weighs nothing rather than dividing by zero`() {
-        // Given
-        val moneyValues = foreignHolding()
+    fun `should weigh by its own total in a view that leaves out other holdings than the base view`() {
+        val moneyValues = foreignHolding().also { it.baseMoneyValues.marketValue = null }
+        val totals = totals(trade = "6964.00", base = null, portfolio = "17850.12")
+        totals.totals.getValue(Position.In.BASE).leftOut =
+            listOf(LeftOut("VOO", "VOO", null, LeftOut.Reason.NO_RATE))
 
-        // When
-        calculationSupport.assignWeights(moneyValues, Totals(SGD, marketValue = BigDecimal.ZERO))
+        calculationSupport.assignWeights(moneyValues, totals)
 
-        // Then
-        assertThat(moneyValues.baseMoneyValues.weight).isEqualByComparingTo(BigDecimal.ZERO)
-        assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo(BigDecimal.ZERO)
-        assertThat(moneyValues.portfolioMoneyValues.weight).isEqualByComparingTo(BigDecimal.ZERO)
+        assertThat(moneyValues.tradeMoneyValues.weight).isEqualByComparingTo("0.5")
+        assertThat(moneyValues.portfolioMoneyValues.weight).isEqualByComparingTo("0.25")
+        assertThat(moneyValues.baseMoneyValues.weight).isNull()
+    }
+
+    private fun MoneyValuesGroup.weights() =
+        listOf(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues).map { it.weight }
+
+    private fun totals(
+        trade: String = "100",
+        base: String? = "248065.03",
+        portfolio: String = "248065.03"
+    ) = Positions().apply {
+        setTotal(Position.In.TRADE, Totals(USD, marketValue = BigDecimal(trade)))
+        setTotal(Position.In.BASE, Totals(SGD, marketValue = base?.let(::BigDecimal)))
+        setTotal(Position.In.PORTFOLIO, Totals(SGD, marketValue = BigDecimal(portfolio)))
     }
 
     @Test
@@ -155,58 +197,12 @@ class PositionCalculationSupportTest {
     }
 
     @Test
-    fun `should update totals correctly`() {
-        // Given
-        val totals = Totals(USD)
-        val moneyValues =
-            MoneyValues(USD).apply {
-                purchases = BigDecimal("100.00")
-                sales = BigDecimal("50.00")
-                dividends = BigDecimal("10.00")
-                totalGain = BigDecimal("60.00")
-            }
-        val roi = BigDecimal("0.15")
-        val irr = BigDecimal("0.12")
+    fun `should record the returns of a holding`() {
+        val moneyValues = MoneyValues(USD)
 
-        // When
-        calculationSupport.updateTotals(totals, moneyValues, roi, irr)
+        calculationSupport.recordReturns(moneyValues, BigDecimal("0.15"), BigDecimal("0.12"))
 
-        // Then
-        assertThat(moneyValues.roi).isEqualTo(roi)
-        assertThat(moneyValues.irr).isEqualTo(irr)
-        assertThat(totals.purchases).isEqualTo(BigDecimal("100.00"))
-        assertThat(totals.sales).isEqualTo(BigDecimal("50.00"))
-        assertThat(totals.income).isEqualTo(BigDecimal("10.00"))
-        assertThat(totals.gain).isEqualTo(BigDecimal("60.00"))
-    }
-
-    @Test
-    fun `should update cash totals correctly`() {
-        // Given
-        val tradeTotals = Totals(USD)
-        val baseTotals = Totals(USD)
-        val refTotals = Totals(USD)
-        val tradeMoneyValues =
-            MoneyValues(USD).apply {
-                marketValue = BigDecimal("100.00")
-            }
-        val baseMoneyValues =
-            MoneyValues(USD).apply {
-                marketValue = BigDecimal("200.00")
-            }
-        val portfolioMoneyValues =
-            MoneyValues(USD).apply {
-                marketValue = BigDecimal("150.00")
-            }
-
-        // When
-        val totalsGroup = TotalsGroup(tradeTotals, baseTotals, refTotals)
-        val moneyValuesGroup = MoneyValuesGroup(tradeMoneyValues, baseMoneyValues, portfolioMoneyValues)
-        calculationSupport.updateCashTotals(totalsGroup, moneyValuesGroup)
-
-        // Then
-        assertThat(tradeTotals.cash).isEqualTo(BigDecimal("100.00"))
-        assertThat(baseTotals.cash).isEqualTo(BigDecimal("200.00"))
-        assertThat(refTotals.cash).isEqualTo(BigDecimal("150.00"))
+        assertThat(moneyValues.roi).isEqualByComparingTo("0.15")
+        assertThat(moneyValues.irr).isEqualByComparingTo("0.12")
     }
 }

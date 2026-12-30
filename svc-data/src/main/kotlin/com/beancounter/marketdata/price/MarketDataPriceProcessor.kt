@@ -191,8 +191,8 @@ class MarketDataPriceProcessor(
 
     /**
      * Get new prices from provider for remaining assets.
-     * For API-based providers: if no valid prices returned (market closed/holiday),
-     * falls back to most recent available price.
+     * For API-based providers: an asset without a valid price (market closed/holiday, not traded)
+     * falls back to its most recent available price, whatever else was asked for.
      * For custom providers (private assets): returns whatever the provider returns.
      */
     private fun getNewPricesFromProvider(
@@ -210,17 +210,14 @@ class MarketDataPriceProcessor(
 
         // For API providers, filter to only valid prices (close > 0)
         val validPrices = providerPrices.filter { it.close.signum() > 0 }
+        val priced = validPrices.map { it.asset.id }.toSet()
+        val unpriced = remainingAssets.filterNot { it.id in priced }
 
-        return if (validPrices.isNotEmpty() || remainingAssets.isEmpty()) {
-            validPrices
-        } else {
-            latestPrices(remainingAssets, priceDate)
-        }
+        return if (unpriced.isEmpty()) validPrices else validPrices + latestPrices(unpriced, priceDate)
     }
 
     /**
-     * API provider returned no valid prices - market may be closed (holiday).
-     * Fall back to most recent available prices. Batched into a single query
+     * The most recent available prices of assets the provider had none for. Batched into a single query
      * (DATA-6G) instead of one lookup per asset.
      */
     private fun latestPrices(
@@ -235,7 +232,7 @@ class MarketDataPriceProcessor(
 
         if (fallbackPrices.isNotEmpty()) {
             log.trace(
-                "Market closed on {} - using {} fallback prices from previous trading day",
+                "No price on {} - using {} fallback prices from an earlier day",
                 priceDate,
                 fallbackPrices.size
             )
@@ -299,7 +296,8 @@ class MarketDataPriceProcessor(
                 priceDate.toString(),
                 assets = assetInputs,
                 currentMode = request.currentMode,
-                closePrice = request.closePrice
+                closePrice = request.closePrice,
+                splits = request.splits
             )
         return marketDataPriceProvider.getMarketData(priceRequest)
     }

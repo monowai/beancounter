@@ -1,11 +1,14 @@
 package com.beancounter.common.contracts
 
-import com.beancounter.common.model.DayFlows
+import com.beancounter.common.model.Crossing
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.Positions
+import com.beancounter.common.utils.AssetUtils.Companion.getTestAsset
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.LocalDate
 
 /**
  * The Net Worth payload carries the day's external cash flows; positions carry them
@@ -43,10 +46,12 @@ class NetWorthJsonTest {
 
     @Test
     fun `should keep the day's cash flows out of serialised positions`() {
-        val positions = Positions().apply { flowsOnDay = DayFlows(BigDecimal.TEN, BigDecimal.ONE.negate()) }
+        val moved = Crossing(getTestAsset(Market("CASH"), "USD"), LocalDate.now(), BigDecimal.TEN, isIn = true)
+        val positions = Positions().apply { crossings = listOf(moved) }
 
         val tree = objectMapper.readTree(objectMapper.writeValueAsString(positions))
 
-        assertThat(tree.has("flowsOnDay")).isFalse()
+        assertThat(positions.flowsOnDay.inflow).isEqualByComparingTo("10")
+        assertThat(tree.has("flowsOnDay") || tree.has("crossings")).isFalse()
     }
 }

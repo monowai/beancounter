@@ -42,6 +42,9 @@ class Accumulator(
             WITHDRAWAL
         )
 
+    /** What moves money between a holding and its investor. Income and costs are no contribution to it. */
+    private val paidInOrOut = setOf(TrnType.BUY, TrnType.SELL, TrnType.ADD, TrnType.REDUCE, DEPOSIT, WITHDRAWAL)
+
     /**
      * Processes a transaction and updates the corresponding position.
      * Cash transactions are handled separately to ensure accurate financial tracking.
@@ -51,6 +54,12 @@ class Accumulator(
      * @return Updated position based on the transaction.
      */
     fun accumulate(
+        trn: Trn,
+        positions: Positions
+    ): Position = accumulateHolding(trn, positions).also { settle(trn, positions) }
+
+    /** [accumulate] without its cash, which [settle] moves. */
+    fun accumulateHolding(
         trn: Trn,
         positions: Positions
     ): Position {
@@ -82,51 +91,49 @@ class Accumulator(
         }
         position.dateValues.last = latest(position.dateValues.last, trn.tradeDate)
 
-        // Is cash impacted by this transaction opposed to being a "cash" transaction
-        val cashAsset = cashLeg(trn)
-        if (cashAsset != null) {
-            accumulateCash(
-                trn,
-                cashAsset,
-                positions
-            )
-        }
         if (shouldAddToCashFlows(trn.trnType)) {
             position.recordCashFlow(trn)
         }
-
-        // Track broker holdings - only for trades that affect quantity per broker
-        // DIVI transactions should be generated per-broker when creating dividend transactions
-        trn.broker?.let { broker ->
-            val brokerKey = broker.name
-            val current = position.held[brokerKey] ?: java.math.BigDecimal.ZERO
-            val delta =
-                when (trn.trnType) {
-                    TrnType.BUY, TrnType.ADD -> trn.quantity
-                    TrnType.SELL, TrnType.REDUCE -> -trn.quantity
-                    else -> java.math.BigDecimal.ZERO
-                }
-            if (delta != java.math.BigDecimal.ZERO) {
-                val newQty = current + delta
-                if (newQty > java.math.BigDecimal.ZERO) {
-                    position.held[brokerKey] = newQty
-                } else {
-                    position.held.remove(brokerKey)
-                }
-            }
+        if (trn.trnType.earnsOrCosts && !position.quantityValues.hasPosition() && trn !in positions.takenBack) {
+            position.hasUnstatedPast = true
         }
+        position.recordDeal(trn)
+        if (trn.trnType in paidInOrOut) position.moneyMovedOn = trn.tradeDate
 
-        // A SPLIT is asset-wide and carries no broker, so scale every broker's
-        // holding by the ratio to keep per-broker `held` consistent with the
-        // split-adjusted position total.
-        if (trn.trnType == TrnType.SPLIT) {
-            position.held.replaceAll { _, qty -> qty.multiply(trn.quantity) }
-        }
+        trackBrokers(position, trn)
 
         // Note: We do NOT reset dates when sold out - they remain for display purposes.
         // Dates are only reset when re-entering a position (handled in Positions.getOrCreate)
 
         return position
+    }
+
+    /** Moves the cash that [trn] paid or cost, if it is not a "cash" transaction itself. */
+    fun settle(
+        trn: Trn,
+        positions: Positions
+    ) {
+        cashLeg(trn)?.let { accumulateCash(trn, it, positions) }
+    }
+
+    /**
+     * What each broker holds of [position] after [trn]. A split scales them all, whichever it was recorded
+     * at. Units sold where they are not held show as negative, so the brokers add up to the position.
+     */
+    private fun trackBrokers(
+        position: Position,
+        trn: Trn
+    ) {
+        if (trn.trnType == TrnType.SPLIT) {
+            position.held.replaceAll { _, quantity -> quantity.multiply(trn.quantity) }
+            return
+        }
+        val broker = trn.broker ?: return
+        when (trn.trnType) {
+            TrnType.BUY, TrnType.ADD -> position.addHeld(broker.name, trn.quantity)
+            TrnType.SELL, TrnType.REDUCE -> position.addHeld(broker.name, trn.quantity.negate())
+            else -> Unit
+        }
     }
 
     // Never backwards: an imported holding's earlier dividends accumulate after its ADD.

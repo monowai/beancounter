@@ -21,8 +21,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * A performance pass that cannot value a holding, such as one missing an FX rate,
- * fails the request with a 400 that names the problem rather than a wrong figure.
+ * A performance pass that cannot be answered fails the request with a 400 that names the problem.
  */
 @StubbedTest
 internal class PerformanceMvcTest {
@@ -44,10 +43,10 @@ internal class PerformanceMvcTest {
     private val portfolio = TestHelpers.createTestPortfolio("performance-portfolio")
 
     @Test
-    fun `should answer 400 naming the pair when an FX rate is missing`() {
+    fun `should answer 400 naming the problem when a pass cannot be answered`() {
         whenever(portfolioServiceClient.getPortfolioByCode(portfolio.code)).thenReturn(portfolio)
         whenever(performanceService.calculate(any(), any()))
-            .thenThrow(BusinessException("No FX rate for SGD:USD as at 2024-06-03"))
+            .thenThrow(BusinessException("Unknown currency XXX"))
 
         mockMvc
             .perform(
@@ -58,6 +57,6 @@ internal class PerformanceMvcTest {
                         ).authorities(SimpleGrantedAuthority(AuthConstants.SCOPE_USER))
                 )
             ).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.detail", containsString("SGD:USD")))
+            .andExpect(jsonPath("$.detail", containsString("XXX")))
     }
 }

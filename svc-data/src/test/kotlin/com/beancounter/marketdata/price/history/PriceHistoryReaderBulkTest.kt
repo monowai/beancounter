@@ -12,9 +12,12 @@ import com.beancounter.marketdata.providers.EventServiceFacade
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -231,7 +234,7 @@ class PriceHistoryReaderBulkTest {
         whenever(
             marketDataRepo.findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(
                 eq(privateAsset),
-                eq(requestDate2)
+                eq(requestDate1)
             )
         ).thenReturn(Optional.of(oldPrice))
 
@@ -243,23 +246,32 @@ class PriceHistoryReaderBulkTest {
         assertThat(result["2024-02-15"]!!.first().close).isEqualByComparingTo(BigDecimal("500000"))
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `should give a listed share its last close however old, as the holdings page does`(hasLaterClose: Boolean) {
+        val first = LocalDate.of(2024, 1, 15)
+        val last = LocalDate.of(2024, 2, 15)
+        val old = MarketData(asset = AAPL, priceDate = first.minusDays(11), close = BigDecimal("180"))
+        val later = MarketData(asset = AAPL, priceDate = last, close = BigDecimal("190"))
+        whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(listOf(AAPL)), any(), any()))
+            .thenReturn(if (hasLaterClose) listOf(later) else emptyList())
+        whenever(marketDataRepo.findLatestByAssetInAndPriceDateLessThanEqual(listOf(AAPL), first))
+            .thenReturn(listOf(old))
+
+        val result = priceHistoryReader.getBulkMarketData(listOf(AAPL), listOf(first, last)).data
+
+        assertThat(result.getValue("$first").single().close).isEqualByComparingTo("180")
+        assertThat(result.getValue("$last").single().close).isEqualByComparingTo(if (hasLaterClose) "190" else "180")
+    }
+
     @Test
-    fun `bulk prices leave non-private asset absent when its only row predates lookback window`() {
-        // Behaviour for listed-market assets is unchanged: an out-of-window row with no
-        // top-up path simply leaves the asset absent from the bulk response.
-        val requestDate = LocalDate.of(2024, 1, 15)
-        val assets = listOf(AAPL)
+    fun `should not look for an older close when the first day has one`() {
+        val day = LocalDate.of(2024, 1, 15)
+        given(MarketData(asset = AAPL, priceDate = day.minusDays(3), close = BigDecimal("180")))
 
-        whenever(marketDataRepo.findByAssetInAndPriceDateBetween(eq(assets), any(), any()))
-            .thenReturn(emptyList())
+        priceHistoryReader.getBulkMarketData(listOf(AAPL), listOf(day))
 
-        val result = priceHistoryReader.getBulkMarketData(assets, listOf(requestDate)).data
-
-        assertThat(result["2024-01-15"]).isEmpty()
-        verify(
-            marketDataRepo,
-            org.mockito.kotlin.never()
-        ).findTop1ByAssetAndPriceDateLessThanEqualOrderByPriceDateDesc(any(), any())
+        verify(marketDataRepo, never()).findLatestByAssetInAndPriceDateLessThanEqual(any(), any())
     }
 
     private val beforeSplit = LocalDate.of(2020, 8, 28)
@@ -311,6 +323,21 @@ class PriceHistoryReaderBulkTest {
                 .close
         ).isEqualByComparingTo("125")
         assertThat(prices.splitFactors.getValue(before).getValue(AAPL.id)).isEqualByComparingTo("4")
+    }
+
+    @Test
+    fun `should give a single close from before a split the caller knows of per share of after it, once`() {
+        val splits = mapOf(AAPL.id to listOf(SplitEvent(exDate, BigDecimal("4"))))
+        val before = MarketData(asset = AAPL, priceDate = beforeSplit, close = BigDecimal("500.00"))
+        before.previousClose = BigDecimal("480")
+        val after = MarketData(asset = AAPL, priceDate = afterSplit, close = BigDecimal("130.00"))
+
+        val given = priceHistoryReader.afterSplits(listOf(before, after), splits).toList()
+
+        assertThat(given.first().close).isEqualByComparingTo("125")
+        assertThat(given.first().previousClose).isEqualByComparingTo("120")
+        assertThat(given.last().close).isEqualByComparingTo("130")
+        assertThat(before.close).isEqualByComparingTo("500")
     }
 
     @Test

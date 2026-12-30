@@ -4,6 +4,7 @@ import com.beancounter.common.TestMarkets.Companion.NZD
 import com.beancounter.common.TestMarkets.Companion.USD
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.FxResponse
+import com.beancounter.common.model.Currency
 import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
@@ -97,6 +98,23 @@ internal class FxRateCalculatorTest {
         fxRequest.add(pair)
         fxRequest.add(pair)
         assertThat(fxRequest.pairs).hasSize(1)
+    }
+
+    @Test
+    fun `should have no rate for a currency stored at zero, and keep the others`() {
+        val sgd = Currency("SGD")
+        val stored =
+            mapOf(
+                USD.code to FxRate(USD, USD, BigDecimal.ONE),
+                NZD.code to FxRate(USD, NZD, BigDecimal("1.5")),
+                sgd.code to FxRate(USD, sgd, BigDecimal.ZERO)
+            )
+        val known = IsoCurrencyPair(NZD.code, USD.code)
+        val unknown = listOf(IsoCurrencyPair(sgd.code, NZD.code), IsoCurrencyPair(USD.code, sgd.code))
+
+        val rates = FxRateCalculator.compute(currencyPairs = unknown + known, rateMap = stored).rates
+
+        assertThat(rates.keys).containsExactly(known)
     }
 
     @Test
@@ -196,5 +214,19 @@ internal class FxRateCalculatorTest {
                     BigDecimal(rawRate)
                 ) // Raw rate
         }
+    }
+
+    @Test
+    fun `should leave out a pair that has no rate and answer the others`() {
+        val rates = mapOf("NZD" to FxRate(from = USD, to = NZD, rate = BigDecimal("1.60")))
+        val known = IsoCurrencyPair("NZD", "NZD")
+
+        val computed =
+            FxRateCalculator.compute(
+                currencyPairs = listOf(known, IsoCurrencyPair("NZD", "THB")),
+                rateMap = rates
+            )
+
+        assertThat(computed.rates.keys).containsExactly(known)
     }
 }

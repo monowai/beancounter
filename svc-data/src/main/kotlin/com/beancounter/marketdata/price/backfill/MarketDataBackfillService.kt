@@ -4,15 +4,12 @@ import com.beancounter.common.contracts.PriceResponse
 import com.beancounter.common.model.Asset
 import com.beancounter.common.model.MarketData.Companion.isDividend
 import com.beancounter.common.model.MarketData.Companion.isSplit
-import com.beancounter.common.utils.DateUtils
 import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
-import com.beancounter.marketdata.price.MarketDataRepo
 import com.beancounter.marketdata.price.PriceService
-import com.beancounter.marketdata.providers.MarketDataPriceProvider.Companion.MAX_BACKFILL_YEARS
+import com.beancounter.marketdata.price.history.PriceSplits
 import com.beancounter.marketdata.providers.MarketDataPriceProvider.Companion.defaultBackfillFrom
 import com.beancounter.marketdata.providers.ProviderUtils
-import com.beancounter.marketdata.trn.TrnRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -48,18 +45,17 @@ import java.time.LocalDate
  *    manual overrides) should fire their own invalidation events.
  *    [CacheInvalidationProducer] is injected so callers can later opt
  *    into invalidation if a use case emerges, but [backFill] does not
- *    call it.
+ *    call it. A split stamped on a stored row does change what is in range, and
+ *    [PriceSplits.repairSplits] says so itself, from its ex-date.
  */
 @Service
 class MarketDataBackfillService(
     private val providerUtils: ProviderUtils,
     private val priceService: PriceService,
     private val assetFinder: AssetFinder,
-    private val marketDataRepo: MarketDataRepo,
-    private val trnRepository: TrnRepository,
-    @Suppress("unused") private val cacheInvalidationProducer: CacheInvalidationProducer? = null,
-    private val maxBackfillYears: Long = MAX_BACKFILL_YEARS,
-    private val dateUtils: DateUtils = DateUtils()
+    private val window: BackfillWindow,
+    private val priceSplits: PriceSplits,
+    @Suppress("unused") private val cacheInvalidationProducer: CacheInvalidationProducer? = null
 ) {
     private val log = LoggerFactory.getLogger(MarketDataBackfillService::class.java)
 
@@ -74,10 +70,8 @@ class MarketDataBackfillService(
         asset: Asset,
         fromDate: LocalDate = defaultBackfillFrom()
     ) {
-        val today = dateUtils.date
-        val anchored = anchorFromDate(asset.id, fromDate, today)
-        val storedDates = marketDataRepo.findPriceDatesByAssetIdBetween(asset.id, anchored, today)
-        val fetchFrom = uncoveredFrom(storedDates, anchored, today)
+        val anchored = window.anchorFromDate(asset.id, fromDate)
+        val fetchFrom = window.uncoveredFrom(asset.id, anchored)
         if (fetchFrom == null) {
             log.debug(
                 "Backfill skipped — DB already covers [{}, today] for asset {}",
@@ -116,49 +110,11 @@ class MarketDataBackfillService(
                 )
             }
             priceService.handle(PriceResponse(trimmed))
+            // Such a provider's rows do not say when a split was, and a portfolio that held across one
+            // needs to know. Stamped once the rows are linked: their closes are on today's shares.
+            if (marketDataProvider.shipsAdjustedClose()) priceSplits.repairSplits(asset.id)
         }
         // PRICE_HISTORY invalidation intentionally omitted — see class kdoc.
-    }
-
-    /**
-     * Widen the caller's `fromDate` to the earliest SETTLED tradeDate for this
-     * asset across every portfolio, then floor at `today - maxBackfillYears`.
-     * If the asset has no recorded holdings (yet), keep the caller's date.
-     */
-    internal fun anchorFromDate(
-        assetId: String,
-        fromDate: LocalDate,
-        today: LocalDate = dateUtils.date
-    ): LocalDate {
-        val earliestHeld = trnRepository.findEarliestTradeDateByAssetId(assetId)
-        val widened =
-            if (earliestHeld != null && earliestHeld.isBefore(fromDate)) earliestHeld else fromDate
-        val floor = today.minusYears(maxBackfillYears)
-        return if (widened.isBefore(floor)) floor else widened
-    }
-
-    /**
-     * The date to ask the provider for, or null when the stored series already covers
-     * `[fromDate, today]` with no internal hole. Today's price is filled by the live-price
-     * path, not the historic backfill, so the tail need not reach today. Weekends and
-     * holiday weekends at either edge are routine, so the leading stretch (anchor to first
-     * row) and trailing stretch (last row to today) get the same
-     * [PriceSeriesGaps.MAX_CALENDAR_GAP_DAYS] tolerance as internal holes.
-     *
-     * Fetching starts at the first uncovered point — the anchor, the last row before
-     * the first hole, or the stale tail — rather than always at the anchor, so a
-     * stale benchmark does not re-pull years of rows `PriceService.handle` discards.
-     */
-    private fun uncoveredFrom(
-        storedDates: List<LocalDate>,
-        fromDate: LocalDate,
-        today: LocalDate
-    ): LocalDate? {
-        if (storedDates.isEmpty()) return fromDate
-        if (!PriceSeriesGaps.isRoutineGap(fromDate, storedDates.first())) return fromDate
-        PriceSeriesGaps.firstGapStart(storedDates)?.let { return it }
-        val last = storedDates.last()
-        return if (PriceSeriesGaps.isRoutineGap(last, today)) null else last
     }
 
     private fun getAsset(assetId: String): Asset = assetFinder.find(assetId)

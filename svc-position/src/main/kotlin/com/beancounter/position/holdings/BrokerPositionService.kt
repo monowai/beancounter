@@ -3,8 +3,11 @@ package com.beancounter.position.holdings
 import com.beancounter.client.services.TrnService
 import com.beancounter.common.contracts.PositionRequest
 import com.beancounter.common.contracts.PositionResponse
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.accumulation.TradeDayRates
 import com.beancounter.position.marketvalue.PositionValuationService
+import com.beancounter.position.valuation.PortfolioConsolidation
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -21,12 +24,14 @@ import org.springframework.stereotype.Service
 class BrokerPositionService(
     private val trnService: TrnService,
     private val positionService: PositionService,
-    private val positionValuationService: PositionValuationService
+    private val positionValuationService: PositionValuationService,
+    private val portfolioConsolidation: PortfolioConsolidation,
+    private val tradeDayRates: TradeDayRates
 ) {
     private val log = LoggerFactory.getLogger(BrokerPositionService::class.java)
 
     // Markets to exclude from broker reconciliation
-    private val excludedMarkets = setOf("CASH", "PRIVATE")
+    private val excludedMarkets = setOf("CASH", AssetTraits.PRIVATE_MARKET)
 
     // Asset categories to exclude from broker reconciliation
     private val excludedCategories = setOf("CASH", "ACCOUNT", "TRADE", "BANK ACCOUNT")
@@ -53,20 +58,18 @@ class BrokerPositionService(
             return PositionResponse()
         }
 
-        // Sort transactions by trade date (required by Accumulator)
-        val sortedTransactions = trns.sortedBy { it.tradeDate }
-
-        // Use the first transaction's portfolio as context for currency settings
-        val contextPortfolio = sortedTransactions.first().portfolio
-
-        // Build positions from broker transactions using the normal accumulation flow
-        val positionRequest =
-            PositionRequest(
-                contextPortfolio.id,
-                sortedTransactions
-            )
-        val positionResponse = positionService.build(contextPortfolio, positionRequest)
-        val positions = positionResponse.data
+        // The first transaction's portfolio gives the currencies.
+        val context = trns.minBy { it.tradeDate }.portfolio
+        // Each portfolio on its own: they all record the same split, and it scales their own units only.
+        // All in the same currencies, as what they come to is added up.
+        val perPortfolio =
+            trns.groupBy { it.portfolio.id }.values.map { own ->
+                val portfolio = own.first().portfolio
+                val view = portfolio.copy(currency = context.currency, base = context.base)
+                val inContext = tradeDayRates.restate(own, view)
+                portfolio to positionService.build(context, PositionRequest(context.id, inContext)).data
+            }
+        val positions = portfolioConsolidation.consolidate(context, perPortfolio)
 
         // Filter out cash positions - they are accumulated from trade settlements
         // but not relevant for broker reconciliation

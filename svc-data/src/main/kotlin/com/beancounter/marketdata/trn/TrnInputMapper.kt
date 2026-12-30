@@ -11,6 +11,8 @@ import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Trn
 import com.beancounter.common.model.TrnType
+import com.beancounter.common.model.reverses
+import com.beancounter.common.model.signed
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.KeyGenUtils
 import com.beancounter.common.utils.TradeCalculator
@@ -47,15 +49,17 @@ class TrnInputMapper(
             )
         }
 
+    /**
+     * [trnInput] as a trn of [portfolio]. Without [isRateRequired] one that its day has no rate for is not
+     * refused: what it comes to in another currency is then not known.
+     */
     fun map(
         portfolio: Portfolio,
         trnInput: TrnInput,
-        existing: Trn? = null
+        existing: Trn? = null,
+        isRateRequired: Boolean = true
     ): Trn {
-        fxTransactions.setRates(
-            portfolio,
-            trnInput
-        )
+        fxTransactions.setRates(portfolio, trnInput, isRateRequired)
 
         val broker = getBroker(trnInput, existing)
         val asset = getAsset(trnInput, existing)
@@ -179,7 +183,7 @@ class TrnInputMapper(
 
     /**
      * COST_ADJUST has no quantity impact, a zero quantity defaults to [tradeAmount], and a cash
-     * transaction's sign follows its type.
+     * transaction's sign follows its type, or is the other way for a reversal.
      */
     private fun signedQuantity(
         trnInput: TrnInput,
@@ -192,11 +196,7 @@ class TrnInputMapper(
                 trnInput.quantity == BigDecimal.ZERO -> tradeAmount
                 else -> trnInput.quantity
             }
-        return when {
-            !TrnType.isCash(type) -> rawQuantity
-            TrnType.isCashCredited(type) -> rawQuantity.abs()
-            else -> rawQuantity.abs().negate()
-        }
+        return if (TrnType.isCash(type)) type.signed(rawQuantity, type.reverses(tradeAmount)) else rawQuantity
     }
 
     /**

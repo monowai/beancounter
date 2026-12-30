@@ -45,6 +45,7 @@ import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
 import com.beancounter.position.irr.TwrCalculator
 import com.beancounter.position.irr.ValuationSnapshot
+import com.beancounter.position.irr.calculateSeries
 import com.beancounter.position.marketvalue.Gains
 import com.beancounter.position.marketvalue.MarketValue
 import com.beancounter.position.marketvalue.PositionCalculationSupport
@@ -95,7 +96,7 @@ class FirstEngine {
     private val gains = Gains()
     private val valuationService =
         PositionValuationService(
-            marketValue = MarketValue(gains, dateUtils),
+            marketValue = MarketValue(gains),
             gains = gains,
             dateUtils = dateUtils,
             positionIrr = PositionIrr(IrrCalculator(dateUtils = dateUtils)),
@@ -135,15 +136,15 @@ class FirstEngine {
     private fun report(values: MoneyValues) =
         mapOf(
             "currency" to values.currency.code,
-            "costBasis" to values.costBasis.money(),
-            "costValue" to values.costValue.money(),
-            "averageCost" to values.averageCost.toPlainString(),
-            "marketValue" to values.marketValue.money(),
-            "purchases" to values.purchases.money(),
-            "sales" to values.sales.money(),
-            "dividends" to values.dividends.money(),
-            "realisedGain" to values.realisedGain.money(),
-            "unrealisedGain" to values.unrealisedGain.money(),
+            "costBasis" to values.costBasis?.money(),
+            "costValue" to values.costValue?.money(),
+            "averageCost" to values.averageCost?.toPlainString(),
+            "marketValue" to values.marketValue?.money(),
+            "purchases" to values.purchases?.money(),
+            "sales" to values.sales?.money(),
+            "dividends" to values.dividends?.money(),
+            "realisedGain" to values.realisedGain?.money(),
+            "unrealisedGain" to values.unrealisedGain?.money(),
             "totalGain" to values.totalGain?.money(),
             "roi" to values.roi?.toDouble(),
             "irr" to values.irr?.toDouble(),
@@ -154,10 +155,10 @@ class FirstEngine {
         positions.totals.filterKeys { it != Position.In.TRADE }.entries.associate { (bucket, totals) ->
             bucket.name to
                 mapOf(
-                    "marketValue" to totals.marketValue.money(),
-                    "purchases" to totals.purchases.money(),
-                    "sales" to totals.sales.money(),
-                    "dividends" to totals.income.money(),
+                    "marketValue" to totals.marketValue?.money(),
+                    "purchases" to totals.purchases?.money(),
+                    "sales" to totals.sales?.money(),
+                    "dividends" to totals.income?.money(),
                     "totalGain" to totals.gain?.money(),
                     "irr" to totals.irr?.toDouble()
                 )
@@ -187,8 +188,8 @@ class FirstEngine {
                 mapOf(
                     "date" to snapshot.valuationDate.toString(),
                     "growthOf1000" to growth?.money(),
-                    "marketValue" to snapshot.marketValue.money(),
-                    "externalFlow" to snapshot.externalCashFlow.money()
+                    "marketValue" to snapshot.marketValue?.money(),
+                    "externalFlow" to snapshot.externalCashFlow?.money()
                 )
             }
     }

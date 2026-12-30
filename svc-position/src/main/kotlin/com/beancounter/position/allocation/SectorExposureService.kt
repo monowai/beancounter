@@ -3,12 +3,17 @@ package com.beancounter.position.allocation
 import com.beancounter.client.services.MarketDataClient
 import com.beancounter.common.contracts.SectorExposure
 import com.beancounter.common.contracts.SectorExposureData
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.ClassificationItem
 import com.beancounter.common.model.ClassificationLevel
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.known
+import com.beancounter.common.model.marketValueIn
 import com.beancounter.common.utils.MathUtils.Companion.HUNDRED
+import com.beancounter.common.utils.bothKnown
+import com.beancounter.common.utils.shareOf
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.client.RestClientException
@@ -19,8 +24,9 @@ import java.math.RoundingMode
  * Service for calculating sector exposure from portfolio positions.
  *
  * - ETFs: Uses weighted sector allocations from stored exposures
- * - Equities: Uses 100% allocation to classified sector
- * - Other: Groups by report category as "Unclassified"
+ * - Cash: a group of its own, as on the holdings page
+ * - Anything else, a property or a pension included: all of it in the sector it is classified in
+ * - Whatever has no sector, and the part of an ETF its weights leave out: "Unclassified"
  */
 @Service
 class SectorExposureService(
@@ -44,115 +50,85 @@ class SectorExposureService(
         }
 
         val totals = positions.totals[valueIn]
-        val totalValue = totals?.marketValue ?: BigDecimal.ZERO
+        val totalValue = positions.marketValueIn(valueIn)
         val currency = totals?.currency?.code ?: positions.portfolio.currency.code
 
-        if (totalValue == BigDecimal.ZERO) {
+        val held = positions.valuesIn(valueIn)
+        if (held.isEmpty()) {
             return SectorExposureData(currency = currency)
         }
 
-        // Accumulate market value by sector
-        val sectorValues = mutableMapOf<String, BigDecimal>()
-
-        for (position in positions.positions.values) {
-            val marketValue = position.moneyValues[valueIn]?.marketValue ?: BigDecimal.ZERO
-            if (marketValue <= BigDecimal.ZERO) continue
-
-            val asset = position.asset
-            when (val reportCategory = asset.effectiveReportCategory) {
-                AssetCategory.REPORT_ETF -> {
-                    // ETF: Distribute market value by sector weights
-                    distributeEtfExposure(asset.id, marketValue, sectorValues)
-                }
-                AssetCategory.REPORT_EQUITY -> {
-                    // Equity: 100% to its classified sector
-                    distributeEquityClassification(asset.id, marketValue, sectorValues)
-                }
-                else -> {
-                    // Other: Group as the report category
-                    val sector = reportCategory
-                    sectorValues[sector] = (sectorValues[sector] ?: BigDecimal.ZERO) + marketValue
-                }
-            }
-        }
-
-        // Convert to exposure list with percentages
         val exposures =
-            sectorValues
-                .map { (sector, value) ->
-                    val percentage =
-                        value
-                            .divide(totalValue, RATIO_SCALE, RoundingMode.HALF_UP)
-                            .multiply(HUNDRED)
-                            .setScale(2, RoundingMode.HALF_UP)
+            held
+                .flatMap { (position, value) ->
+                    sectorsOf(position.asset, value).map { (sector, part) -> sector to (position to part) }
+                }.groupBy({ (sector, _) -> sector }, { (_, part) -> part })
+                .map { (sector, parts) ->
+                    val known = parts.known()
+                    val value = known.total
                     SectorExposure(
                         sector = sector,
-                        marketValue = value.setScale(2, RoundingMode.HALF_UP),
-                        percentage = percentage
+                        marketValue = value?.setScale(2, RoundingMode.HALF_UP),
+                        percentage = bothKnown(value, totalValue, ::shareOf),
+                        leftOut = known.leftOut
                     )
-                }.sortedByDescending { it.percentage }
+                }.sortedByDescending { it.marketValue }
 
         return SectorExposureData(
             exposures = exposures,
-            totalValue = totalValue.setScale(2, RoundingMode.HALF_UP),
-            currency = currency
+            totalValue = totalValue?.setScale(2, RoundingMode.HALF_UP),
+            currency = currency,
+            leftOut = held.known().leftOut
         )
     }
 
-    private fun distributeEtfExposure(
-        assetId: String,
-        marketValue: BigDecimal,
-        sectorValues: MutableMap<String, BigDecimal>
-    ) {
-        try {
-            val exposures = marketDataClient.getExposures(assetId)
-            if (exposures.isEmpty()) {
-                // No exposures found, classify as Unclassified
-                sectorValues[ClassificationItem.UNCLASSIFIED] =
-                    (sectorValues[ClassificationItem.UNCLASSIFIED] ?: BigDecimal.ZERO) + marketValue
-                return
-            }
-
-            for (exposure in exposures) {
-                val sectorName = exposure.item.name
-                val weightedValue =
-                    marketValue.multiply(exposure.weight).divide(HUNDRED, WEIGHTED_VALUE_SCALE, RoundingMode.HALF_UP)
-                sectorValues[sectorName] = (sectorValues[sectorName] ?: BigDecimal.ZERO) + weightedValue
-            }
-        } catch (e: RestClientException) {
-            log.warn("Failed to fetch exposures for ETF $assetId: ${e.message}")
-            sectorValues[ClassificationItem.UNCLASSIFIED] =
-                (sectorValues[ClassificationItem.UNCLASSIFIED] ?: BigDecimal.ZERO) + marketValue
+    /** [value] by sector: an ETF's by its weights, cash as cash, anything else in the one stated for it. */
+    private fun sectorsOf(
+        asset: Asset,
+        value: BigDecimal?
+    ): List<Pair<String, BigDecimal?>> =
+        when (asset.effectiveReportCategory) {
+            AssetCategory.REPORT_ETF -> etfSectors(asset.id, value)
+            AssetCategory.REPORT_CASH -> listOf(AssetCategory.REPORT_CASH to value)
+            else -> listOf(statedSector(asset.id) to value)
         }
+
+    private fun etfSectors(
+        assetId: String,
+        value: BigDecimal?
+    ): List<Pair<String, BigDecimal?>> {
+        val exposures =
+            try {
+                marketDataClient.getExposures(assetId)
+            } catch (e: RestClientException) {
+                log.warn("Failed to fetch exposures for ETF $assetId: ${e.message}")
+                emptyList()
+            }
+        // Rounded or doubled weights can come to more than all of it: they are then shares of what they come to.
+        val whole = exposures.sumOf { it.weight }.max(HUNDRED)
+        val unclassified = whole.subtract(exposures.sumOf { it.weight })
+        return exposures
+            .map { it.item.name to it.weight }
+            .plus(ClassificationItem.UNCLASSIFIED to unclassified)
+            .filter { (_, weight) -> weight.signum() != 0 }
+            .map { (sector, weight) ->
+                sector to value?.multiply(weight)?.divide(whole, WEIGHTED_VALUE_SCALE, RoundingMode.HALF_UP)
+            }
     }
 
-    private fun distributeEquityClassification(
-        assetId: String,
-        marketValue: BigDecimal,
-        sectorValues: MutableMap<String, BigDecimal>
-    ) {
+    private fun statedSector(assetId: String): String =
         try {
-            val classifications = marketDataClient.getClassifications(assetId)
-            // Find sector-level classification
-            val sectorClassification = classifications.find { it.level == ClassificationLevel.SECTOR }
-
-            if (sectorClassification != null) {
-                val sectorName = sectorClassification.item.name
-                sectorValues[sectorName] = (sectorValues[sectorName] ?: BigDecimal.ZERO) + marketValue
-            } else {
-                // No sector classification, mark as Unclassified
-                sectorValues[ClassificationItem.UNCLASSIFIED] =
-                    (sectorValues[ClassificationItem.UNCLASSIFIED] ?: BigDecimal.ZERO) + marketValue
-            }
+            marketDataClient
+                .getClassifications(assetId)
+                .find { it.level == ClassificationLevel.SECTOR }
+                ?.item
+                ?.name
         } catch (e: RestClientException) {
-            log.warn("Failed to fetch classifications for Equity $assetId: ${e.message}")
-            sectorValues[ClassificationItem.UNCLASSIFIED] =
-                (sectorValues[ClassificationItem.UNCLASSIFIED] ?: BigDecimal.ZERO) + marketValue
-        }
-    }
+            log.warn("Failed to fetch classifications for $assetId: ${e.message}")
+            null
+        } ?: ClassificationItem.UNCLASSIFIED
 
     companion object {
-        private const val RATIO_SCALE = 4
         private const val WEIGHTED_VALUE_SCALE = 4
     }
 }

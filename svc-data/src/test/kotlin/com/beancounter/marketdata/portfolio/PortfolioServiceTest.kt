@@ -3,6 +3,7 @@ package com.beancounter.marketdata.portfolio
 import com.beancounter.auth.AutoConfigureMockAuth
 import com.beancounter.auth.TokenService
 import com.beancounter.common.input.PortfolioInput
+import com.beancounter.common.model.LeftOut
 import com.beancounter.common.model.Portfolio
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.registration.SystemUserRegistration
@@ -106,6 +107,8 @@ class PortfolioServiceTest {
                 marketValue = BigDecimal("1234.56"),
                 irr = BigDecimal("0.05"),
                 gainOnDay = BigDecimal("12.34"),
+                gainOnDayValue = BigDecimal("1000.56"),
+                leftOut = listOf(LeftOut("id", "FUND", null, LeftOut.Reason.NO_PRICE)),
                 valuedAt = java.time.LocalDate.of(2026, 5, 27)
             )
         )
@@ -127,6 +130,9 @@ class PortfolioServiceTest {
         assertThat(updated.marketValue).isEqualByComparingTo(BigDecimal("1234.56"))
         assertThat(updated.irr).isEqualByComparingTo(BigDecimal("0.05"))
         assertThat(updated.gainOnDay).isEqualByComparingTo(BigDecimal("12.34"))
+        assertThat(updated.gainOnDayValue).isEqualByComparingTo(BigDecimal("1000.56"))
+        assertThat(updated.leftOut).containsExactly(LeftOut("id", "FUND", null, LeftOut.Reason.NO_PRICE))
+        assertThat(portfolioService.find(created.id).leftOut).isEqualTo(updated.leftOut)
         assertThat(updated.valuedAt).isEqualTo(java.time.LocalDate.of(2026, 5, 27))
     }
 

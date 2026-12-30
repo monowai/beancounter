@@ -107,7 +107,7 @@ class PrivateAssetConfigController(
             - Management fees (fixed or percentage)
             - Primary residence flag (disables rental income)
             - Liquidation priority for retirement planning
-            - Transaction generation settings (day of month, credit account)
+            - Credit account
         """
     )
     @ApiResponses(

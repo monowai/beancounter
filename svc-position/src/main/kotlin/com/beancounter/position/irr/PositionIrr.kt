@@ -1,7 +1,5 @@
 package com.beancounter.position.irr
 
-import com.beancounter.common.model.CashFlow
-import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Position
 import org.springframework.stereotype.Component
@@ -16,42 +14,6 @@ import java.math.MathContext
 class PositionIrr(
     private val irrCalculator: IrrCalculator
 ) {
-    /**
-     * Anchor the IRR investment to the position's cost basis.
-     *
-     * A `BALANCE` snapshot (CPF, pensions) records its opening principal as a
-     * cost-basis entry, NOT a cash transaction — so it is absent from the IRR
-     * cash flows, while the terminal market value (added next) DOES include it.
-     * That asymmetry makes the opening principal look like pure return (e.g. a
-     * property-less CPF balance reporting a 3805% IRR). Cost basis is tracked
-     * correctly (snapshot-aware) by BalanceBehaviour, so when what was paid for the
-     * holding ([PeriodicCashFlows.paidForHolding]) falls short of it, prepend the
-     * shortfall as an opening investment cash flow at the holding's open date.
-     * For ordinary traded positions the cash flows already equal cost basis, so
-     * the shortfall is ~0 and this is a no-op.
-     *
-     * [moneyValues] and the cash flows are both [bucket]'s, so in one currency.
-     */
-    fun anchorOpeningCostBasis(
-        position: Position,
-        moneyValues: MoneyValues,
-        bucket: Position.In = Position.In.TRADE
-    ) {
-        val flows = position.cashFlowsIn(bucket)
-        val costBasis = moneyValues.costValue.toDouble()
-        if (costBasis <= 0.0) return
-        val shortfall = costBasis - flows.paidForHolding.toDouble()
-        if (shortfall > costBasis * COST_BASIS_SHORTFALL_TOLERANCE) {
-            flows.cashFlows.add(
-                0,
-                CashFlow(
-                    -shortfall,
-                    position.dateValues.opened ?: position.dateValues.firstTransaction ?: return
-                )
-            )
-        }
-    }
-
     /**
      * IRR of the current holding of [position], in [bucket]'s currency. Call it after the terminal
      * market value is added. A re-entry after a sell-out has reset the cash flows, so a holding
@@ -72,13 +34,18 @@ class PositionIrr(
         bucket: Position.In = Position.In.TRADE
     ): BigDecimal? = of(position.cashFlowsIn(bucket).lifetime())
 
-    /** IRR of [periodicCashFlows], or null when they have none. Zero is a real answer: a 0% return. */
+    /**
+     * IRR of [periodicCashFlows], or null when they have none or one of them is not known. Zero is a
+     * real answer: a 0% return.
+     */
     fun of(periodicCashFlows: PeriodicCashFlows): BigDecimal? =
-        irrCalculator.calculate(periodicCashFlows)?.let { BigDecimal(it, SIGNIFICANT).stripTrailingZeros() }
+        periodicCashFlows
+            .takeIf { it.isKnown }
+            ?.let(irrCalculator::calculate)
+            ?.let { BigDecimal(it, SIGNIFICANT).stripTrailingZeros() }
 
     companion object {
         // As many digits as the solver gets right: the rest is binary floating-point noise.
         private val SIGNIFICANT = MathContext(14)
-        private const val COST_BASIS_SHORTFALL_TOLERANCE = 1e-9 // a share of the cost, past the reach of Double
     }
 }

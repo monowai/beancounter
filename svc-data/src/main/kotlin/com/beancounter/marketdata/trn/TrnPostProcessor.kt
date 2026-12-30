@@ -36,8 +36,7 @@ class TrnPostProcessor(
                 trnRepository.save(upgraded)
             }
         }
-        // Read-time only: stamp contribution on BALANCE snapshots so
-        // svc-position can separate interest from fresh principal.
+        // Read-time only: the contribution planned between BALANCE snapshots.
         balanceContributionStamper.stamp(trns)
         log.trace("Completed postProcess trns: ${trns.size}")
         return trns

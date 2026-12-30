@@ -80,16 +80,29 @@ class Positions(
     @JsonIgnore
     val periodicCashFlows = PeriodicCashFlows()
 
+    /** What crossed the edge of [portfolio] on the last day anything did; once valued, on the day it is valued. */
+    @JsonIgnore
+    var crossings: List<Crossing> = emptyList()
+
+    /** The day's money in and out, in [portfolio]'s currency, for the Net Worth headline. */
+    @get:JsonIgnore
+    val flowsOnDay: DayFlows
+        get() {
+            val unsaid = crossings.filter { it.isUnsaid }.map { it.asset.id }.toSet()
+            return DayFlows.of(crossings) {
+                positions.values.any {
+                    it.asset.id !in unsaid &&
+                        it.isMeasuredIn(Position.In.PORTFOLIO)
+                }
+            }
+        }
+
     /**
-     * External cash flows dated the valuation date, in [portfolio]'s currency. Carried for
-     * the Net Worth headline and kept out of position responses.
+     * The entries that a later one takes back, and those that do so: together they are as if never made.
+     * Compared by identity, as two entries can be alike.
      */
     @JsonIgnore
-    var flowsOnDay: DayFlows = DayFlows.NONE
-
-    /** The held assets no price was found for, set by valuation: [totals] count them at nothing. */
-    @JsonIgnore
-    var unpriced: List<Asset> = emptyList()
+    var takenBack: Set<Trn> = emptySet()
 
     var isMixedCurrencies = false
 
@@ -161,7 +174,7 @@ class Positions(
 
         // Set opened date if first trade
         if (firstTrade) {
-            position.dateValues.opened = tradeDate
+            position.open(tradeDate)
         }
 
         return position
@@ -192,17 +205,12 @@ class Positions(
             )
 
         // A holding opens when a position-building type (BUY, not DIVI/SPLIT etc.) brings its first
-        // units, or its first since a sell-out. DIVIs can arrive after a sell-out (ex-dividend dates)
-        // and do not reopen it.
+        // units, or its first since a sell-out, and so does money paid into an account other than cash.
+        // DIVIs can arrive after a sell-out (ex-dividend dates) and do not reopen it.
         val hasZeroQuantity = !position.quantityValues.hasPosition()
-        val isOpening = hasZeroQuantity && TrnType.isPositionBuilding(trn.trnType)
+        val isPaidInto = trn.trnType == TrnType.DEPOSIT && !cashUtils.isCash(trn.asset)
+        val isOpening = hasZeroQuantity && (TrnType.isPositionBuilding(trn.trnType) || isPaidInto)
         val soldOutBefore = position.dateValues.closed != null || position.quantityValues.sold.signum() != 0
-
-        // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
-        // splits and dividends stay on the trade date.
-        if (firstTrade || isOpening) {
-            position.dateValues.opened = trn.costPaidOn
-        }
 
         // Re-entry after a complete sell-out starts a new investment cycle. The position's
         // IRR covers only the new cycle; the closed cycles are kept for the lifetime IRR.
@@ -212,12 +220,15 @@ class Positions(
             position.startNewCycle()
         }
 
+        // An ADD with a cost date opens when its cost was paid; firstTransaction, quantity,
+        // splits and dividends stay on the trade date.
+        if (firstTrade || isOpening) {
+            position.open(trn.tradeDate, paidOn = trn.costPaidOn)
+        }
+
         return position
     }
 
     fun getOrThrow(asset: Asset): Position =
         positions[toKey(asset)] ?: throw IllegalArgumentException("No position for $asset")
 }
-
-/** Whether these positions were valued without a price for [position]'s asset. */
-fun Positions.isUnpriced(position: Position): Boolean = unpriced.any { it.id == position.asset.id }

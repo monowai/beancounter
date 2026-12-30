@@ -27,9 +27,9 @@ enum class TrnType {
     /**
      * A trn has a trade date and no time of day. Trns of one trade date apply in this order:
      * the split, which takes effect before the open, so that day's trades are already in new
-     * shares; dividends, owed on what was held before that day's purchases; buys and adds; cost
-     * adjustments; sells and reduces; the rest; and last a balance, which states the position
-     * the day closed on.
+     * shares; dividends and income, earned by what was held before that day's purchases; buys and
+     * adds; cost adjustments; sells and reduces; the rest; and last a balance, which states the
+     * position the day closed on.
      */
     val sameDayOrder: Int
         get() =
@@ -40,12 +40,37 @@ enum class TrnType {
     val movesMoneyAlone: Boolean
         get() = this in moneyAlone
 
+    /** What a holding earned or cost without a unit of it moving. */
+    val earnsOrCosts: Boolean
+        get() = this in returns
+
+    /** What a holding earned. */
+    val isIncome: Boolean
+        get() = this in income
+
+    /** What says something of a holding's money and moves no unit of it. */
+    val leavesUnitsAlone: Boolean
+        get() = earnsOrCosts || this == COST_ADJUST
+
+    /** What the type does to cash: 1 brings it in, -1 takes it out, 0 leaves it alone. */
+    val cashSign: Int
+        get() =
+            when (this) {
+                in creditsCash -> 1
+                in debitsCash -> -1
+                else -> 0
+            }
+
     companion object {
         private val moneyAlone = setOf(DEPOSIT, WITHDRAWAL, INCOME, DEDUCTION, EXPENSE)
 
+        private val income = setOf(DIVI, INCOME)
+
+        private val returns = income + setOf(DEDUCTION, EXPENSE)
+
         /** The types with a place of their own before the rest of a day, in order. */
         private val sameDayGroups =
-            listOf(setOf(SPLIT), setOf(DIVI), setOf(BUY, ADD), setOf(COST_ADJUST), setOf(SELL, REDUCE))
+            listOf(setOf(SPLIT), income, setOf(BUY, ADD), setOf(COST_ADJUST), setOf(SELL, REDUCE))
 
         /** Trade date order, and [sameDayOrder] within a trade date. The sort is stable. */
         val inTradeOrder: Comparator<Trn> = compareBy({ it.tradeDate }, { it.trnType.sameDayOrder })

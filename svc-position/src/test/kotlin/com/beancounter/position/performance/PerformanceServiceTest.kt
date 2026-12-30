@@ -153,11 +153,11 @@ class PerformanceServiceTest {
     }
 
     @Test
-    fun `INCOME, EXPENSE and DEDUCTION are external cash flows on cash but not on a holding`() {
+    fun `should take a cost recorded on cash as money out, but not interest on it nor anything on a holding`() {
         assertThat(isExternal(TrnType.DEPOSIT)).isTrue()
         assertThat(isExternal(TrnType.WITHDRAWAL)).isTrue()
         listOf(TrnType.INCOME, TrnType.EXPENSE, TrnType.DEDUCTION).forEach {
-            assertThat(isExternal(it, usdCashBalance)).describedAs("$it").isTrue()
+            assertThat(isExternal(it, usdCashBalance)).describedAs("$it").isEqualTo(it != TrnType.INCOME)
             assertThat(isExternal(it)).describedAs("$it").isFalse()
         }
     }
@@ -250,12 +250,12 @@ class PerformanceServiceTest {
         assertThat(result.data.series).isNotEmpty
         // The last data point should have accumulated the dividend
         val lastPoint = result.data.series.last()
-        assertThat(lastPoint.cumulativeDividends.toDouble())
+        assertThat(lastPoint.cumulativeDividends!!.toDouble())
             .isCloseTo(500.0, Offset.offset(0.01))
 
         // First data point (before the dividend date) should be zero
         val firstPoint = result.data.series.first()
-        assertThat(firstPoint.cumulativeDividends.toDouble())
+        assertThat(firstPoint.cumulativeDividends!!.toDouble())
             .isCloseTo(0.0, Offset.offset(0.01))
     }
 
@@ -305,7 +305,7 @@ class PerformanceServiceTest {
     }
 
     @Test
-    fun `uses average cost as price when no market price available`() {
+    fun `should not know the value of a holding with no price, whatever it cost`() {
         val buyDate = LocalDate.now().minusMonths(6)
         val buyTrn =
             Trn(
@@ -342,10 +342,9 @@ class PerformanceServiceTest {
         val result = performanceService.calculate(portfolio, 12)
 
         assertThat(result.data.series).isNotEmpty
-        // With fallback to cost, market value should be 100 * 150 = 15000
-        val lastPoint = result.data.series.last()
-        assertThat(lastPoint.marketValue.toDouble())
-            .isCloseTo(15000.0, Offset.offset(0.01))
+        val held = result.data.series.filter { !it.date.isBefore(buyDate) }
+        assertThat(held.map { it.marketValue }).containsOnlyNulls()
+        assertThat(held.map { it.growthOf1000 }).containsOnlyNulls()
     }
 
     @Test
@@ -409,7 +408,7 @@ class PerformanceServiceTest {
 
         assertThat(result.data.series).isNotEmpty
         val earlierPoint = result.data.series.first { it.date.isBefore(today) }
-        assertThat(earlierPoint.marketValue.toDouble())
+        assertThat(earlierPoint.marketValue!!.toDouble())
             .isCloseTo(750000.0, Offset.offset(0.01))
     }
 

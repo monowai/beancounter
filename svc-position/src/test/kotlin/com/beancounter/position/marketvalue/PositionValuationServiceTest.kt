@@ -9,24 +9,32 @@ import com.beancounter.common.contracts.BulkClassificationResponse
 import com.beancounter.common.contracts.FxRequest
 import com.beancounter.common.contracts.FxResponse
 import com.beancounter.common.contracts.PriceResponse
+import com.beancounter.common.model.Asset
 import com.beancounter.common.model.AssetCategory
 import com.beancounter.common.model.CashFlow
 import com.beancounter.common.model.GroupByPreference
+import com.beancounter.common.model.LeftOut
+import com.beancounter.common.model.Market
 import com.beancounter.common.model.MoneyValues
 import com.beancounter.common.model.PeriodicCashFlows
 import com.beancounter.common.model.Portfolio
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
 import com.beancounter.common.model.QuantityValues
+import com.beancounter.common.model.Trn
+import com.beancounter.common.model.TrnType
 import com.beancounter.common.utils.BcJson
 import com.beancounter.common.utils.DateUtils
 import com.beancounter.position.Constants.Companion.US
 import com.beancounter.position.irr.IrrCalculator
 import com.beancounter.position.irr.PositionIrr
+import com.beancounter.position.irr.VALUED_ON
+import com.beancounter.position.irr.valued
 import com.beancounter.position.utils.ConcurrencyProbe
 import com.beancounter.position.utils.TestHelpers
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -100,7 +108,7 @@ class PositionValuationServiceTest {
     private fun service(support: PositionCalculationSupport): PositionValuationService {
         val gains = Gains()
         return PositionValuationService(
-            marketValue = MarketValue(gains, DateUtils()),
+            marketValue = MarketValue(gains),
             gains = gains,
             dateUtils = DateUtils(),
             positionIrr = PositionIrr(irrCalculator),
@@ -211,8 +219,9 @@ class PositionValuationServiceTest {
         val sold = TestHelpers.createTestPosition(TestHelpers.createTestAsset("SOLD", US.code), portfolio)
         held.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
 
-        assertThat(valueWithoutPrices(held).unpriced).containsExactly(held.asset)
-        assertThat(valueWithoutPrices(sold).unpriced).isEmpty()
+        assertThat(valueWithoutPrices(held).totals.getValue(Position.In.BASE).leftOut)
+            .containsExactly(LeftOut.of(held.asset, LeftOut.Reason.NO_PRICE))
+        assertThat(valueWithoutPrices(sold).totals.getValue(Position.In.BASE).leftOut).isEmpty()
     }
 
     private fun valueWithoutPrices(position: Position): Positions {
@@ -371,8 +380,7 @@ class PositionValuationServiceTest {
         // Then - lifetime ROI is reported as ROI; the IRR is the holding's own return
         // (called 3 times for trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(
-                any(),
+            .recordReturns(
                 any(),
                 org.mockito.kotlin.eq(expectedRoi),
                 org.mockito.kotlin.eq(BigDecimal.valueOf(0.27))
@@ -420,58 +428,56 @@ class PositionValuationServiceTest {
 
     @Test
     fun `BALANCE-established position anchors IRR opening investment to cost basis`() {
-        // Mary's CPF (Retirement Fund, non-cash): opening BALANCE 88,000 sets
-        // cost basis but is NOT a cash flow, while the terminal market value
-        // includes it -> the principal looked like pure return (3805% IRR).
-        // The valuation must prepend the cost-basis shortfall as an opening
-        // investment cash flow. Cost basis 90,312.5, recorded ADD -2,312.5 ->
-        // expected anchor -88,000.
-        whenever(tokenService.bearerToken).thenReturn("Token Value")
-        val asset = TestHelpers.createTestAsset("CPF_LIKE", US.code)
-        val assetInputs = setOf(TestHelpers.createTestAssetInput(US.code, asset.code))
-        val position = TestHelpers.createTestPosition(asset, portfolio)
-        position.dateValues.opened = LocalDate.now().minusDays(400)
-        position.quantityValues = QuantityValues(purchased = BigDecimal.TEN)
-        // Only the small contribution was recorded as a cash flow; the 88,000
-        // opening balance is missing (BALANCE is excluded from cash flows).
-        position.periodicCashFlows.add(
-            com.beancounter.common.model.Trn(
-                trnType = com.beancounter.common.model.TrnType.ADD,
-                asset = asset,
-                tradeDate = LocalDate.now().minusDays(400),
-                tradeAmount = BigDecimal("2312.5"),
-                portfolio = portfolio
+        val opened = VALUED_ON.minusDays(430)
+        val added = VALUED_ON.minusDays(400)
+
+        val held =
+            pension(
+                entry(TrnType.BALANCE, "88000", opened),
+                entry(TrnType.ADD, "2312.5", added)
             )
+
+        assertThat(held.getMoneyValues(Position.In.TRADE).costBasis).isEqualByComparingTo("90312.5")
+        assertThat(held.periodicCashFlows.cashFlows).containsExactly(
+            CashFlow(-88000.0, opened),
+            CashFlow(-2312.5, added),
+            CashFlow(90312.5, VALUED_ON)
         )
-        val positions = TestHelpers.createTestPositions(portfolio, listOf(position))
-
-        whenever(fxUtils.buildRequest(any(), any())).thenReturn(FxRequest())
-        whenever(priceService.getPrices(any(), any())).thenReturn(
-            PriceResponse(listOf(TestHelpers.createTestMarketData(asset)))
-        )
-        whenever(fxRateService.getRates(any(), any())).thenReturn(FxResponse())
-
-        val mockMoneyValues = MoneyValues(portfolio.currency)
-        mockMoneyValues.costValue = BigDecimal("90312.5")
-        whenever(calculationSupport.calculateTradeMoneyValues(any())).thenReturn(mockMoneyValues)
-        whenever(calculationSupport.calculateBaseMoneyValues(any(), any())).thenReturn(mockMoneyValues)
-        whenever(calculationSupport.calculatePortfolioMoneyValues(any(), any()))
-            .thenReturn(mockMoneyValues)
-        whenever(calculationSupport.calculateRoi(any())).thenReturn(BigDecimal("0.38"))
-        whenever(irrCalculator.calculate(any())).thenReturn(0.0)
-
-        valuationService.value(positions, assetInputs)
-
-        val captor = org.mockito.kotlin.argumentCaptor<com.beancounter.common.model.PeriodicCashFlows>()
-        verify(irrCalculator, org.mockito.kotlin.atLeastOnce()).calculate(captor.capture())
-        val anchored =
-            captor.allValues.any { pcf ->
-                pcf.cashFlows.any { kotlin.math.abs(it.amount - (-88000.0)) < 0.01 }
-            }
-        assertThat(anchored)
-            .`as`("opening cost-basis shortfall (-88000) prepended as investment cash flow")
-            .isTrue()
+        assertThat(held.getMoneyValues(Position.In.TRADE).irr?.toDouble()).isCloseTo(0.0, within(IRR_TOLERANCE))
     }
+
+    @Test
+    fun `should not know the return of a pension stated higher with nothing recorded as paid in`() {
+        val held =
+            pension(
+                entry(TrnType.BALANCE, "88000", VALUED_ON.minusDays(430)),
+                entry(TrnType.BALANCE, "90312.5", VALUED_ON.minusDays(400))
+            )
+
+        val values = held.getMoneyValues(Position.In.TRADE)
+        assertThat(values.marketValue).isEqualByComparingTo("90312.5")
+        assertThat(listOf(values.irr, values.lifetimeIrr, values.roi, values.totalGain)).containsOnlyNulls()
+    }
+
+    private val pension =
+        Asset("PENSION", id = "PENSION", market = Market("PRIVATE", currencyId = "USD"), category = "POLICY")
+
+    private fun pension(vararg entries: Trn): Position =
+        valued(portfolio, entries.toList(), mapOf(pension to "1")).getOrThrow(pension)
+
+    private fun entry(
+        type: TrnType,
+        amount: String,
+        date: LocalDate
+    ) = Trn(
+        trnType = type,
+        asset = pension,
+        quantity = BigDecimal(amount),
+        tradeDate = date,
+        tradeAmount = BigDecimal(amount),
+        tradeCurrency = portfolio.currency,
+        portfolio = portfolio
+    )
 
     @Test
     fun `should use IRR calculator for positions held longer than minHoldingDays`() {
@@ -510,11 +516,11 @@ class PositionValuationServiceTest {
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - verify updateTotals was called with different ROI and IRR values
+        // Then - verify recordReturns was called with different ROI and IRR values
         // For long holding periods, the IRR should be calculated (different from ROI)
         // Called 3 times for trade/base/portfolio
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.27")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.27")))
     }
 
     @Test
@@ -560,10 +566,10 @@ class PositionValuationServiceTest {
         // When
         valuationService.value(positions, assetInputs)
 
-        // Then - verify updateTotals was called with XIRR (not ROI) since held > 365 days
+        // Then - verify recordReturns was called with XIRR (not ROI) since held > 365 days
         // Should use opened date (500 days ago) to determine holding period
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.18")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.18")))
     }
 
     @Test
@@ -604,7 +610,7 @@ class PositionValuationServiceTest {
 
         // Then - ROI and IRR stay apart: the IRR of a short holding is its money-weighted return
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.12")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.12")))
     }
 
     @Test
@@ -667,8 +673,12 @@ class PositionValuationServiceTest {
         assertThat(result.totals).isNotEmpty
         assertThat(result.totals[com.beancounter.common.model.Position.In.PORTFOLIO]).isNotNull
 
-        // updateTotals should be called for gains calculation (3 times: trade/base/portfolio)
+        // recordReturns should be called for gains calculation (3 times: trade/base/portfolio)
         verify(calculationSupport, org.mockito.kotlin.times(3))
-            .updateTotals(any(), any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.55")))
+            .recordReturns(any(), org.mockito.kotlin.eq(expectedRoi), org.mockito.kotlin.eq(BigDecimal("0.55")))
+    }
+
+    private companion object {
+        const val IRR_TOLERANCE = 0.0001
     }
 }

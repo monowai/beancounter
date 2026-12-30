@@ -18,6 +18,7 @@ import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -128,10 +129,10 @@ data class Trn(
     @Column(name = "cpf_source", length = 16)
     var cpfSource: CpfSource? = null,
     // Read-time only (never persisted). For POLICY/contribution BALANCE
-    // snapshots (CPF, pension), the contribution recognised SINCE the prior
-    // snapshot. svc-data derives it from PrivateAssetConfig at query time;
-    // svc-position adds it to cost basis so gain reflects interest rather
-    // than fresh principal. Null for everything else.
+    // snapshots (CPF, pension), the contribution PLANNED since the prior
+    // snapshot. svc-data derives it from PrivateAssetConfig at query time.
+    // It is no record of money paid in, so cost and gain take nothing from it.
+    // Null for everything else.
     @Transient
     var contribution: BigDecimal? = null,
     /**
@@ -163,36 +164,62 @@ data class Trn(
 val Trn.costPaidOn: LocalDate
     get() = costDate?.takeIf { trnType == TrnType.ADD } ?: tradeDate
 
+/** The currency its cash moves in: that of the account that settles it, else the trade's own. */
+val Trn.settledIn: Currency
+    get() = cashCurrency ?: tradeCurrency
+
+/** Whether its cash amount was never worked out: a trade recorded without a rate stores it as zero. */
+val Trn.isCashAmountMissing: Boolean
+    get() =
+        TrnType.isCashImpacted(trnType) && cashAsset != null && cashAmount.signum() == 0 && tradeAmount.signum() != 0
+
 /**
- * The rate that takes this trn's trade-currency amount into [pool]'s currency:
- * one for TRADE, the stored trade-to-base rate for BASE, the stored
- * trade-to-portfolio rate for PORTFOLIO.
+ * The rate that takes this trn's trade-currency amounts into [pool]'s currency: one for TRADE, the
+ * stored trade-to-base rate for BASE, the stored trade-to-portfolio rate for PORTFOLIO. Null when none
+ * was stored and the currencies differ.
  */
-fun Trn.rateFor(pool: Position.In): BigDecimal =
+fun Trn.rateFor(pool: Position.In): BigDecimal? =
     when (pool) {
         Position.In.TRADE -> BigDecimal.ONE
-        Position.In.BASE -> tradeBaseRate
-        Position.In.PORTFOLIO -> tradePortfolioRate
+        Position.In.BASE -> stored(tradeBaseRate, portfolio.base)
+        Position.In.PORTFOLIO -> stored(tradePortfolioRate, portfolio.currency)
     }
+
+private fun Trn.stored(
+    rate: BigDecimal,
+    into: Currency
+): BigDecimal? = rate.takeIf { it.signum() != 0 } ?: BigDecimal.ONE.takeIf { into.code == tradeCurrency.code }
+
+/**
+ * The rate that takes the cash this trn moves into [values], kept for [pool]. Cash that is already in that
+ * currency needs none. An account that is paid in another currency than the trade's goes through both rates:
+ * its own to the trade's, and that one's. Null when one of them is not known.
+ */
+fun Trn.cashRateFor(
+    pool: Position.In,
+    values: MoneyValues
+): BigDecimal? {
+    val moved = if (movesItsOwnAsset) tradeCurrency else settledIn
+    return when (moved.code) {
+        values.currency.code -> BigDecimal.ONE
+        tradeCurrency.code -> rateFor(pool)
+        else -> tradeCashRate.takeIf { it.signum() != 0 }?.let { rateFor(pool)?.divide(it, MathContext.DECIMAL64) }
+    }
+}
 
 /**
  * The rate that takes this trn's trade-currency amounts into [values], the holding's [pool], on the
  * trade date. A cost or an income can be in another currency than the holding, so its TRADE view
- * needs a rate too. With none, the rate is zero, the amounts stay as they are, and [values] is
- * marked as having no known gain.
+ * needs a rate too. Null when there is none: what it adds to [values] is then not known.
  */
 fun Trn.rateInto(
     pool: Position.In,
     values: MoneyValues
-): BigDecimal {
-    if (pool != Position.In.TRADE) return rateFor(pool)
-    val rate = holdingRate(values.currency.code)
-    if (rate == null && returned.signum() != 0) values.gainKnown = false
-    return rate ?: BigDecimal.ZERO
-}
+): BigDecimal? = if (pool == Position.In.TRADE) rateIntoCurrency(values.currency.code) else rateFor(pool)
 
-private fun Trn.holdingRate(holdingCurrency: String): BigDecimal? =
-    when (holdingCurrency) {
+/** The rate from trade currency into [currencyCode] this trn holds; null when it holds none. */
+fun Trn.rateIntoCurrency(currencyCode: String): BigDecimal? =
+    when (currencyCode) {
         tradeCurrency.code -> BigDecimal.ONE
         portfolio.base.code -> tradeBaseRate
         portfolio.currency.code -> tradePortfolioRate
@@ -201,4 +228,4 @@ private fun Trn.holdingRate(holdingCurrency: String): BigDecimal? =
 
 /** Whether the holding's currency is one that no rate stored on this trn reaches. */
 val Trn.needsHoldingRate: Boolean
-    get() = returned.signum() != 0 && holdingRate(Positions.holdingCurrency(this).code) == null
+    get() = returned?.signum() != 0 && rateIntoCurrency(Positions.holdingCurrency(this).code) == null

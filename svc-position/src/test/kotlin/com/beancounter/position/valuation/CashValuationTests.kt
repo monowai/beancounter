@@ -278,7 +278,7 @@ class CashValuationTests {
         val usdPosition = positions.getOrCreate(usdCash)
         assertThat(usdPosition.quantityValues.getTotal().compareTo(ZERO)).isEqualTo(0)
         usdPosition.moneyValues.values.forEach {
-            assertThat(it.averageCost.compareTo(ZERO)).isEqualTo(0)
+            assertThat(it.averageCost!!.compareTo(ZERO)).isEqualTo(0)
         }
     }
 }

@@ -10,6 +10,7 @@ import com.beancounter.marketdata.assets.AssetFinder
 import com.beancounter.marketdata.cache.CacheInvalidationProducer
 import com.beancounter.marketdata.price.MarketDataRepo
 import com.beancounter.marketdata.price.PriceService
+import com.beancounter.marketdata.price.history.PriceSplits
 import com.beancounter.marketdata.providers.MarketDataPriceProvider
 import com.beancounter.marketdata.providers.ProviderUtils
 import com.beancounter.marketdata.trn.TrnRepository
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -40,6 +42,7 @@ class MarketDataBackfillServiceTest {
     private lateinit var assetFinder: AssetFinder
     private lateinit var marketDataRepo: MarketDataRepo
     private lateinit var trnRepository: TrnRepository
+    private lateinit var priceSplits: PriceSplits
     private lateinit var cacheInvalidationProducer: CacheInvalidationProducer
     private lateinit var provider: MarketDataPriceProvider
     private lateinit var service: MarketDataBackfillService
@@ -54,6 +57,7 @@ class MarketDataBackfillServiceTest {
         assetFinder = mock()
         marketDataRepo = mock()
         trnRepository = mock()
+        priceSplits = mock()
         cacheInvalidationProducer = mock()
         provider = mock()
 
@@ -73,11 +77,9 @@ class MarketDataBackfillServiceTest {
             providerUtils,
             priceService,
             assetFinder,
-            marketDataRepo,
-            trnRepository,
-            cacheInvalidationProducer,
-            maxBackfillYears = 10,
-            dateUtils = dateUtils
+            BackfillWindow(marketDataRepo, trnRepository, maxBackfillYears = 10, dateUtils = dateUtils),
+            priceSplits,
+            cacheInvalidationProducer
         )
     }
 
@@ -89,6 +91,28 @@ class MarketDataBackfillServiceTest {
             .takeWhile { !it.isAfter(to) }
             .filter { it.dayOfWeek.value <= 5 }
             .toList()
+
+    @Test
+    fun `should record the splits of a provider whose rows leave them out, once they are stored`() {
+        stubStoredDates(null, null)
+        whenever(provider.shipsAdjustedClose()).thenReturn(true)
+
+        service.backFill(asset, today.minusYears(2))
+
+        inOrder(priceService, priceSplits) {
+            verify(priceService).handle(any())
+            verify(priceSplits).repairSplits(asset.id)
+        }
+    }
+
+    @Test
+    fun `should not ask for the splits of a provider whose rows carry them`() {
+        stubStoredDates(null, null)
+
+        service.backFill(asset, today.minusYears(2))
+
+        verify(priceSplits, never()).repairSplits(any())
+    }
 
     @Test
     fun `anchor widens fromDate when older holdings exist in another portfolio`() {

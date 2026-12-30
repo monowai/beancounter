@@ -23,6 +23,7 @@ class EodhdDailyPrices(
     private val eodhdConfig: EodhdConfig,
     private val eodhdProxy: EodhdProxy,
     private val eodhdAdapter: EodhdAdapter,
+    private val eodhdSplits: EodhdSplits,
     private val dateUtils: DateUtils
 ) {
     private val log = LoggerFactory.getLogger(EodhdDailyPrices::class.java)
@@ -52,7 +53,19 @@ class EodhdDailyPrices(
         val symbol = eodhdConfig.getPriceCode(asset)
         val dateTo = dateUtils.today()
         val rows = eodhdProxy.getHistory(symbol, fromDate.toString(), dateTo, eodhdConfig.apiKey)
-        return PriceResponse(eodhdAdapter.toMarketData(asset, LocalDate.parse(dateTo), rows))
+        return PriceResponse(toMarketData(asset, symbol, LocalDate.parse(dateTo), rows))
+    }
+
+    /** The splits are asked for only where EODHD adjusted a close: it does for every split after it. */
+    private fun toMarketData(
+        asset: Asset,
+        symbol: String,
+        priceDate: LocalDate,
+        rows: List<EodhdPrice>
+    ): List<MarketData> {
+        val isAdjusted = rows.any { it.close.compareTo(it.adjustedClose) != 0 }
+        val splits = if (isAdjusted) eodhdSplits.of(symbol) else emptyList()
+        return eodhdAdapter.toMarketData(asset, priceDate, rows, splits)
     }
 
     /**
@@ -68,8 +81,8 @@ class EodhdDailyPrices(
         // A 4xx for one symbol must not abort the whole batch — bc-position
         // schedules valuations across every portfolio, so one bad ticker would
         // otherwise halt every portfolio sequenced after it.
-        return fetchSymbolRows(symbol, priceDate).fold(
-            onSuccess = { rows -> eodhdAdapter.toMarketData(asset, LocalDate.parse(priceDate), rows) },
+        return fetchPrices(asset, symbol, priceDate).fold(
+            onSuccess = { it },
             onFailure = { e ->
                 log.warn("EODHD error for {} on {} — skipping: {}", symbol, priceDate, e.message)
                 emptyList()
@@ -78,19 +91,24 @@ class EodhdDailyPrices(
     }
 
     /**
-     * Fetch one symbol's rows, capturing a [RestClientException] as a failed [Result] rather
+     * Fetch one symbol's prices, capturing a [RestClientException] as a failed [Result] rather
      * than logging here — callers decide whether to log per-symbol (true single fetch) or as
      * one batch summary (bulk fallback). Broad RestClientException, not just 4xx: also covers
      * body-extraction failures when EODHD returns a non-array error payload, and transient
      * I/O (e.g. a DNS/connection blip during the refresh burst).
      */
-    private fun fetchSymbolRows(
+    private fun fetchPrices(
+        asset: Asset,
         symbol: String,
-        priceDate: String
-    ): Result<List<EodhdPrice>> =
+        priceDate: String,
+        fetchRows: () -> List<EodhdPrice> = { eodhdProxy.getPrice(symbol, priceDate, eodhdConfig.apiKey) }
+    ): Result<List<MarketData>> =
         try {
-            Result.success(eodhdProxy.getPrice(symbol, priceDate, eodhdConfig.apiKey))
+            Result.success(toMarketData(asset, symbol, LocalDate.parse(priceDate), fetchRows()))
         } catch (e: RestClientException) {
+            Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            // A split that is no ratio: the close cannot be told, as when the splits cannot be read.
             Result.failure(e)
         }
 
@@ -104,14 +122,13 @@ class EodhdDailyPrices(
         symbols: List<String>,
         priceDate: String
     ): List<MarketData> {
-        val parsedDate = LocalDate.parse(priceDate)
         val results = mutableListOf<MarketData>()
         val failures = mutableListOf<String>()
         var lastError: String? = null
         for (symbol in symbols) {
             val asset = providerArguments.getAsset(symbol)
-            fetchSymbolRows(symbol, priceDate).fold(
-                onSuccess = { rows -> results.addAll(eodhdAdapter.toMarketData(asset, parsedDate, rows)) },
+            fetchPrices(asset, symbol, priceDate).fold(
+                onSuccess = { results.addAll(it) },
                 onFailure = { e ->
                     failures.add(symbol)
                     lastError = e.message
@@ -169,10 +186,12 @@ class EodhdDailyPrices(
             }
 
         val rowsByCode = bulkRows.groupBy { it.code.uppercase() }
-        val parsedDate = LocalDate.parse(priceDate)
-        return assetsByDpKey.flatMap { (_, asset) ->
+        return assetsByDpKey.flatMap { (symbol, asset) ->
             val matched = rowsByCode[asset.code.uppercase()].orEmpty().map(::toEodhdPrice)
-            eodhdAdapter.toMarketData(asset, parsedDate, matched)
+            fetchPrices(asset, symbol, priceDate) { matched }.getOrElse { e ->
+                log.warn("EODHD splits error for {} on {} — skipping: {}", symbol, priceDate, e.message)
+                emptyList()
+            }
         }
     }
 

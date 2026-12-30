@@ -3,6 +3,7 @@ package com.beancounter.common.utils
 import com.beancounter.common.accrual.DayCountConvention
 import com.beancounter.common.accrual.InterestAccrual
 import com.beancounter.common.exception.BusinessException
+import com.beancounter.common.model.AssetTraits
 import com.beancounter.common.model.Market
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
@@ -50,6 +51,12 @@ class DateUtils(
         const val TODAY = "today"
         const val FORMAT = "yyyy-MM-dd"
 
+        /**
+         * The longest that a price or a rate stands for the days after its own: it covers any run of weekends
+         * and bank holidays in developed markets.
+         */
+        const val MAX_CARRIED_DAYS = 10L
+
         /** The zone furthest ahead of UTC: the first to reach each date. */
         val EARLIEST_ZONE: ZoneOffset = ZoneOffset.ofHours(14)
 
@@ -84,7 +91,7 @@ class DateUtils(
             }
 
         /** Markets with no exchange clock of their own. */
-        private val CLIENT_DATED_MARKETS = setOf("CASH", "PRIVATE")
+        private val CLIENT_DATED_MARKETS = setOf("CASH", AssetTraits.PRIVATE_MARKET)
 
         private val log = LoggerFactory.getLogger(DateUtils::class.java)
     }

@@ -7,24 +7,15 @@ import com.beancounter.common.contracts.PerformanceDataPoint
 import com.beancounter.common.contracts.PerformanceResponse
 import com.beancounter.common.model.Currency
 import com.beancounter.common.model.Portfolio
-import com.beancounter.common.telemetry.runBlockingTraced
+import com.beancounter.common.model.merged
 import com.beancounter.common.utils.DateUtils
+import com.beancounter.position.irr.GrowthRun
 import com.beancounter.position.irr.TwrCalculator
-import com.beancounter.position.irr.ValuationSnapshot
 import com.beancounter.position.performance.cache.CachedSnapshot
-import com.beancounter.position.performance.cache.PerformanceSnapshotCache
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import org.slf4j.LoggerFactory
-import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Calculates portfolio performance using Time-Weighted Return (TWR).
@@ -35,15 +26,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * All calculations are performed in the portfolio's reference CURRENCY
  * (not the owner's base currency) using historical FX rates at each valuation date.
- *
- * Prices and FX rates are pre-fetched in bulk by [PerformanceInputs] (2 HTTP calls
- * total) to avoid per-date round-trips that cause rate limiting.
  */
 @Service
 class PerformanceService(
-    private val inputs: PerformanceInputs,
-    private val replayer: SnapshotReplayer,
-    private val snapshotCache: PerformanceSnapshotCache,
+    private val valuer: ChartValuer,
     private val twrCalculator: TwrCalculator,
     private val aggregateComposer: AggregatePerformanceComposer,
     private val dateUtils: DateUtils
@@ -51,85 +37,126 @@ class PerformanceService(
     fun calculate(
         portfolio: Portfolio,
         months: Int = 12
-    ): PerformanceResponse = calculate(portfolio, months, historyAssetIds = null)
-
-    /**
-     * [historyAssetIds] collects the assets to nudge for price history instead of
-     * nudging here, so [aggregate] can send one request for every portfolio. Null
-     * nudges at once.
-     */
-    private fun calculate(
-        portfolio: Portfolio,
-        months: Int,
-        historyAssetIds: MutableSet<String>?
     ): PerformanceResponse {
         val endDate = dateUtils.date
         val startDate = endDate.minusMonths(months.toLong())
-
-        // Check cache BEFORE fetching transactions to skip all HTTP calls on hit
-        val cached = snapshotCache.window(portfolio, startDate, endDate)
-        return if (cached != null) {
-            response(portfolio, cached)
-        } else {
-            recompute(portfolio, startDate, endDate, historyAssetIds)
-        }
-    }
-
-    /** Values [portfolio] from its transactions, or an empty response when there is nothing to value. */
-    private fun recompute(
-        portfolio: Portfolio,
-        startDate: LocalDate,
-        endDate: LocalDate,
-        historyAssetIds: MutableSet<String>?
-    ): PerformanceResponse {
-        val transactions = inputs.transactions(portfolio)
-        val valuationDates =
-            if (transactions.isEmpty()) emptyList() else replayer.valuationDates(transactions, startDate, endDate)
-        if (valuationDates.isEmpty()) {
-            return PerformanceResponse(PerformanceData(portfolio.currency, emptyList()))
-        }
-        log.debug("Cache MISS: portfolio={}, dates={}", portfolio.code, valuationDates.size)
-
-        val prices = inputs.prices(portfolio, transactions, valuationDates, historyAssetIds)
-        val snapshots = replayer.replay(portfolio, transactions, valuationDates, prices)
-        snapshotCache.store(portfolio.id, snapshots)
-        return response(portfolio, snapshots, transactions.first().tradeDate)
-    }
-
-    private fun response(
-        portfolio: Portfolio,
-        snapshots: List<CachedSnapshot>,
-        firstTradeDate: LocalDate? = null
-    ): PerformanceResponse {
-        val series =
-            twrCalculator.calculateSeries(
-                snapshots.map { it.toValuation() }
-            )
-        val dataPoints =
-            snapshots.mapIndexed { index, snapshot ->
-                val growthOf1000 = series[index]
-                PerformanceDataPoint(
-                    date = snapshot.valuationDate,
-                    growthOf1000 = growthOf1000,
-                    marketValue = snapshot.marketValue,
-                    netContributions = snapshot.netContributions,
-                    cumulativeReturn =
-                        growthOf1000
-                            ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
-                            ?.subtract(BigDecimal.ONE),
-                    cumulativeDividends = snapshot.cumulativeDividends,
-                    valueBeforeFlow = snapshot.valueBeforeFlow,
-                    holdsUnits = snapshot.holdsUnits
-                )
+        val own = valuer.own(portfolio, endDate)
+        val valued = valuer.valued(own, startDate, endDate)
+        val dates = valued.dates
+        if (dates.isEmpty()) return PerformanceResponse(PerformanceData(portfolio.currency))
+        val runs = valued.runs.map { (from, series) -> GrowthRun(dates.indexOfFirst { it >= from }, series.single()) }
+        val growth =
+            twrCalculator.calculateRuns(runs.map { GrowthRun(it.from, it.days.map(CachedSnapshot::toValuation)) })
+        val told =
+            valued.runs.mapIndexed { index, (_, series) ->
+                val last = runs.getOrNull(index + 1)?.from ?: dates.size
+                told(own, valued.charts[index].single(), series.single(), growth) { day ->
+                    day in runs[index].from..<last && dates[day] in valued.shown
+                }
             }
-        return PerformanceResponse(PerformanceData(portfolio.currency, dataPoints, firstTradeDate))
+        return PerformanceResponse(
+            told.last().copy(
+                series = told.flatMap { it.series },
+                leftOut = told.flatMap { it.leftOut }.merged()
+            )
+        )
     }
+
+    /** What the days [isShown] of one run of a chart of [own] tell, given the [growth] of every day of the chart. */
+    private fun told(
+        own: ChartedPortfolio,
+        chart: Chart,
+        snapshots: List<CachedSnapshot>,
+        growth: List<BigDecimal?>,
+        isShown: (Int) -> Boolean
+    ): PerformanceData {
+        val tells = ChartDays(snapshots.map { ChartDay(it.holdsUnits, it.leftOutHeld, it.netContributions) })
+        val part = part(chart, snapshots)
+        val lines = IncomeLines(listOf(part), tells, isSinceStart = false)
+        val shown = snapshots.indices.filter(isShown)
+        return part.data.copy(
+            firstTradeDate = own.readTransactions?.firstOrNull()?.tradeDate,
+            series =
+                shown.map { day ->
+                    val growthOf1000 = growth[day].takeIf { tells.tellGrowth(day) }
+                    val point = part.data.series[day]
+                    point.copy(
+                        growthOf1000 = growthOf1000,
+                        cumulativeReturn =
+                            growthOf1000
+                                ?.divide(TwrCalculator.GROWTH_BASE, CUMULATIVE_RETURN_SCALE, RoundingMode.HALF_UP)
+                                ?.subtract(BigDecimal.ONE),
+                        netContributions = point.netContributions.takeIf { tells.tellMoney(day) },
+                        cumulativeDividends = lines.dividends(day),
+                        cumulativeIncome = lines.income(day)
+                    )
+                },
+            leftOut = if (shown.isEmpty()) emptyList() else tells.naming(part.data.leftOut, shown),
+            incomeLeftOut = if (shown.isEmpty()) emptyList() else lines.leftOutOn(snapshots.lastIndex)
+        )
+    }
+
+    /** [snapshots] of [chart] as the points of a series, without growth. */
+    private fun part(
+        chart: Chart,
+        snapshots: List<CachedSnapshot>
+    ): ChartPart {
+        val leftOut = chart.omitted.leftOut
+        val assets = chart.own.assets
+        val measured = assets.filterNot { it.isOutside }
+        return ChartPart(
+            PerformanceData(
+                chart.own.portfolio.currency,
+                snapshots.map { it.toPoint() },
+                leftOut = (leftOut.map { it.asset } + assets.filter { it.isOutside }.map { it.asset }).merged()
+            ),
+            measured.filterNot { it.isCash }.mapNotNull { it.measuredFrom(leftOut) }.toMap(),
+            measured.filter { it.isCash }.associate { it.id to it.first },
+            leftOut.minOfOrNull { it.from }
+        )
+    }
+
+    /** The day of the first of it that is not [leftOut]. */
+    private fun ChartedAsset.measuredFrom(leftOut: List<LeftOutTime>): Pair<String, LocalDate>? {
+        val without = leftOut.filter { it.assetId == id }
+        val from =
+            if (without.isEmpty()) {
+                first
+            } else {
+                times.map { it.from }.find { from ->
+                    without.none { it.covers(from) && it.next != from }
+                }
+            }
+        return from?.let { id to it }
+    }
+
+    private fun CachedSnapshot.toPoint() =
+        PerformanceDataPoint(
+            date = valuationDate,
+            growthOf1000 = null,
+            marketValue = marketValue,
+            netContributions = netContributions,
+            cumulativeReturn = null,
+            cumulativeDividends = cumulativeDividends,
+            cumulativeIncome = cumulativeIncome,
+            valueBeforeFlow = valueBeforeFlow,
+            flowOnDay = externalCashFlow,
+            holdsUnits = holdsUnits,
+            growthValue = growthValue,
+            measuredValue = measuredValue,
+            isUnpaid = isUnpaid,
+            isPaidInto = isPaidInto,
+            leftOutHeld = leftOutHeld,
+            incomeApart = incomeApart
+        )
 
     /**
      * Aggregate per-portfolio TWR series into a single composite series in
-     * `displayCurrency`. Uses each portfolio's existing cached / computed TWR
-     * (`calculate()`) and combines with chained sub-period AUM-weighted
+     * `displayCurrency`, combined with chained sub-period AUM-weighted
      * composite per GIPS; see [AggregatePerformanceComposer].
+     *
+     * Every portfolio is valued on the days any of them is, so that each day adds up that day's values,
+     * and in the display currency: a day's value at that day's rate, money paid in at the rate it moved.
      */
     fun aggregate(
         portfolios: List<Portfolio>,
@@ -139,51 +166,15 @@ class PerformanceService(
         if (portfolios.isEmpty()) {
             return AggregatedPerformanceResponse(AggregatedPerformanceData(displayCurrency))
         }
-        val perPortfolio = calculateAll(portfolios, months)
-        val fxRates = inputs.displayCurrencyRates(perPortfolio, displayCurrency, dateUtils.date)
-        return aggregateComposer.compose(perPortfolio, displayCurrency, fxRates)
-    }
-
-    /**
-     * Calculates each portfolio, [AGGREGATE_CONCURRENCY] at a time, then nudges price
-     * history once for the assets of every portfolio that missed the cache. One at a
-     * time, a cold 18-portfolio wealth page ran over 100s on kauri and hit the 60s
-     * bulk-price read timeout.
-     */
-    private fun calculateAll(
-        portfolios: List<Portfolio>,
-        months: Int
-    ): List<Pair<Portfolio, PerformanceData>> {
-        val securityContext = SecurityContextHolder.getContext()
-        val historyAssetIds = ConcurrentHashMap.newKeySet<String>()
-        val permits = Semaphore(AGGREGATE_CONCURRENCY)
-        val perPortfolio =
-            runBlockingTraced(Dispatchers.IO) {
-                portfolios
-                    .map { portfolio ->
-                        async {
-                            permits.withPermit {
-                                SecurityContextHolder.setContext(securityContext)
-                                try {
-                                    portfolio to calculate(portfolio, months, historyAssetIds).data
-                                } finally {
-                                    SecurityContextHolder.clearContext()
-                                }
-                            }
-                        }
-                    }.awaitAll()
-            }
-        inputs.ensureAssetHistory(historyAssetIds, dateUtils.date.minusMonths(months.toLong()))
-        return perPortfolio
+        val endDate = dateUtils.date
+        val startDate = endDate.minusMonths(months.toLong())
+        val valued = valuer.valuedTogether(portfolios.map { it.copy(currency = displayCurrency) }, startDate, endDate)
+        val runs =
+            valued.runs.zip(valued.charts) { (from, series), charts -> ChartRun(from, charts.zip(series, ::part)) }
+        return aggregateComposer.composeRuns(runs, displayCurrency) { it in valued.shown }
     }
 
     companion object {
-        private val log = LoggerFactory.getLogger(PerformanceService::class.java)
-
         private const val CUMULATIVE_RETURN_SCALE = 6
-
-        // Portfolios calculated at once by [aggregate]. Each cold calculation makes bulk
-        // price and FX calls to bc-data, whose 512m heap is the constraint.
-        private const val AGGREGATE_CONCURRENCY = 4
     }
 }

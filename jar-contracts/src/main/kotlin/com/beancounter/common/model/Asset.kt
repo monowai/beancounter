@@ -116,7 +116,7 @@ data class Asset(
                 priceSymbol = input.code,
                 category = input.category,
                 status = status,
-                expectedReturnRate = input.expectedReturnRate,
+                expectedReturnRate = input.expectedReturnRate?.orElse(null),
                 includeInPerformance = input.includeInPerformance ?: false
             )
     }

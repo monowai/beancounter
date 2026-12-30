@@ -42,6 +42,7 @@ class CacheConfig {
                 ConcurrentMapCache(name)
             } + CaffeineCache("alpha.asset.event", ASSET_EVENT_TTL, ASSET_EVENT_MAX_ENTRIES) +
                 CaffeineCache("eodhd.asset.event", ASSET_EVENT_TTL, ASSET_EVENT_MAX_ENTRIES) +
+                CaffeineCache("eodhd.asset.split", ASSET_EVENT_TTL, ASSET_EVENT_MAX_ENTRIES) +
                 CaffeineCache("news.sentiment", NEWS_SENTIMENT_TTL, NEWS_SENTIMENT_MAX_ENTRIES) +
                 // FRED series — treasury yields (/macro/indicators) and monthly payrolls,
                 // unemployment and CPI (/macro/calendar), plus MacroRefreshSchedule's warm-up

@@ -15,8 +15,8 @@ import java.math.BigDecimal
 
 /**
  * A trn's amounts in its portfolio's currency, converted through the rates stored on
- * the trn. One rule for all of them: no stored trade -> portfolio rate leaves the
- * amount unconverted, and every result is money at 2 dp.
+ * the trn. One rule for all of them: without a stored trade -> portfolio rate an
+ * amount in another currency is not known.
  */
 class TrnAmountsTest {
     private val sgdPortfolio =
@@ -26,17 +26,17 @@ class TrnAmountsTest {
     private val fund = Asset(code = "FUND", id = "FUND-id", name = "Fund", market = Market("US", USD.code))
 
     @Test
-    fun `should leave the cash leg unconverted when no trade to portfolio rate is stored`() {
+    fun `should not know the cash leg when no trade to portfolio rate is stored`() {
         val trn = buy(cashAmount = "-100", tradePortfolioRate = BigDecimal.ZERO, portfolio = sgdPortfolio)
 
-        assertThat(trn.cashLegIn(sgdPortfolio)).isEqualByComparingTo("-100")
+        assertThat(trn.convert(trn.cashLeg, sgdPortfolio)).isNull()
     }
 
     @Test
     fun `should keep a cash leg already in portfolio currency unrounded`() {
         val trn = buy(cashAmount = "-100.125", tradePortfolioRate = BigDecimal.ONE, portfolio = usdPortfolio)
 
-        val cashLeg = trn.cashLegIn(usdPortfolio)
+        val cashLeg = trn.convert(trn.cashLeg, usdPortfolio)
 
         assertThat(cashLeg).isEqualByComparingTo("-100.125")
     }
@@ -54,7 +54,7 @@ class TrnAmountsTest {
     fun `should convert the cash leg at the stored trade to portfolio rate`() {
         val trn = buy(cashAmount = "-100", tradePortfolioRate = BigDecimal("1.35"), portfolio = sgdPortfolio)
 
-        assertThat(trn.cashLegIn(sgdPortfolio)).isEqualByComparingTo("-135")
+        assertThat(trn.convert(trn.cashLeg, sgdPortfolio)).isEqualByComparingTo("-135")
     }
 
     @Test
@@ -68,7 +68,7 @@ class TrnAmountsTest {
                 tradeCashRate = BigDecimal("1.35")
             )
 
-        assertThat(expense.externalFlowIn(usdPortfolio)).isEqualByComparingTo("-100")
+        assertThat(expense.convert(expense.moneyMoved, usdPortfolio)).isEqualByComparingTo("-100")
     }
 
     private fun buy(

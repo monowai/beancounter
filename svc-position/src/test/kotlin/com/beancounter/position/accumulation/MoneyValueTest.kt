@@ -392,7 +392,7 @@ internal class MoneyValueTest {
                 BigDecimal.ZERO
             ).hasAmount(
                 PROP_REALIZED_GAIN,
-                previousGain.add(BigDecimal("60.99"))
+                previousGain!!.add(BigDecimal("60.99"))
             )
     }
 }

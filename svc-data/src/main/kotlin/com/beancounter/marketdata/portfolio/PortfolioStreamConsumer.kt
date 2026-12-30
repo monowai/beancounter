@@ -30,6 +30,8 @@ class PortfolioStreamConsumer(
                     marketValue = portfolio.marketValue,
                     irr = portfolio.irr,
                     gainOnDay = portfolio.gainOnDay,
+                    gainOnDayValue = portfolio.gainOnDayValue,
+                    leftOut = portfolio.leftOut,
                     assetClassification = portfolio.assetClassification,
                     valuedAt = portfolio.valuedAt,
                     lastUpdated = Instant.now()

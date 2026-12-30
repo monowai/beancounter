@@ -11,6 +11,7 @@ import com.beancounter.common.model.FxRate
 import com.beancounter.common.model.IsoCurrencyPair
 import com.beancounter.common.model.Position
 import com.beancounter.common.model.Positions
+import com.beancounter.common.model.knownIn
 import com.beancounter.common.utils.CashUtils
 import com.beancounter.common.utils.DateUtils
 import org.slf4j.LoggerFactory
@@ -38,7 +39,8 @@ class HoldingsChange(
      * close then in the asset's own currency, converted at the FX rate then, against today's
      * close in PORTFOLIO terms. The figure carries the period's FX move as well as the price
      * move. A holding with no close then (listed since, or never priced) moves nothing.
-     * Null when unknown: [asAt] is not a date, a read failed, or no holding came back priced.
+     * One without a value now is left out. Null when unknown: [asAt] is not a date, a read failed, or
+     * no holding has a price.
      * A secondary figure never fails the headline.
      */
     fun of(
@@ -57,12 +59,16 @@ class HoldingsChange(
     ): YearChange? {
         val yearAgo = dateOf(asAt)?.minusYears(1) ?: return null
         val inception =
-            positions.positions.values
+            positions
+                .counted()
                 .mapNotNull { it.dateValues.firstTransaction }
                 .minOrNull()
                 ?.takeIf { it.isAfter(yearAgo) }
         return changeSince(positions, inception ?: yearAgo)?.let { YearChange(it, sinceInception = inception != null) }
     }
+
+    /** What the net worth counts, so that the change is of the same holdings. */
+    private fun Positions.counted() = positions.values.knownIn(Position.In.PORTFOLIO).counted
 
     /** [asAt] as a date; null, logged, when it is not one. */
     private fun dateOf(asAt: String): LocalDate? =
@@ -74,7 +80,7 @@ class HoldingsChange(
         positions: Positions,
         since: LocalDate
     ): BigDecimal? {
-        val priced = positions.positions.values.mapNotNull(::pricedHolding)
+        val priced = positions.counted().mapNotNull(::pricedHolding)
         return if (priced.isEmpty()) null else change(priced, since)
     }
 
@@ -87,17 +93,18 @@ class HoldingsChange(
             log.debug("Change unknown: no close for {} holdings at {}", priced.size, since)
             return null
         }
-        val rates = ratesOn(priced, since)
+        // What had no close then moves nothing, and what is worth nothing now needs no rate to say so.
+        val moved = priced.filter { it.valueNow.signum() != 0 && it.asset.id in closes }
+        val rates = ratesOn(moved, since)
         return when (rates) {
             null -> {
                 null
             }
             else -> {
-                priced.fold(BigDecimal.ZERO) { acc, holding ->
-                    val closeThen = closes[holding.asset.id] ?: return@fold acc
+                moved.fold(BigDecimal.ZERO) { acc, holding ->
                     val valueThen =
                         holding.valueNow
-                            .multiply(closeThen.multiply(rates.getValue(holding.pair)))
+                            .multiply(closes.getValue(holding.asset.id).multiply(rates.getValue(holding.pair)))
                             .divide(holding.closeNow, RATIO_SCALE, RoundingMode.HALF_UP)
                     acc.add(holding.valueNow.subtract(valueThen))
                 }
@@ -113,13 +120,15 @@ class HoldingsChange(
         if (cashUtils.isCash(position.asset)) return null
         val portfolio = position.moneyValues[Position.In.PORTFOLIO] ?: return null
         val trade = position.moneyValues[Position.In.TRADE] ?: return null
-        val closeNow = portfolio.priceData.close
-        if (closeNow.signum() <= 0 || trade.priceData.close.signum() <= 0) return null
+        val closeNow = portfolio.priceData.close?.takeIf { it.signum() > 0 }
+        val valueNow = portfolio.marketValue
+        if (closeNow == null || valueNow == null || trade.priceData.close == null) return null
         return PricedHolding(
             position.asset,
             IsoCurrencyPair(trade.currency.code, portfolio.currency.code),
-            portfolio.marketValue,
-            closeNow
+            valueNow,
+            closeNow,
+            position
         )
     }
 
@@ -171,7 +180,8 @@ class HoldingsChange(
             PriceRequest(
                 date = since.toString(),
                 assets = priced.map { PriceAsset(it.asset.market.code, it.asset.code, assetId = it.asset.id) },
-                currentMode = false
+                currentMode = false,
+                splits = PriceRequest.splitsOf(priced.map { it.position })
             )
         return try {
             priceService
@@ -198,7 +208,8 @@ class HoldingsChange(
         val asset: Asset,
         val pair: IsoCurrencyPair,
         val valueNow: BigDecimal,
-        val closeNow: BigDecimal
+        val closeNow: BigDecimal,
+        val position: Position
     )
 
     companion object {

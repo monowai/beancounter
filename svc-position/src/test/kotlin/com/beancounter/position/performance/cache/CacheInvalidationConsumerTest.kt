@@ -2,6 +2,7 @@ package com.beancounter.position.performance.cache
 
 import com.beancounter.common.contracts.CacheChangeType
 import com.beancounter.common.contracts.CacheInvalidationEvent
+import com.beancounter.position.accumulation.PastRates
 import com.beancounter.position.schedule.PortfolioRevaluationTrigger
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -23,7 +24,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `TRANSACTION event invalidates portfolio from date`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         val handler = consumer.performanceCacheInvalidation()
         val event =
             CacheInvalidationEvent(
@@ -39,7 +40,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `PRICE event invalidates all portfolios on date`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         val handler = consumer.performanceCacheInvalidation()
         val event =
             CacheInvalidationEvent(
@@ -54,7 +55,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `FX event invalidates all portfolios on date`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         val handler = consumer.performanceCacheInvalidation()
         val event =
             CacheInvalidationEvent(
@@ -69,7 +70,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `PRICE_HISTORY event invalidates snapshots from date`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         val handler = consumer.performanceCacheInvalidation()
         val event =
             CacheInvalidationEvent(
@@ -85,7 +86,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `should sweep every portfolio when an asset's performance settings change`() {
-        val handler = CacheInvalidationConsumer(cacheService).performanceCacheInvalidation()
+        val handler = CacheInvalidationConsumer(cacheService, PastRates()).performanceCacheInvalidation()
 
         handler.accept(
             CacheInvalidationEvent(
@@ -100,7 +101,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `PRICE event schedules a debounced revaluation when trigger is wired`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         consumer.setRevaluationTrigger(revaluationTrigger)
         val handler = consumer.performanceCacheInvalidation()
         val event =
@@ -116,7 +117,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `FX event schedules a debounced revaluation when trigger is wired`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         consumer.setRevaluationTrigger(revaluationTrigger)
         val handler = consumer.performanceCacheInvalidation()
         val event =
@@ -132,7 +133,7 @@ class CacheInvalidationConsumerTest {
 
     @Test
     fun `TRANSACTION event does not trigger revaluation`() {
-        val consumer = CacheInvalidationConsumer(cacheService)
+        val consumer = CacheInvalidationConsumer(cacheService, PastRates())
         consumer.setRevaluationTrigger(revaluationTrigger)
         val handler = consumer.performanceCacheInvalidation()
         val event =

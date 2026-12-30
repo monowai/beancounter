@@ -36,11 +36,9 @@ class DeductionBehaviour(
                 position,
                 positions
             )
-        val quantity = if (TrnType.isCash(trn.trnType)) trn.quantity else trn.cashAmount
         return cashAccumulator.accumulate(
             cashPosition,
             position,
-            quantity,
             trn
         )
     }

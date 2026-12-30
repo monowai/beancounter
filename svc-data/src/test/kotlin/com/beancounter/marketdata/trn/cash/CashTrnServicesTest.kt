@@ -240,6 +240,23 @@ internal class CashTrnServicesTest {
     }
 
     @Test
+    fun `should move the trade amount at the rate from its currency into the cash's`() {
+        // 100 US dollars at 1.35 Singapore dollars each.
+        val bought =
+            TrnInput(
+                callerRef = CallerRef(),
+                assetId = MSFT.code,
+                cashAssetId = nzCashAssetId,
+                trnType = TrnType.BUY,
+                tradeAmount = BigDecimal("100"),
+                tradeCashRate = BigDecimal("1.35")
+            )
+
+        assertThat(cashTrnServices.getCashImpact(bought)).isEqualByComparingTo("-135.00")
+        assertThat(cashTrnServices.getCashImpact(bought.copy(tradeCashRate = BigDecimal.ZERO))).isZero()
+    }
+
+    @Test
     fun isCashCreditedForSell() {
         val creditInput =
             TrnInput(

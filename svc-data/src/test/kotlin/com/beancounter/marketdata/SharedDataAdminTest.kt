@@ -1,21 +1,19 @@
 package com.beancounter.marketdata
 
 import com.beancounter.auth.MockAuthConfig
-import com.beancounter.auth.TokenUtils
 import com.beancounter.auth.model.Registration
 import com.beancounter.common.model.Asset
-import com.beancounter.common.model.Market
 import com.beancounter.common.model.SystemUser
 import com.beancounter.common.utils.BcJson.Companion.objectMapper
 import com.beancounter.common.utils.KeyGenUtils
 import com.beancounter.marketdata.Constants.Companion.NASDAQ
+import com.beancounter.marketdata.Constants.Companion.PRIVATE_MARKET
 import com.beancounter.marketdata.Constants.Companion.USD
 import com.beancounter.marketdata.assets.AssetRepository
 import com.beancounter.marketdata.assets.accounting.AccountingTypeRepository
 import com.beancounter.marketdata.assets.accounting.AccountingTypeService
 import com.beancounter.marketdata.classification.ClassificationService
 import com.beancounter.marketdata.classification.ClassificationTaxonomy
-import com.beancounter.marketdata.providers.custom.PrivateMarketDataProvider
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -51,9 +49,6 @@ internal class SharedDataAdminTest {
     private lateinit var mockAuthConfig: MockAuthConfig
 
     @Autowired
-    private lateinit var tokenUtils: TokenUtils
-
-    @Autowired
     private lateinit var registration: Registration
 
     @Autowired
@@ -72,7 +67,7 @@ internal class SharedDataAdminTest {
     private lateinit var accountingTypeRepository: AccountingTypeRepository
 
     private val user = SystemUser(id = "shared-data-user", email = "shared-data-user@test.com")
-    private val userOnly: Jwt by lazy { tokenUtils.getUserOnlyToken(user) }
+    private val userOnly: Jwt by lazy { mockAuthConfig.tokenUtils.getUserOnlyToken(user) }
     private val admin: Jwt by lazy { mockAuthConfig.getUserToken(user) }
 
     @BeforeEach
@@ -96,20 +91,8 @@ internal class SharedDataAdminTest {
     /** An asset in [ORIGINAL]: public without an [owner], private with one. */
     private fun classified(owner: SystemUser? = null): Asset {
         val id = KeyGenUtils().id
-        val asset =
-            assetRepository.save(
-                if (owner == null) {
-                    Asset(code = id, id = id, market = NASDAQ, marketCode = NASDAQ.code)
-                } else {
-                    Asset(
-                        code = id,
-                        id = id,
-                        market = PRIVATE,
-                        marketCode = PRIVATE.code,
-                        systemUser = owner
-                    )
-                }
-            )
+        val market = if (owner == null) NASDAQ else PRIVATE_MARKET
+        val asset = assetRepository.save(Asset(code = id, id = id, market = market, systemUser = owner))
         classificationService.setManualClassification(asset.id, ORIGINAL)
         return asset
     }
@@ -189,9 +172,5 @@ internal class SharedDataAdminTest {
 
         assertThat(call(userOnly, get(ACCOUNTING_TYPES))).isEqualTo(200)
         assertThat(call(userOnly, get("$ACCOUNTING_TYPES/${type.id}"))).isEqualTo(200)
-    }
-
-    private companion object {
-        val PRIVATE = Market(PrivateMarketDataProvider.ID)
     }
 }

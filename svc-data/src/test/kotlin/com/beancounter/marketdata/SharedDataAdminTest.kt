@@ -146,6 +146,17 @@ internal class SharedDataAdminTest {
     }
 
     @Test
+    fun `should not rename a shared sector when a user writes it differently on their own asset`() {
+        val public = classified()
+        val own = classified(user)
+
+        val status = call(userOnly, put("/classifications/${own.id}"), mapOf("sector" to ORIGINAL.lowercase()))
+
+        assertThat(status).isEqualTo(200)
+        assertThat(sectorOf(public)).containsExactly(ORIGINAL)
+    }
+
+    @Test
     fun `should delete a sector for an admin and not for a user`() {
         val asset = classified()
         val code = taxonomy.getAllSectors().first { it.name == ORIGINAL }.code

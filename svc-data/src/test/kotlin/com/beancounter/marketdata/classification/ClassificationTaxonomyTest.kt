@@ -189,12 +189,12 @@ class ClassificationTaxonomyTest {
     }
 
     @Test
-    fun `getOrCreateItem updates name if it differs`() {
+    fun `getOrCreateItem updates the name of a provider item if it differs`() {
         val standard =
             ClassificationStandard(
                 id = STD_ID,
-                key = STD_KEY_USER,
-                name = STD_NAME_USER
+                key = ClassificationStandard.ALPHA,
+                name = "Alpha Classification"
             )
         val existingItem =
             ClassificationItem(

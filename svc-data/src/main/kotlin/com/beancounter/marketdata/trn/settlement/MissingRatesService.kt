@@ -32,10 +32,15 @@ class MissingRatesService(
      * none yet stays as it is, for the next run.
      */
     fun fill(from: LocalDate = LocalDate.EPOCH): Int {
+        val unanswered = mutableSetOf<List<Any>>()
         val rated =
             trnRepository
                 .findWithoutRates(TrnStatus.SETTLED, TrnType.SPLIT, from, dateUtils.date)
-                .mapNotNull(::rated)
+                .mapNotNull { trn ->
+                    // A provider that had none for a day is not asked for the same ones again in this run.
+                    val wanted = trn.ratesWanted()
+                    if (wanted in unanswered) null else rated(trn) ?: null.also { unanswered.add(wanted) }
+                }
         rated
             .groupBy { it.trn.portfolio.id }
             .forEach { (portfolioId, changes) ->
@@ -61,6 +66,14 @@ class MissingRatesService(
         trnRepository.save(trn)
         return Rated(trn, if (isCashFound) trnChangeEffects.syncCash(trn, before).cashLegs else emptyList())
     }
+
+    /** What decides which rates are asked for: the day, the currencies, and those it has already. */
+    private fun Trn.ratesWanted(): List<Any> =
+        listOf(
+            tradeDate,
+            listOf(tradeCurrency, cashCurrency, portfolio.currency, portfolio.base).map { it?.code },
+            listOf(tradePortfolioRate, tradeBaseRate, tradeCashRate).map { it.signum() == 0 }
+        )
 
     private class Rated(
         val trn: Trn,

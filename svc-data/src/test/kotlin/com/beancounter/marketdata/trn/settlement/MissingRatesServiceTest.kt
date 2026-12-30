@@ -31,6 +31,8 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.oauth2.jwt.JwtDecoder
@@ -141,6 +143,20 @@ class MissingRatesServiceTest {
         fillOn(tradeDate)
 
         assertThat(trn.stored().tradePortfolioRate).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `should ask once in a run for a rate that several transactions of a day are without`() {
+        repeat(3) { recorded() }
+        whenever(fxService.getRates(any(), any())).doThrow(IllegalStateException("no rates"))
+        val service = serviceOn(tradeDate)
+
+        service.fill(tradeDate)
+        verify(fxService, times(1)).getRates(any(), any())
+
+        // Another run asks again.
+        service.fill(tradeDate)
+        verify(fxService, times(2)).getRates(any(), any())
     }
 
     private fun pair() = IsoCurrencyPair(USD.code, NZD.code)

@@ -127,7 +127,7 @@ data class QuotaOverview(
  * An [override] with a [limit] of 0 has AI disabled. [contact] is who to ask for a
  * higher limit; [override] is true when an administrator set [limit].
  * [verified] is false when the caller's email address is not confirmed; a
- * metered caller is then served cached Asset Reviews only.
+ * metered caller is then served nothing, not even a cached Asset Review.
  */
 data class QuotaStatus(
     val limit: Int,

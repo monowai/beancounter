@@ -337,6 +337,12 @@ class WriteAccessTest {
                     "DELETE /offboard/wealth",
                     "DELETE /assets/me/{assetId}"
                 ),
+            "an administrator closes another user's account, as that user could, or stores who is an administrator" to
+                setOf(
+                    "DELETE /admin/users/{id}",
+                    "PUT /admin/users/{id}/admin",
+                    "DELETE /admin/users/{id}/admin"
+                ),
             "describes the caller's own assets, and changes no transaction in them, whoever holds them" to
                 setOf(
                     "PATCH /assets/me/{assetId}",

@@ -11,6 +11,19 @@ data class OffboardingSummaryResponse(
 )
 
 /**
+ * What offboarding a user would remove, for an administrator to confirm. [ownerIds] are the
+ * ids other services may hold the user's data under: their SystemUser.id, then each login's subject.
+ */
+data class UserOffboarding(
+    val ownerIds: List<String>,
+    val summary: OffboardingSummaryResponse
+)
+
+data class UserOffboardingResponse(
+    val data: UserOffboarding
+)
+
+/**
  * Result of a deletion operation during offboarding.
  */
 data class OffboardingResult(

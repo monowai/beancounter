@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component
  *
  * A metered caller whose email address is not confirmed (no
  * `beancounter:verified`, added by the Auth0 post-login Action) is served
- * cached Asset Reviews only.
+ * nothing, not even a cached Asset Review.
  */
 @Component
 class AgentScopeAuthorizer {

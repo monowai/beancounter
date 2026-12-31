@@ -1,5 +1,6 @@
 package com.beancounter.agent.conversation
 
+import com.beancounter.auth.model.AuthConstants
 import com.jayway.jsonpath.JsonPath
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -316,5 +318,32 @@ class ConversationControllerTest {
         mockMvc
             .perform(get("/agent/conversations/$kept").with(jwt()))
             .andExpect(status().isOk)
+    }
+
+    @Test
+    fun `an administrator should delete another user's conversations and no one else's`() {
+        seeded(other, "theirs")
+        val kept = seeded(me, "mine")
+        val administrator = jwt().authorities(SimpleGrantedAuthority(AuthConstants.SCOPE_ADMIN))
+
+        mockMvc
+            .perform(delete("/agent/conversations/users/$other").with(administrator))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.deleted").value(1))
+
+        assertThat(admin.list(other, 0, 10)).isEmpty()
+        assertThat(admin.list(me, 0, 10).map { it.id }).containsExactly(kept)
+    }
+
+    @Test
+    fun `a non-administrator should not delete another user's conversations`() {
+        val kept = seeded(other, "theirs")
+        val user = jwt().authorities(SimpleGrantedAuthority(AuthConstants.SCOPE_USER))
+
+        mockMvc
+            .perform(delete("/agent/conversations/users/$other").with(user))
+            .andExpect(status().isForbidden)
+
+        assertThat(admin.list(other, 0, 10).map { it.id }).containsExactly(kept)
     }
 }

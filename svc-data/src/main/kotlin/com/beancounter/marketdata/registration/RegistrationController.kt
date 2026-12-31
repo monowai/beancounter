@@ -26,7 +26,8 @@ class RegistrationController internal constructor(
     private val systemUserRegistration: SystemUserRegistration,
     private val userPreferencesService: UserPreferencesService,
     private val tokenService: TokenService,
-    private val userActivity: UserActivityService
+    private val userActivity: UserActivityService,
+    private val authProviders: AuthProviders
 ) {
     @GetMapping("/me")
     @PreAuthorize(
@@ -54,7 +55,7 @@ class RegistrationController internal constructor(
             systemUserService.find(tokenService.subject)
                 ?: throw ForbiddenException("Authenticated, but unregistered")
         // The user's own call, never a service resolving them: this is what "last seen" means.
-        userActivity.seenQuietly(user.id)
+        userActivity.seenQuietly(user.id, authProviders.emailConfirmed())
         val preferences = userPreferencesService.getOrCreate(user)
         return RegistrationResponse(user, preferences)
     }

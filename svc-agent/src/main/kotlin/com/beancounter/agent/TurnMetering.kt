@@ -29,16 +29,20 @@ class TurnMetering(
      * address first, then a metered caller an administrator has disabled, then
      * one with no turn left this week. A free one-off News lookup is never
      * metered, so it needs no caller identity and is not refused for either.
-     * Asked only on an Asset Review cache miss: a hit is served free to anyone.
+     * Asked only on an Asset Review cache miss: a hit is served free to any
+     * [verified] caller.
      */
     fun refusalFor(meter: String?): String? =
         when {
-            !scopeAuthorizer.verified() -> TurnFailure.EMAIL_UNVERIFIED
+            !verified() -> TurnFailure.EMAIL_UNVERIFIED
             meter == null -> null
             quota.disabled(meter) -> TurnFailure.AI_DISABLED
             !quota.allows(meter) -> TurnFailure.AI_QUOTA
             else -> null
         }
+
+    /** Whether the caller may have any AI answer, cached or live. */
+    fun verified(): Boolean = scopeAuthorizer.verified()
 
     /** [recorder], counting an answered turn against [meter] when metered. */
     fun metered(

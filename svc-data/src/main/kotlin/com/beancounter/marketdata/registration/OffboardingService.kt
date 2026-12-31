@@ -10,19 +10,20 @@ import org.springframework.stereotype.Service
 
 /**
  * Service for user offboarding - allows users to remove their data from Beancounter.
+ * An administrator closes another user's account through [UserOffboardingService].
  *
  * Deletion order respects FK constraints:
  * 1. Portfolios with their transactions and recurring payslip ([PortfolioErasure])
  * 2. Settlement accounts, assets with their dependents, then brokers ([OwnedAssetErasure])
  * 3. TaxRates
  * 4. Watchlist items, UserPreferences
- * 5. SystemUser (deactivated, not deleted)
+ * 5. SystemUser (deactivated, not deleted), with its stored roles ([UserDeactivation])
  */
 @Service
 @Transactional
 class OffboardingService(
     private val systemUserService: SystemUserService,
-    private val systemUserRepository: SystemUserRepository,
+    private val userDeactivation: UserDeactivation,
     private val systemUserCache: SystemUserCache,
     private val portfolioErasure: PortfolioErasure,
     private val ownedAssetErasure: OwnedAssetErasure,
@@ -35,8 +36,10 @@ class OffboardingService(
     /**
      * Get summary of user's data for offboarding preview.
      */
-    fun getSummary(): OffboardingSummaryResponse {
-        val user = activeUser()
+    fun getSummary(): OffboardingSummaryResponse = summaryOf(activeUser())
+
+    /** What [close] would remove for [user]. */
+    fun summaryOf(user: SystemUser): OffboardingSummaryResponse {
         val owned = ownedAssetErasure.count(user)
         return OffboardingSummaryResponse(
             portfolioCount = portfolioErasure.count(user),
@@ -118,14 +121,15 @@ class OffboardingService(
      * Delete entire user account including all data.
      * This is the nuclear option - deletes everything and the user record.
      */
-    fun deleteUserAccount(): OffboardingResult {
-        val user = activeUser()
+    fun deleteUserAccount(): OffboardingResult = close(activeUser())
 
+    /** Delete everything [user] owns here and deactivate them. */
+    fun close(user: SystemUser): OffboardingResult {
         // Soft-delete: deactivate the user and clear its cash-portfolio link up
         // front. The user row SURVIVES offboarding (re-registration reactivates
         // it), so cash_portfolio_id — a NO-ACTION FK to portfolio — must be nulled
         // before the portfolios below are deleted or the surviving row dangles.
-        systemUserRepository.deactivate(user.id)
+        userDeactivation.deactivate(user.id)
 
         val portfolios = portfolioErasure.erase(user)
         val erased = ownedAssetErasure.erase(user)
@@ -135,8 +139,9 @@ class OffboardingService(
             userPreferencesRepository.delete(it)
         }
 
-        // User row already deactivated above (not deleted) — evict the cache
-        // so the inactive state is re-read on the next request.
+        // Evicted last, so the inactive state is re-read on the next request. Evicted any
+        // sooner, a lookup in this transaction would cache the user as inactive, and a
+        // refusal that rolls it back would leave them locked out.
         systemUserCache.evictAll()
 
         log.info(

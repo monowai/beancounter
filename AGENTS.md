@@ -2,7 +2,7 @@
 
 Kotlin and Spring Boot mono-repo that turns transactions into portfolio positions and values
 them against market data. Services: `svc-data`, `svc-position`, `svc-event`, `svc-agent`,
-`svc-admin`. Shared jars: `jar-contracts`, `jar-common`, `jar-auth`, `jar-client`.
+`svc-admin`. Shared jars: `jar-contracts`, `jar-common`, `jar-auth`, `jar-client`; `jar-offline` for tests alone.
 
 This file is the starting point. Read the linked documents when the task needs them.
 Ecosystem rules (TDD, cross-repo order, branches) are in

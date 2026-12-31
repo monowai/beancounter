@@ -4,10 +4,6 @@ plugins {
     alias(libs.plugins.kotlin.spring)
 }
 
-// Local builds stay on the SNAPSHOT; CI publishes releases as 0.1.<run_number>
-// (-PjarVersion), which svc-retire, svc-rebalance and svc-bff pin exactly.
-version = providers.gradleProperty("jarVersion").getOrElse("0.1.3-SNAPSHOT")
-
 // Boot-agnostic tier: contracts, model, input, exception types, utils,
 // accrual, composite, event. Depends only on Jackson, jakarta annotation
 // APIs and plain spring-context/-beans (ABI-stable across Spring 6 -> 7),

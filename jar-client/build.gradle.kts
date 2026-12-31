@@ -5,10 +5,6 @@ plugins {
     alias(libs.plugins.kotlinter)
 }
 
-// Local builds stay on the SNAPSHOT; CI publishes releases as 0.1.<run_number>
-// (-PjarVersion), which svc-retire, svc-rebalance and svc-bff pin exactly.
-version = providers.gradleProperty("jarVersion").getOrElse("0.1.3-SNAPSHOT")
-
 dependencies {
     implementation(platform(libs.spring.boot.dependencies))
     implementation(platform(libs.spring.cloud.dependencies))

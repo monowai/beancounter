@@ -12,7 +12,7 @@ pluginManagement {
 rootProject.name = "beancounter"
 
 // Define projects in dependency order (this helps with build order)
-include("test-offline")
+include("jar-offline")
 include("jar-contracts")
 include("jar-common")
 include("jar-auth")

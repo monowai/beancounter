@@ -220,7 +220,7 @@ jobs:
             echo "::notice::No shared-jar change in this push; jars not republished."
           fi
 
-      # jar-contracts, jar-common, jar-auth and jar-client, consumed by
+      # jar-contracts, jar-common, jar-auth, jar-client and jar-offline, consumed by
       # svc-retire, svc-rebalance and svc-bff from GitHub Packages. Released,
       # not SNAPSHOT: version 0.1.<run_number> is immutable there, so a consumer
       # pins exactly what it was built against and Renovate can bump it.

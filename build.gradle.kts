@@ -239,8 +239,6 @@ subprojects {
     // Test configuration with optimizations
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
-        // Finds test-offline's OfflineExtension.
-        systemProperty("junit.jupiter.extensions.autodetection.enabled", true)
         testSlots?.let {
             usesService(it)
             // Small-runner mode (-PtestSlots set) also trims each fork. Its
@@ -414,16 +412,19 @@ subprojects {
         testImplementation(platform(rootProject.libs.spring.cloud.contract.dependencies))
         testImplementation(rootProject.libs.assertj)
         // No test calls a provider: one that tries to reach an outside host fails.
-        if (name != "test-offline") testRuntimeOnly(project(":test-offline"))
+        if (name != "jar-offline") testRuntimeOnly(project(":jar-offline"))
     }
 
-    // Publishing configuration for library modules (jar-common, jar-auth, jar-client)
+    // Publishing configuration for library modules (every jar-*)
     if (name.startsWith("jar-")) {
         apply(plugin = "maven-publish")
         apply(plugin = "java-library")
 
         // Ensure group is set for publishing
         group = "com.beancounter"
+        // Local builds stay on the SNAPSHOT; CI publishes releases as 0.1.<run_number>
+        // (-PjarVersion), which svc-retire, svc-rebalance and svc-bff pin exactly.
+        version = providers.gradleProperty("jarVersion").getOrElse("0.1.3-SNAPSHOT")
 
         configure<PublishingExtension> {
             publications {
@@ -505,7 +506,8 @@ tasks.register("publishJars") {
     dependsOn(":jar-common:publish")
     dependsOn(":jar-auth:publish")
     dependsOn(":jar-client:publish")
-    description = "Publish jar-contracts, jar-common, jar-auth, and jar-client to Maven repository"
+    dependsOn(":jar-offline:publish")
+    description = "Publish jar-contracts, jar-common, jar-auth, jar-client, and jar-offline to Maven repository"
 }
 
 // Publish jar libraries to local Maven repository
@@ -514,7 +516,8 @@ tasks.register("publishJarsLocal") {
     dependsOn(":jar-common:publishToMavenLocal")
     dependsOn(":jar-auth:publishToMavenLocal")
     dependsOn(":jar-client:publishToMavenLocal")
-    description = "Publish jar-contracts, jar-common, jar-auth, and jar-client to local Maven repository"
+    dependsOn(":jar-offline:publishToMavenLocal")
+    description = "Publish jar-contracts, jar-common, jar-auth, jar-client, and jar-offline to local Maven repository"
 }
 
 tasks.register("testAll") {

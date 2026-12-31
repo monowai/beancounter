@@ -47,4 +47,18 @@ class OfflineTest {
 
         assertThat(OutsideHosts.take()).isEmpty()
     }
+
+    @Test
+    fun `should find this machine by its full name`() {
+        assertThat(InetAddress.getLocalHost().canonicalHostName).isNotBlank()
+        assertThat(OutsideHosts.take()).isEmpty()
+    }
+
+    @Test
+    fun `should note an outside address whose name is asked for`() {
+        val address = InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 1))
+
+        assertThat(address.hostName).isEqualTo("192.0.2.1")
+        assertThat(OutsideHosts.take()).containsExactly("192.0.2.1")
+    }
 }

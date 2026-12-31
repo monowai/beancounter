@@ -132,7 +132,8 @@ class KeptReadControllerTest {
             SimpleGrantedAuthority(AuthConstants.SCOPE_VERIFIED)
         )
 
-    private fun aiUser(): RequestPostProcessor = jwt().authorities(SimpleGrantedAuthority(AuthConstants.SCOPE_AI))
+    private fun serviceCaller(): RequestPostProcessor =
+        jwt().authorities(SimpleGrantedAuthority(AuthConstants.SCOPE_SYSTEM))
 
     private fun file(bytes: ByteArray = PDF) = MockMultipartFile("file", "statement", "application/pdf", bytes)
 
@@ -170,7 +171,7 @@ class KeptReadControllerTest {
     }
 
     // An unmetered caller: the quota plays no part in how many reads may run.
-    private fun screenshot() = multipart("/agent/reads/screenshot").file(file(PNG)).with(aiUser())
+    private fun screenshot() = multipart("/agent/reads/screenshot").file(file(PNG)).with(serviceCaller())
 
     private fun keptRows() = rows.findAll().filter { it.ownerId == me }
 
@@ -178,13 +179,13 @@ class KeptReadControllerTest {
     fun `should keep a statement read and answer it later with the proposal the synchronous read gives`() {
         val synchronous =
             mockMvc
-                .perform(statement(path = "/agent/statement", user = aiUser()))
+                .perform(statement(path = "/agent/statement", user = serviceCaller()))
                 .andExpect(status().isOk)
                 .andReturn()
                 .response.contentAsString
 
-        val id = started(statement(user = aiUser()))
-        val kept = settled(id, aiUser())
+        val id = started(statement(user = serviceCaller()))
+        val kept = settled(id, serviceCaller())
 
         assertThat(kept.response.status).isEqualTo(HttpStatus.OK.value())
         assertThat(kept.response.contentAsString).isEqualTo(synchronous)

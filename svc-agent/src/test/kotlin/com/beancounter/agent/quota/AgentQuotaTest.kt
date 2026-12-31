@@ -270,13 +270,14 @@ class AgentQuotaTest {
     }
 
     @Test
-    fun `the ai role should be unlimited`() {
-        actAs(AuthConstants.SCOPE_AI, AuthConstants.SCOPE_PREVIEW)
+    fun `the ai role should not lift the limit stored for the user`() {
+        actAs(AuthConstants.SCOPE_AI, AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
+        ask(chat, times = 3)
 
-        val answered = ask(chat, times = 5)
+        val refused = controller().query(chat)
 
-        assertThat(answered.statusCode.value()).isEqualTo(200)
-        assertThat(quota.statusOf(me).used).isZero()
+        assertThat(refused.statusCode.value() to refused.body?.error).isEqualTo(429 to "ai-quota")
+        assertThat(quota.statusOf(me).used).isEqualTo(3)
     }
 
     @Test
@@ -339,10 +340,10 @@ class AgentQuotaTest {
     }
 
     @Test
-    fun `the ai role should not need a confirmed email`() {
+    fun `the ai role should still need a confirmed email`() {
         actAs(AuthConstants.SCOPE_AI)
 
-        assertThat(ask(chat).statusCode.value()).isEqualTo(200)
+        assertThat(controller().query(chat).body?.error).isEqualTo("email-unverified")
     }
 
     @Test

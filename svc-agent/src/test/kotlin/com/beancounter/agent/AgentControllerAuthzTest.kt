@@ -45,10 +45,10 @@ class AgentControllerAuthzTest {
     private fun on(page: String?) = AgentQuery("q", context = page?.let { mapOf("page" to it) })
 
     @Test
-    fun `ai scope authorizes any agent context and is never metered`() {
+    fun `ai scope authorizes any agent context but is metered like any other user`() {
         authenticateAs(AuthConstants.SCOPE_AI)
         authorizer.authorize()
-        assertThat(authorizer.metered(on(PAGE_PORTFOLIO_AI))).isFalse()
+        assertThat(authorizer.metered(on(PAGE_PORTFOLIO_AI))).isTrue()
     }
 
     @Test
@@ -114,9 +114,9 @@ class AgentControllerAuthzTest {
     }
 
     @Test
-    fun `ai and system callers need no confirmed email`() {
+    fun `only a system caller needs no confirmed email`() {
         authenticateAs(AuthConstants.SCOPE_AI)
-        assertThat(authorizer.verified()).isTrue()
+        assertThat(authorizer.verified()).isFalse()
 
         authenticateAs(AuthConstants.SCOPE_SYSTEM)
         assertThat(authorizer.verified()).isTrue()

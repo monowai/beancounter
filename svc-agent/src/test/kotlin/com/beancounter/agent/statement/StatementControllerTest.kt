@@ -191,7 +191,7 @@ class StatementControllerTest {
 
     @Test
     fun `should refuse a file that is empty, too large or neither a PDF nor an image`() {
-        authenticateAs(AuthConstants.SCOPE_AI)
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
 
         assertThat(refusal { controller.read(file = upload(ByteArray(0))) }).isEqualTo(HttpStatus.BAD_REQUEST)
         assertThat(refusal { controller.read(file = upload("PK\u0003\u0004".toByteArray())) })

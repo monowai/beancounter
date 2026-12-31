@@ -87,7 +87,7 @@ class ReadGate(
      * a caller an administrator disabled, or one with no turn left this week.
      */
     fun admit(): String? {
-        val meter = if (scopeAuthorizer.unlimited()) null else owner.id()
+        val meter = if (scopeAuthorizer.unmetered()) null else owner.id()
         turnMetering.refusalFor(meter)?.let { code ->
             throw ReadRefusal(HttpStatus.valueOf(TurnFailure.statusFor(code)), code, TurnFailure.messageFor(code))
         }

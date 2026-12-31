@@ -37,15 +37,26 @@ class TurnAdmission(
     private val routing: ModelRouting
 ) {
     /**
-     * Admit [body]. A bad request (see [TurnPlanner.plan]) throws. A cached
+     * Admit [body]. A bad request (see [TurnPlanner.plan]) throws. A caller
+     * whose email address is not confirmed is refused everything. A cached
      * Asset Review is looked up before the quota is asked, so a hit is
-     * served free to anyone, without asking who they are; a refused turn is
+     * served free, without asking who the caller is; a refused turn is
      * refused before its question is recorded, so an exhausted caller leaves
      * no residue.
      */
     fun admit(body: AgentQuery): Admission {
         val plan = planner.plan(body)
-        if (!routing.available) return Admission.NoLlm(plan.request)
+        return when {
+            !routing.available -> Admission.NoLlm(plan.request)
+            !metering.verified() -> Admission.Refused(TurnFailure.EMAIL_UNVERIFIED, plan.label)
+            else -> cachedOrLive(body, plan)
+        }
+    }
+
+    private fun cachedOrLive(
+        body: AgentQuery,
+        plan: Plan
+    ): Admission {
         val reviewKey = planner.reviewKeyFor(body, plan)
         val hit = reviewKey?.let { planner.cachedReview(it, body.refresh) }
         return if (hit != null) Admission.Admitted(plan, reviewKey, hit, meter = null) else live(body, plan, reviewKey)

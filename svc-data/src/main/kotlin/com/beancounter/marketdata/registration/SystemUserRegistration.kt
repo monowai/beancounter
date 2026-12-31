@@ -50,7 +50,7 @@ class SystemUserRegistration(
         }
         val email = tokenService.getEmail()
         val subject: String? =
-            if (tokenService.isAuth0() || tokenService.isGoogle() || tokenService.isApple()) {
+            if (authProviders.isSignIn()) {
                 tokenService.subject
             } else {
                 null

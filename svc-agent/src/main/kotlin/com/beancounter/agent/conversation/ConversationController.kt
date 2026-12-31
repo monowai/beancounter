@@ -2,9 +2,11 @@ package com.beancounter.agent.conversation
 
 import com.beancounter.agent.conversation.Utterance.Companion.ROLE_ASSISTANT
 import com.beancounter.agent.conversation.Utterance.Companion.ROLE_USER
+import com.beancounter.auth.model.AuthConstants
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.http.HttpStatus
+import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -141,6 +143,13 @@ class ConversationController(
     @DeleteMapping
     @Operation(summary = "Delete all of the caller's conversations (offboarding)")
     fun deleteAll(): DeletedConversationsResponse = DeletedConversationsResponse(admin.deleteAll(owner.id()))
+
+    @DeleteMapping("/users/{systemUserId}")
+    @PreAuthorize("hasAuthority('${AuthConstants.SCOPE_ADMIN}')")
+    @Operation(summary = "Delete all of a user's conversations, offboarding them (admin)")
+    fun deleteAllOf(
+        @PathVariable systemUserId: String
+    ): DeletedConversationsResponse = DeletedConversationsResponse(admin.deleteAll(systemUserId))
 }
 
 /** One turn to seed; [label] and [deepThink] only apply to a user turn. */

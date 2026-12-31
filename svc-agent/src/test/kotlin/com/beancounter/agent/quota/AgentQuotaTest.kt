@@ -328,16 +328,14 @@ class AgentQuotaTest {
     }
 
     @Test
-    fun `an unconfirmed email should get a cached asset review and nothing live`() {
+    fun `an unconfirmed email should get no review, cached or live`() {
         ask(assetReview)
         actAs(AuthConstants.SCOPE_PREVIEW)
         modelCalls = 0
 
-        val cached = ask(assetReview)
-        val refused = listOf(chat, news, assetReview.copy(refresh = true)).map { controller().query(it) }
+        val refused =
+            listOf(assetReview, chat, news, assetReview.copy(refresh = true)).map { controller().query(it) }
 
-        assertThat(cached.statusCode.value()).isEqualTo(200)
-        assertThat(cached.body?.cached).isTrue()
         assertThat(refused.map { it.statusCode.value() to it.body?.error })
             .containsOnly(403 to "email-unverified")
         assertThat(modelCalls).isZero()

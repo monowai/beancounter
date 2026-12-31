@@ -18,7 +18,7 @@ object TurnFailure {
     /** An administrator has turned AI off for the caller (a weekly limit of 0). */
     const val AI_DISABLED = "ai-disabled"
 
-    /** The caller has not confirmed their email address, so is served cached Asset Reviews only. */
+    /** The caller has not confirmed their email address, so is served no AI at all. */
     const val EMAIL_UNVERIFIED = "email-unverified"
 
     const val PROVIDER_QUOTA = "provider-quota"
@@ -177,7 +177,7 @@ object TurnFailure {
                 "AI is turned off for your account. Ask the administrator to turn it back on."
             }
             EMAIL_UNVERIFIED -> {
-                "Confirm your email address to ask the AI. Cached Asset Reviews are still available."
+                "Confirm your email address to use AI reviews and chat."
             }
             else -> {
                 "The agent failed to process the request."

@@ -31,6 +31,7 @@ import com.beancounter.marketdata.broker.GlobalBroker
 import com.beancounter.marketdata.broker.GlobalBrokerRepository
 import com.beancounter.marketdata.portfolio.PortfolioService
 import com.beancounter.marketdata.price.MarketDataRepo
+import com.beancounter.marketdata.providers.alpha.AlphaGateway
 import com.beancounter.marketdata.trn.TrnRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -57,6 +58,10 @@ class ReconcilePreviewTest {
     /** The search the asset lookup uses: providers and FIGI are outside this test. */
     @MockitoBean
     private lateinit var assetSearchService: AssetSearchService
+
+    /** Asked for older prices of a holding. */
+    @MockitoBean
+    private lateinit var alphaGateway: AlphaGateway
 
     @BeforeEach
     fun searchFindsNothing() {
@@ -1106,6 +1111,7 @@ class ReconcilePreviewTest {
     @Test
     fun `should suggest when a holding was opened from its cost and the stored prices`() {
         login("held-since")
+        whenever(alphaGateway.getAdjusted(any(), any())).thenReturn(NO_PRICES)
         val asset = asset("RCNH9")
         val today = LocalDate.now()
         listOf(400 to "8", 300 to "9.5", 200 to "14", 100 to "18").forEach { (daysAgo, close) ->
@@ -1160,5 +1166,6 @@ class ReconcilePreviewTest {
 
     companion object {
         private val RECORD_DATE = LocalDate.of(2026, 3, 9)
+        private const val NO_PRICES = """{"Time Series (Daily)": {}}"""
     }
 }

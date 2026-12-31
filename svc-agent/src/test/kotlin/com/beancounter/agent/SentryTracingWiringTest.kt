@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.ApplicationContext
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 
 /**
  * Boot-safety guard for the Sentry tracing wiring. With `sentry.enabled=true`
@@ -24,13 +26,14 @@ import org.springframework.context.ApplicationContext
  * Does NOT call an LLM; `GlobalOpenTelemetry.get()` is a no-op without the agent,
  * so the bridged spans are inert locally — the export itself is verified on kauri.
  */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.MOCK,
     properties = [
         "sentry.enabled=true",
-        "sentry.dsn=https://test@test.ingest.de.sentry.io/1",
+        "sentry.dsn=https://test@sentry.invalid/1",
         "sentry.environment=test",
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app"
     ]
 )

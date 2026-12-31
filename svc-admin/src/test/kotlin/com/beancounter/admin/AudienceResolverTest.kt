@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Import
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver
 
@@ -15,18 +16,9 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
  * authority check (SCOPE_beancounter:admin) fails with 403 even for
  * users assigned the admin role.
  */
+@Import(TestLogin::class)
 @SpringBootTest(
     properties = [
-        "spring.security.oauth2.client.registration.auth0.client-id=test-client",
-        "spring.security.oauth2.client.registration.auth0.client-secret=test-secret",
-        "spring.security.oauth2.client.registration.auth0.scope=openid,profile,email,beancounter:admin",
-        "spring.security.oauth2.client.registration.auth0.authorization-grant-type=authorization_code",
-        "spring.security.oauth2.client.registration.auth0.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}",
-        "spring.security.oauth2.client.provider.auth0.authorization-uri=https://example.test/authorize",
-        "spring.security.oauth2.client.provider.auth0.token-uri=https://example.test/oauth/token",
-        "spring.security.oauth2.client.provider.auth0.jwk-set-uri=https://example.test/.well-known/jwks.json",
-        "spring.security.oauth2.client.provider.auth0.user-info-uri=https://example.test/userinfo",
-        "spring.security.oauth2.client.provider.auth0.user-name-attribute=sub",
         "beancounter.admin.client.bearer-token="
     ]
 )

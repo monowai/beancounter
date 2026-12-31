@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -22,9 +23,10 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
  * `/agent/csv-mapping` behind the real security chain. Configured as AgentQueryRequestTest
  * so the two share one Spring context. No request here reaches the model.
  */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     properties = [
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app"
     ]
 )

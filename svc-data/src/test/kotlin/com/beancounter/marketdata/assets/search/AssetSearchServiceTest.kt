@@ -8,11 +8,14 @@ import com.beancounter.marketdata.Constants.Companion.PRIVATE
 import com.beancounter.marketdata.Constants.Companion.PRIVATE_MARKET
 import com.beancounter.marketdata.SpringMvcDbTest
 import com.beancounter.marketdata.assets.AssetRepository
+import com.beancounter.marketdata.providers.alpha.AlphaGateway
 import com.beancounter.marketdata.registration.SystemUserRegistration
 import com.beancounter.marketdata.registration.SystemUserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -25,6 +28,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 class AssetSearchServiceTest {
     @MockitoBean
     private lateinit var jwtDecoder: JwtDecoder
+
+    @MockitoBean
+    private lateinit var alphaGateway: AlphaGateway
 
     @Autowired
     private lateinit var authUtilService: AuthUtilService
@@ -57,6 +63,8 @@ class AssetSearchServiceTest {
         assetRepository.save(
             Asset(id = "one-letter-f", code = "F", name = "Ford Motor Co", market = nasdaq, marketCode = "NASDAQ")
         )
+
+        whenever(alphaGateway.search(any(), any())).thenReturn("""{"bestMatches": []}""")
 
         assertThat(assetSearchService.search("F", "NASDAQ").data).isEmpty()
         assertThat(assetSearchService.search("F", "NASDAQ", minLength = 1).data.map { it.symbol }).contains("F")

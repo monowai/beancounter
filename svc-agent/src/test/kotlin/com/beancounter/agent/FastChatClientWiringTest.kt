@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.ApplicationContext
+import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 
 /**
  * Boot-safety guard for the non-thinking "fast" DeepSeek client. The fast model
@@ -14,11 +16,12 @@ import org.springframework.test.context.ActiveProfiles
  * client — i.e. both `chatClient` and `fastChatClient` beans exist under the
  * `deepseek` profile (a thin preset for `agent.provider=deepseek`). Makes no LLM call.
  */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.MOCK,
     properties = [
         "spring.ai.deepseek.api-key=dummy-key-for-construction",
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app"
     ]
 )
@@ -38,11 +41,12 @@ class FastChatClientWiringTest {
  * DeepSeek is the default provider: with no provider profile and no
  * `agent.provider` property, both the thinking and fast clients are wired.
  */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.MOCK,
     properties = [
         "spring.ai.deepseek.api-key=dummy-key-for-construction",
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app"
     ]
 )
@@ -69,13 +73,14 @@ class DefaultProviderWiringTest {
 }
 
 /** `agent.provider=anthropic` selects the Anthropic client and no fast client. */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.MOCK,
     properties = [
         "agent.provider=anthropic",
         "spring.ai.model.chat=anthropic",
         "spring.ai.anthropic.api-key=dummy",
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app"
     ]
 )

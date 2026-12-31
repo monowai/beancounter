@@ -28,6 +28,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -63,9 +64,10 @@ private const val HOLD_SECONDS = 10L
  * outcome fetched later by id, by its owner only. Only the vision model and the svc-data
  * `/me` lookup are stubbed; the quota and the store are real.
  */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     properties = [
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app",
         "agent.reads.purge-cron=-"
     ]

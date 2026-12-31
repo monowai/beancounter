@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -27,9 +28,10 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
  * The conversation REST surface end to end: security, JSON shape, and owner
  * scoping against the real store. Only the svc-data `/me` lookup is stubbed.
  */
+@MockitoBean(types = [JwtDecoder::class])
 @SpringBootTest(
     properties = [
-        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://beancounter.eu.auth0.com/",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.test/",
         "auth.audience=https://holdsworth.app"
     ]
 )

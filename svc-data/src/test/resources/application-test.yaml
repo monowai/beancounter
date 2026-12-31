@@ -5,6 +5,8 @@ stream:
   enabled: true
 
 spring:
+  config:
+    import: classpath:no-live-providers.yaml
   flyway:
     enabled: false
   cloud:

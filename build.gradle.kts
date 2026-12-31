@@ -239,6 +239,8 @@ subprojects {
     // Test configuration with optimizations
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        // Finds test-offline's OfflineExtension.
+        systemProperty("junit.jupiter.extensions.autodetection.enabled", true)
         testSlots?.let {
             usesService(it)
             // Small-runner mode (-PtestSlots set) also trims each fork. Its
@@ -411,6 +413,8 @@ subprojects {
         // 2025.1.x spring-cloud-dependencies no longer imports the spring-cloud-contract BOM.
         testImplementation(platform(rootProject.libs.spring.cloud.contract.dependencies))
         testImplementation(rootProject.libs.assertj)
+        // No test calls a provider: one that tries to reach an outside host fails.
+        if (name != "test-offline") testRuntimeOnly(project(":test-offline"))
     }
 
     // Publishing configuration for library modules (jar-common, jar-auth, jar-client)

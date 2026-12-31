@@ -136,6 +136,10 @@ tasks.register<Test>("testSuites") {
 
 tasks.named<Test>("test") {
     exclude("**/suites/**")
+    // Starting a Spring context takes most of the time, and a new JVM starts them all again. Classes configured alike
+    // share one. More than these few at once leave a 1g heap little room, and everything slows down.
+    forkEvery = 0L
+    systemProperty("spring.test.context.cache.maxSize", "8")
 }
 
 tasks.register("pubStubs") {

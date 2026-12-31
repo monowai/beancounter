@@ -29,20 +29,15 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * Shared body for the pair of tests that guard per-class database isolation (#1081).
+ * Shared body for the pair of tests that guard that classes do not see each other's rows (#1081).
  *
  * Both subclasses write a trn under the *same* globally-unique key. `Trn` is unique on
  * `(provider, batch, callerId)` — not scoped by owner or portfolio — and `CallerRef.from`
  * fills a blank provider with `BC` and a blank batch with today's date. So
  * `CallerRef(callerId = "1")` in two unrelated classes is one key.
  *
- * Against a single shared database the second class to run gets a 409 and fails. They
- * pass together only when each class has its own database, which is exactly the property
- * being guarded. Deleting [com.beancounter.marketdata.H2PerClassContextCustomizerFactory]
- * or its `spring.factories` registration turns one of these red.
- *
- * The pair is deliberately order-independent: whichever runs second is the one that would
- * fail, and JUnit does not promise which that is.
+ * The two are configured alike and share a context. Whichever runs second gets a 409 when
+ * [com.beancounter.marketdata.FreshDatabaseListener] does not take the first one's row away.
  */
 abstract class SharedKeyIsolationFixture {
     @MockitoBean
@@ -78,15 +73,11 @@ abstract class SharedKeyIsolationFixture {
         bcMvcHelper.registerUser()
     }
 
-    /**
-     * The contended-key half of this guard only bites when both classes run in the same
-     * JVM, and `forkEvery = 100` means they might not. This assertion holds either way:
-     * remove the factory and it fails on its own.
-     */
     @Test
-    fun `should be pointed at a database named for this test class`() {
+    fun `should not be pointed at the database other contexts share`() {
         assertThat(environment.getProperty("spring.datasource.url"))
-            .contains(javaClass.name)
+            .startsWith("jdbc:h2:mem:")
+            .doesNotContain("testdb")
     }
 
     /**

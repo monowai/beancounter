@@ -6,5 +6,6 @@ beancounter:
       figi:
         url: http://localhost:${wiremock.server.port}
         key: demoxx
+        enabled: true
         search:
           markets: US,NZX,SGX

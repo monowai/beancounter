@@ -28,6 +28,9 @@ class MarketStackDataPriceProviderTests
         private val mdFactory: MdFactory,
         private val marketService: MarketService
     ) {
+        @MockitoBean
+        private lateinit var jwtDecoder: JwtDecoder
+
         @Test
         fun `should set default market providers`() {
             assertThat(mdFactory.getMarketDataProvider(MarketStackService.ID)).isNotNull

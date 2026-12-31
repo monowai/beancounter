@@ -24,6 +24,8 @@ resilience4j:
         timeoutDuration: 1s
 
 spring:
+  config:
+    import: classpath:no-live-providers.yaml
   flyway:
     enabled: false
   datasource:

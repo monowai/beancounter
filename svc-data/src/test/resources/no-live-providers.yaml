@@ -1,0 +1,33 @@
+# Imported by the h2db and test profiles, so that no test falls back to a provider's live address in application.yml.
+# None of these answers: a test that needs an answer mocks it, with WireMock (see application-eodhd.yaml) or a mock bean.
+# Creating any asset asks EODHD and FIGI where it is listed, so both are off but for the tests of their own.
+beancounter:
+  market:
+    providers:
+      alpha:
+        url: http://alpha.test
+      eodhd:
+        url: http://eodhd.test
+        markets: ""
+      figi:
+        url: http://figi.test
+        enabled: false
+      frankfurter:
+        url: http://frankfurter.test
+      fred:
+        url: http://fred.test
+      kalshi:
+        url: http://kalshi.test
+      morningstar:
+        url: http://morningstar.test
+      mstack:
+        url: http://mstack.test
+      sec:
+        url: http://sec.test
+        tickers-url: http://sec-tickers.test
+
+resilience4j:
+  retry:
+    instances:
+      providerHttp:
+        waitDuration: 10ms

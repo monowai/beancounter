@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.resttestclient.TestRestTemplate
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 
 /**
@@ -13,19 +14,10 @@ import org.springframework.http.HttpStatus
  * Verifies the probe filter chain runs before the Basic-auth chain —
  * otherwise the kubelet receives a 401 and fails the startup probe.
  */
+@Import(TestLogin::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
-        "spring.security.oauth2.client.registration.auth0.client-id=test-client",
-        "spring.security.oauth2.client.registration.auth0.client-secret=test-secret",
-        "spring.security.oauth2.client.registration.auth0.scope=openid,profile,email",
-        "spring.security.oauth2.client.registration.auth0.authorization-grant-type=authorization_code",
-        "spring.security.oauth2.client.registration.auth0.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}",
-        "spring.security.oauth2.client.provider.auth0.authorization-uri=https://example.test/authorize",
-        "spring.security.oauth2.client.provider.auth0.token-uri=https://example.test/oauth/token",
-        "spring.security.oauth2.client.provider.auth0.jwk-set-uri=https://example.test/.well-known/jwks.json",
-        "spring.security.oauth2.client.provider.auth0.user-info-uri=https://example.test/userinfo",
-        "spring.security.oauth2.client.provider.auth0.user-name-attribute=sub",
         "beancounter.admin.client.bearer-token=",
         "management.server.port=0",
         "management.endpoint.health.probes.enabled=true",

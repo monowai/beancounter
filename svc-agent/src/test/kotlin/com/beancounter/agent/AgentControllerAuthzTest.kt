@@ -15,7 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder
 //
 //  | Caller scope            | any page | metered (weekly quota)              |
 //  |-------------------------|----------|-------------------------------------|
-//  | beancounter:ai          | allow    | never                               |
+//  | beancounter:ai          | allow    | yes, except a one-off News query    |
 //  | beancounter:system      | allow    | never                               |
 //  | beancounter:preview     | allow    | yes, except a one-off News query    |
 //  | beancounter:user (only) | DENY     | -                                   |

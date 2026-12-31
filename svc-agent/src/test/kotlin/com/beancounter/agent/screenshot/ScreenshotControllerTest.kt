@@ -97,7 +97,7 @@ class ScreenshotControllerTest {
 
     @Test
     fun `should not count a read for a caller with no quota`() {
-        authenticateAs(AuthConstants.SCOPE_AI)
+        authenticateAs(AuthConstants.SCOPE_SYSTEM)
 
         controller.read(upload())
 
@@ -152,7 +152,7 @@ class ScreenshotControllerTest {
 
     @Test
     fun `should tell a refused vision call from an outage`() {
-        authenticateAs(AuthConstants.SCOPE_AI)
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
 
         modelFailure = VisionUnavailableException("refused", refused = true)
         assertThat(refusal { controller.read(upload()) }).isEqualTo(HttpStatus.BAD_GATEWAY)
@@ -166,7 +166,7 @@ class ScreenshotControllerTest {
 
     @Test
     fun `should refuse a file that is empty, not an image or too large`() {
-        authenticateAs(AuthConstants.SCOPE_AI)
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
 
         assertThat(refusal { controller.read(upload(bytes = ByteArray(0))) }).isEqualTo(HttpStatus.BAD_REQUEST)
         assertThat(refusal { controller.read(upload("application/pdf", "%PDF-1.7".toByteArray())) })
@@ -182,7 +182,7 @@ class ScreenshotControllerTest {
 
     @Test
     fun `should know an image by its bytes, whatever content type the upload declares`() {
-        authenticateAs(AuthConstants.SCOPE_AI)
+        authenticateAs(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
 
         controller.read(upload("image/png;charset=UTF-8"))
         controller.read(upload(null))

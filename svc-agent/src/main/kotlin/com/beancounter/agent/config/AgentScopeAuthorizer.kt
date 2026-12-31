@@ -11,10 +11,11 @@ import org.springframework.stereotype.Component
  * Per-call authorization for the agent endpoints.
  *
  * Every page is open to `beancounter:preview` (the default role),
- * `beancounter:ai` and `beancounter:system`. A preview caller is metered:
- * their turns count against a weekly quota (see
+ * `beancounter:ai` and `beancounter:system`. Every person is metered: their
+ * turns count against the allowance stored for their `SystemUser` (see
  * [com.beancounter.agent.quota.AgentQuota]), except a one-off News & Sentiment
- * lookup. `beancounter:ai` and M2M callers are never metered.
+ * lookup. A scope never lifts that allowance, because scopes belong to a login
+ * and one person can have several. Only M2M callers are never metered.
  *
  * A metered caller whose email address is not confirmed (no
  * `beancounter:verified`, added by the Auth0 post-login Action) is served
@@ -28,11 +29,11 @@ class AgentScopeAuthorizer {
         }
     }
 
-    /** True when the caller has no quota to count against. */
-    fun unlimited(): Boolean = granted().intersect(UNLIMITED).isNotEmpty()
+    /** True for a service (M2M) caller, which has no quota to count against. */
+    fun unmetered(): Boolean = AuthConstants.SCOPE_SYSTEM in granted()
 
-    /** True when the caller may run live turns: unlimited, or their email address is confirmed. */
-    fun verified(): Boolean = unlimited() || emailConfirmed()
+    /** True when the caller may run live turns: a service, or their email address is confirmed. */
+    fun verified(): Boolean = unmetered() || emailConfirmed()
 
     /** True when the caller's email address is confirmed, whatever their role. */
     fun emailConfirmed(): Boolean = AuthConstants.SCOPE_VERIFIED in granted()
@@ -45,7 +46,7 @@ class AgentScopeAuthorizer {
      * page answered as News is never billed as something else.
      */
     fun metered(body: AgentQuery): Boolean {
-        if (unlimited()) return false
+        if (unmetered()) return false
         val oneOff = body.conversationId == null && body.history.isNullOrEmpty()
         return !(oneOff && PageDomain.of(body.context) == PageDomain.NEWS_SENTIMENT)
     }
@@ -60,7 +61,7 @@ class AgentScopeAuthorizer {
             .orEmpty()
 
     companion object {
-        private val UNLIMITED = setOf(AuthConstants.SCOPE_AI, AuthConstants.SCOPE_SYSTEM)
-        private val ALLOWED = UNLIMITED + AuthConstants.SCOPE_PREVIEW
+        private val ALLOWED =
+            setOf(AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_AI, AuthConstants.SCOPE_SYSTEM)
     }
 }

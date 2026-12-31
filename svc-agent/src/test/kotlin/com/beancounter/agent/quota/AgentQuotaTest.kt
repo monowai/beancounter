@@ -25,8 +25,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.ai.chat.client.ChatClient
 import org.springframework.ai.chat.messages.AssistantMessage
@@ -49,11 +52,10 @@ import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 
 /**
- * The weekly quota on AI turns for callers without `beancounter:ai`, against
- * the real store: answered turns are counted over a rolling window, cache hits
- * and failures are not, and an exhausted caller is refused before any model
- * call or conversation write. Only the LLM and the svc-data owner lookup are
- * stubbed.
+ * The weekly quota on each user's AI turns, against the real store: answered
+ * turns are counted over a rolling window, cache hits and failures are not, and
+ * an exhausted caller is refused before any model call or conversation write.
+ * Only the LLM and the svc-data owner lookup are stubbed.
  */
 @DataJpaTest(
     includeFilters = [
@@ -261,6 +263,24 @@ class AgentQuotaTest {
     }
 
     @Test
+    fun `a cached asset review should be served without asking who the caller is`() {
+        ask(assetReview)
+        clearInvocations(owner)
+
+        val cached = ask(assetReview)
+        val streamed =
+            controller()
+                .stream(assetReview)
+                .collectList()
+                .block(Duration.ofSeconds(5))
+                .orEmpty()
+
+        assertThat(cached.body?.cached).isTrue()
+        assertThat(streamed.first().data()).isEqualTo("An answer.")
+        verify(owner, never()).id()
+    }
+
+    @Test
     fun `a streamed asset review cache hit should not count`() {
         controller().stream(assetReview).collectList().block(Duration.ofSeconds(5))
         controller().stream(assetReview).collectList().block(Duration.ofSeconds(5))
@@ -270,13 +290,14 @@ class AgentQuotaTest {
     }
 
     @Test
-    fun `the ai role should be unlimited`() {
-        actAs(AuthConstants.SCOPE_AI, AuthConstants.SCOPE_PREVIEW)
+    fun `the ai role should not lift the limit stored for the user`() {
+        actAs(AuthConstants.SCOPE_AI, AuthConstants.SCOPE_PREVIEW, AuthConstants.SCOPE_VERIFIED)
+        ask(chat, times = 3)
 
-        val answered = ask(chat, times = 5)
+        val refused = controller().query(chat)
 
-        assertThat(answered.statusCode.value()).isEqualTo(200)
-        assertThat(quota.statusOf(me).used).isZero()
+        assertThat(refused.statusCode.value() to refused.body?.error).isEqualTo(429 to "ai-quota")
+        assertThat(quota.statusOf(me).used).isEqualTo(3)
     }
 
     @Test
@@ -339,10 +360,10 @@ class AgentQuotaTest {
     }
 
     @Test
-    fun `the ai role should not need a confirmed email`() {
+    fun `the ai role should still need a confirmed email`() {
         actAs(AuthConstants.SCOPE_AI)
 
-        assertThat(ask(chat).statusCode.value()).isEqualTo(200)
+        assertThat(controller().query(chat).body?.error).isEqualTo("email-unverified")
     }
 
     @Test

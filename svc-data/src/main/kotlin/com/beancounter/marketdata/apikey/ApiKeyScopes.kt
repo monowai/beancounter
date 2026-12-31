@@ -7,8 +7,7 @@ import org.springframework.stereotype.Component
 
 /**
  * Which scopes a new API key may carry. A key never carries a scope its
- * owner's sign-in lacks, so a default-role user cannot mint their way past the
- * AI quota with `beancounter:ai`.
+ * owner's sign-in lacks.
  */
 @Component
 class ApiKeyScopes {

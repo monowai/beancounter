@@ -21,17 +21,17 @@ import org.springframework.web.bind.annotation.RestController
  */
 @RestController
 @RequestMapping("/agent/quota")
-@Tag(name = "Agent quota", description = "Weekly AI turn quota for callers without beancounter:ai")
+@Tag(name = "Agent quota", description = "Weekly AI turn quota for each user")
 class AgentQuotaController(
     private val quota: AgentQuota,
     private val owner: ConversationOwner,
     private val scopes: AgentScopeAuthorizer
 ) {
     @GetMapping
-    @Operation(summary = "The caller's weekly AI quota; unlimited with beancounter:ai; verified = email confirmed")
+    @Operation(summary = "The caller's weekly AI quota, stored for their user; verified = email confirmed")
     fun mine(): QuotaResponse =
         QuotaResponse(
-            if (scopes.unlimited()) {
+            if (scopes.unmetered()) {
                 quota.unlimited()
             } else {
                 quota.statusOf(owner.id())

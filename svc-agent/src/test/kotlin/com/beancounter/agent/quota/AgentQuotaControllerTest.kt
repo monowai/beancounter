@@ -102,9 +102,28 @@ class AgentQuotaControllerTest {
     }
 
     @Test
-    fun `an ai user should read an unlimited quota`() {
+    fun `the allowance should come from the stored grant, whatever the login's ai role`() {
         mockMvc
             .perform(get("/agent/quota").with(aiUser()))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.unlimited").value(false))
+            .andExpect(jsonPath("$.data.limit").value(10))
+
+        quota.setUnlimited(me)
+
+        listOf(aiUser(), previewUser()).forEach { login ->
+            mockMvc
+                .perform(get("/agent/quota").with(login))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.data.unlimited").value(true))
+                .andExpect(jsonPath("$.data.override").value(true))
+        }
+    }
+
+    @Test
+    fun `a service caller should read an unlimited quota`() {
+        mockMvc
+            .perform(get("/agent/quota").with(jwt().authorities(SimpleGrantedAuthority(AuthConstants.SCOPE_SYSTEM))))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.unlimited").value(true))
             .andExpect(jsonPath("$.data.contact").value("askmonowai@duck.com"))

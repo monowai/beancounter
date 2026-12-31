@@ -9,7 +9,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The weekly quota on AI turns for callers without `beancounter:ai`. A turn
+ * The weekly quota on each user's AI turns, whichever login they use. A turn
  * counts once answered and stops counting [WINDOW] later, so the quota frees
  * one turn at a time rather than resetting on a calendar day. The limit is
  * `beancounter.agent.quota.weekly`, unless an administrator set one for the
@@ -73,7 +73,7 @@ class AgentQuota(
         return QuotaOverview(weekly, owners.distinct().associateWith(::statusOf))
     }
 
-    /** The status of a caller with no quota (`beancounter:ai`): nothing counted, the same contact. */
+    /** The status of a service caller, which has no quota: nothing counted, the same contact. */
     fun unlimited(): QuotaStatus =
         QuotaStatus(limit = 0, used = 0, remaining = 0, resetAt = null, contact = contact, unlimited = true)
 
@@ -122,8 +122,8 @@ data class QuotaOverview(
 )
 
 /**
- * One user's weekly AI quota. [unlimited] callers (`beancounter:ai`, or an
- * administrator's grant) have no limit, and [limit] and [remaining] are then zero.
+ * One user's weekly AI quota. [unlimited] callers (an administrator's grant, or
+ * a service) have no limit, and [limit] and [remaining] are then zero.
  * An [override] with a [limit] of 0 has AI disabled. [contact] is who to ask for a
  * higher limit; [override] is true when an administrator set [limit].
  * [verified] is false when the caller's email address is not confirmed; a

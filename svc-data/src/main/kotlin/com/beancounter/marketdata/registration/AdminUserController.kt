@@ -29,12 +29,7 @@ class AdminUserController(
     @GetMapping
     fun users(): AdminUsersResponse {
         val activityOf = activity.byUser()
-        val administrators =
-            roles
-                .findAll()
-                .filter { it.role == SystemRole.ADMIN }
-                .map { it.systemUserId }
-                .toSet()
+        val administrators = roles.findAllByRole(SystemRole.ADMIN).map { it.systemUserId }.toSet()
         val users =
             systemUsers.findAll().map {
                 val seen = activityOf[it.id]

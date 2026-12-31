@@ -46,7 +46,7 @@ class SystemUserRole(
 )
 
 interface SystemUserRoleRepository : JpaRepository<SystemUserRole, String> {
-    fun findBySystemUserId(systemUserId: String): List<SystemUserRole>
+    fun findAllByRole(role: SystemRole): List<SystemUserRole>
 
     fun existsBySystemUserIdAndRole(
         systemUserId: String,
@@ -65,17 +65,25 @@ interface SystemUserRoleRepository : JpaRepository<SystemUserRole, String> {
 @Transactional
 class AdministratorRole(
     private val roles: SystemUserRoleRepository,
-    private val systemUsers: SystemUserRepository,
     private val activity: UserActivityRepository,
     private val systemUserService: SystemUserService
 ) {
     /** Make [systemUserId] an administrator; they must be active with a confirmed email address. */
     fun grant(systemUserId: String) {
-        val user = systemUsers.findById(systemUserId).orElseThrow { NotFoundException("No user $systemUserId") }
-        if (!user.active) throw BusinessException("An inactive user cannot be an administrator")
-        if (activity.findById(user.id).orElse(null)?.emailConfirmed != true) {
-            throw BusinessException("An administrator needs a confirmed email address")
-        }
+        val user = systemUserService.findById(systemUserId) ?: throw NotFoundException("No user $systemUserId")
+        val refusal =
+            when {
+                !user.active -> {
+                    "An inactive user cannot be an administrator"
+                }
+                activity.findById(user.id).orElse(null)?.emailConfirmed != true -> {
+                    "An administrator needs a confirmed email address"
+                }
+                else -> {
+                    null
+                }
+            }
+        if (refusal != null) throw BusinessException(refusal)
         if (roles.existsBySystemUserIdAndRole(user.id, SystemRole.ADMIN)) return
         roles.save(
             SystemUserRole(

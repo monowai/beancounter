@@ -158,7 +158,7 @@ class UserAdministrationTest {
         asAdmin(put("/admin/users/${user.id}/admin")).andExpect(status().isNoContent)
 
         expectListed(user, "admin", true)
-        assertThat(roles.findBySystemUserId(user.id).map { it.role to it.grantedBy })
+        assertThat(roles.findAll().filter { it.systemUserId == user.id }.map { it.role to it.grantedBy })
             .containsExactly(SystemRole.ADMIN to administrator.id)
 
         asAdmin(delete("/admin/users/${user.id}/admin")).andExpect(status().isNoContent)
@@ -174,7 +174,7 @@ class UserAdministrationTest {
             .andExpect(status().isBadRequest)
             .andExpect(content().string(containsString("confirmed email")))
 
-        assertThat(roles.findBySystemUserId(user.id)).isEmpty()
+        assertThat(roles.findAll().filter { it.systemUserId == user.id }).isEmpty()
     }
 
     @Test
@@ -184,7 +184,7 @@ class UserAdministrationTest {
 
         asAdmin(delete("/admin/users/${user.id}/admin")).andExpect(status().isBadRequest)
 
-        assertThat(roles.findBySystemUserId(user.id)).hasSize(1)
+        assertThat(roles.findAll().filter { it.systemUserId == user.id }).hasSize(1)
     }
 
     private fun ownsPortfolio(
@@ -240,7 +240,7 @@ class UserAdministrationTest {
             .perform(delete("/offboard/account").with(jwt().jwt(signIn("leave-self"))).with(csrf()))
             .andExpect(status().isOk)
 
-        assertThat(roles.findBySystemUserId(user.id)).isEmpty()
+        assertThat(roles.findAll().filter { it.systemUserId == user.id }).isEmpty()
     }
 
     @Test
